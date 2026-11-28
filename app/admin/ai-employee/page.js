@@ -528,9 +528,14 @@ export default function AiEmployeePage() {
       }
 
       /*
-       * تعديل الملفات:
-       * في هذه المرحلة يتم إنشاء معاينة فقط.
-       * لا توجد كتابة فعلية على GitHub.
+       * edit_files:
+       * يتم إنشاء الأمر في البداية كمعاينة فقط.
+       *
+       * الكتابة الفعلية لا تصبح ممكنة إلا بعد:
+       * 1) اعتماد Super Admin
+       * 2) الضغط على زر تنفيذ التعديل
+       * 3) تحويل dry_run إلى false
+       * 4) confirm_write = true
        */
       if (commandType === "edit_files") {
         if (!commandPath.trim()) {
@@ -804,19 +809,38 @@ export default function AiEmployeePage() {
     }
 
     /*
-     * حماية إضافية:
-     * edit_files لا يدخل من زر التنفيذ العام.
-     * التنفيذ الفعلي سيتم ربطه لاحقًا
-     * بمسار موافقة وتنفيذ منفصل وآمن.
+     * حماية إضافية لتعديل الملفات:
+     * لا يسمح محرك الواجهة بتشغيل edit_files
+     * إلا إذا كان الأمر معتمدًا وكانت بياناته
+     * قد تحولت إلى وضع الكتابة الفعلية.
      */
     if (
       command.command_type ===
       "edit_files"
     ) {
-      setActionError(
-        "تعديل الملفات يعمل حاليًا بوضع المعاينة فقط. التنفيذ الفعلي سيتم تفعيله بعد تجهيز مسار الموافقة والكتابة الآمنة."
-      );
-      return null;
+      const inputData =
+        command.input_data || {};
+
+      if (
+        command.approval_status !==
+        "approved"
+      ) {
+        setActionError(
+          "لا يمكن تعديل الملفات قبل اعتماد الأمر من Super Admin."
+        );
+        return null;
+      }
+
+      if (
+        inputData.dry_run === true ||
+        inputData.confirm_write !== true ||
+        inputData.edit_mode !== "write"
+      ) {
+        setActionError(
+          "الأمر معتمد، لكن لم يتم تجهيزه للكتابة الفعلية. استخدم زر «تنفيذ التعديل»."
+        );
+        return null;
+      }
     }
 
     setExecutingId(command.id);
@@ -824,6 +848,8 @@ export default function AiEmployeePage() {
     setExecutionMessage(
       command.command_type === "run_build"
         ? "جارٍ فحص جاهزية Build بواسطة والم..."
+        : command.command_type === "edit_files"
+        ? "جارٍ تنفيذ تعديل الملف بأمان بواسطة والم..."
         : "جارٍ الاتصال بمحرك تنفيذ والم..."
     );
 
@@ -880,6 +906,8 @@ export default function AiEmployeePage() {
       setExecutionMessage(
         command.command_type === "run_build"
           ? "تم الاتصال بمحرك التنفيذ. جارٍ انتظار نتيجة فحص Build..."
+          : command.command_type === "edit_files"
+          ? "تم بدء الكتابة الآمنة. جارٍ انتظار التحقق من GitHub..."
           : "تم الاتصال بمحرك التنفيذ. جارٍ انتظار نتيجة والم..."
       );
 
@@ -903,6 +931,8 @@ export default function AiEmployeePage() {
         setActionMessage(
           command.command_type === "run_build"
             ? "اكتمل فحص جاهزية Build بنجاح."
+            : command.command_type === "edit_files"
+            ? "تم تعديل الملف بنجاح والتحقق من الكتابة على GitHub."
             : "اكتمل تنفيذ الأمر بنجاح."
         );
 
@@ -966,6 +996,10 @@ export default function AiEmployeePage() {
     }
   }
 
+  /*
+   * تشغيل الأوامر العادية:
+   * القراءة / التحليل / الاقتراح / Build.
+   */
   async function startCommand(command) {
     if (!command?.id) return;
 
@@ -977,16 +1011,27 @@ export default function AiEmployeePage() {
     }
 
     /*
-     * edit_files لا يبدأ من زر "بدء وتنفيذ"
-     * لأنه يحتاج مسار معاينة + موافقة + تنفيذ فعلي منفصل.
+     * edit_files له مسار خاص:
+     * اعتماد -> تجهيز الكتابة -> بدء -> تنفيذ.
      */
     if (
       command.command_type ===
       "edit_files"
     ) {
-      setActionError(
-        "تعديل الملفات لا يتم تشغيله من المسار العام. أنشئ المعاينة أولًا، ثم سيتم اعتماد وتنفيذ التعديل من المسار الآمن المخصص له."
+      if (
+        command.approval_status !==
+        "approved"
+      ) {
+        setActionError(
+          "تعديل الملفات يحتاج اعتماد Super Admin أولًا."
+        );
+        return;
+      }
+
+      await executeApprovedEditCommand(
+        command
       );
+
       return;
     }
 
@@ -1068,6 +1113,277 @@ export default function AiEmployeePage() {
     }
   }
 
+  /*
+   * المسار الآمن الفعلي لـ edit_files.
+   *
+   * هذا هو الجزء الجديد المهم:
+   *
+   * - الأمر يجب أن يكون approved.
+   * - نقرأ input_data الحالي.
+   * - نغير فقط حالة التنفيذ:
+   *     dry_run = false
+   *     edit_mode = write
+   *     confirm_write = true
+   * - لا نغير path أو new_content.
+   * - بعدها نستدعي RPC الرسمي start_ai_employee_command.
+   * - ثم نرسل command_id إلى route.js الموجود عندنا.
+   */
+  async function executeApprovedEditCommand(
+    command
+  ) {
+    if (!command?.id) {
+      setActionError(
+        "تعذر تحديد أمر تعديل الملفات."
+      );
+      return null;
+    }
+
+    if (
+      command.command_type !==
+      "edit_files"
+    ) {
+      setActionError(
+        "هذا المسار مخصص لتعديل الملفات فقط."
+      );
+      return null;
+    }
+
+    if (
+      command.approval_status !==
+      "approved"
+    ) {
+      setActionError(
+        "لا يمكن تنفيذ الكتابة قبل اعتماد الأمر من Super Admin."
+      );
+      return null;
+    }
+
+    if (executingId) {
+      setActionError(
+        "يوجد أمر آخر قيد التنفيذ من الواجهة."
+      );
+      return null;
+    }
+
+    setSaving(true);
+    setActionError("");
+    setActionMessage("");
+    setExecutionMessage("");
+
+    try {
+      const currentInput =
+        command.input_data || {};
+
+      if (
+        !currentInput.path ||
+        typeof currentInput.path !==
+          "string"
+      ) {
+        throw new Error(
+          "مسار الملف غير موجود داخل الأمر."
+        );
+      }
+
+      if (
+        typeof currentInput.new_content !==
+          "string"
+      ) {
+        throw new Error(
+          "المحتوى الجديد غير موجود داخل الأمر."
+        );
+      }
+
+      /*
+       * نحتفظ بكل بيانات الأمر الأصلية،
+       * ونغير فقط flags التنفيذ.
+       */
+      const writeInputData = {
+        ...currentInput,
+        dry_run: false,
+        edit_mode: "write",
+        confirm_write: true,
+      };
+
+      const {
+        error: updateError,
+      } = await supabase
+        .from("ai_employee_commands")
+        .update({
+          input_data:
+            writeInputData,
+          updated_at:
+            new Date().toISOString(),
+        })
+        .eq("id", command.id)
+        .eq(
+          "command_type",
+          "edit_files"
+        )
+        .eq(
+          "approval_status",
+          "approved"
+        )
+        .eq("status", "pending");
+
+      if (updateError) {
+        throw updateError;
+      }
+
+      /*
+       * إعادة القراءة بعد تجهيز الكتابة.
+       * هذا يمنع تنفيذ نسخة قديمة من command.
+       */
+      const refreshedBeforeStart =
+        await refreshCommandData();
+
+      const preparedCommand =
+        refreshedBeforeStart?.commands?.find(
+          (item) =>
+            item.id === command.id
+        );
+
+      if (!preparedCommand) {
+        throw new Error(
+          "تعذر قراءة الأمر بعد تجهيز الكتابة."
+        );
+      }
+
+      if (
+        preparedCommand.status !==
+        "pending"
+      ) {
+        throw new Error(
+          `الأمر لم يعد معلقًا. حالته الحالية: ${
+            statusLabels[
+              preparedCommand.status
+            ] ||
+            preparedCommand.status
+          }`
+        );
+      }
+
+      if (
+        preparedCommand.approval_status !==
+        "approved"
+      ) {
+        throw new Error(
+          "فقد الأمر حالة الاعتماد قبل التنفيذ."
+        );
+      }
+
+      const preparedInput =
+        preparedCommand.input_data ||
+        {};
+
+      if (
+        preparedInput.dry_run !==
+          false ||
+        preparedInput.confirm_write !==
+          true ||
+        preparedInput.edit_mode !==
+          "write"
+      ) {
+        throw new Error(
+          "لم يتم تجهيز أمر الكتابة بالشكل الآمن المطلوب."
+        );
+      }
+
+      setActionMessage(
+        "تم تجهيز التعديل بعد الاعتماد. جارٍ بدء التنفيذ الآمن..."
+      );
+
+      /*
+       * RPC هو الحاجز الأساسي:
+       * employee active
+       * capability enabled
+       * approval approved
+       * capability approval valid
+       */
+      const {
+        data: startData,
+        error: startError,
+      } = await supabase.rpc(
+        "start_ai_employee_command",
+        {
+          p_command_id: command.id,
+        }
+      );
+
+      if (startError) {
+        throw startError;
+      }
+
+      if (startData?.authorized === false) {
+        throw new Error(
+          startData?.message ||
+            "الأمر غير مصرح له بالبدء."
+        );
+      }
+
+      const refreshed =
+        await refreshCommandData();
+
+      const runningCommand =
+        refreshed?.commands?.find(
+          (item) =>
+            item.id === command.id
+        );
+
+      if (!runningCommand) {
+        throw new Error(
+          "تم بدء الأمر، لكن تعذر قراءة حالته من قاعدة البيانات."
+        );
+      }
+
+      if (
+        runningCommand.status !==
+        "running"
+      ) {
+        throw new Error(
+          `تم تجهيز الأمر لكن حالته الحالية هي: ${
+            statusLabels[
+              runningCommand.status
+            ] ||
+            runningCommand.status
+          }`
+        );
+      }
+
+      setActionMessage(
+        "تم اعتماد التعديل وبدء الكتابة الآمنة. والم الآن يتعامل مع GitHub..."
+      );
+
+      /*
+       * هنا فقط نصل إلى route.js الموجود أصلًا.
+       * route.js هو المسؤول عن:
+       * - قراءة الملف
+       * - أخذ SHA
+       * - الكتابة
+       * - التحقق بعد الكتابة
+       * - تسجيل rollback snapshot
+       */
+      return await executeCommand(
+        runningCommand
+      );
+    } catch (error) {
+      console.error(
+        "Execute approved edit error:",
+        error
+      );
+
+      setActionError(
+        error?.message ||
+          "تعذر تنفيذ تعديل الملف."
+      );
+
+      await refreshCommandData();
+
+      return null;
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function reviewApproval(
     approval,
     decision
@@ -1124,7 +1440,7 @@ export default function AiEmployeePage() {
 
       setActionMessage(
         decision === "approve"
-          ? "تم اعتماد الأمر. يمكن الآن تجهيز مسار التنفيذ."
+          ? "تم اعتماد الأمر. أصبح الآن جاهزًا لتنفيذ التعديل الفعلي."
           : "تم رفض الأمر."
       );
     } catch (error) {
@@ -2127,6 +2443,14 @@ export default function AiEmployeePage() {
                           command.command_type !==
                             "edit_files";
 
+                        const canExecuteApprovedEdit =
+                          command.command_type ===
+                            "edit_files" &&
+                          command.status ===
+                            "pending" &&
+                          command.approval_status ===
+                            "approved";
+
                         const isExecuting =
                           executingId ===
                           command.id;
@@ -2287,7 +2611,9 @@ export default function AiEmployeePage() {
                                 {command.status ===
                                   "pending" &&
                                   command.command_type ===
-                                    "edit_files" && (
+                                    "edit_files" &&
+                                  command.approval_status !==
+                                    "approved" && (
                                     <span
                                       style={{
                                         padding:
@@ -2307,6 +2633,33 @@ export default function AiEmployeePage() {
                                       معاينة تنتظر الاعتماد
                                     </span>
                                   )}
+
+                                {canExecuteApprovedEdit && (
+                                  <button
+                                    onClick={() =>
+                                      executeApprovedEditCommand(
+                                        command
+                                      )
+                                    }
+                                    disabled={
+                                      saving ||
+                                      Boolean(
+                                        executingId
+                                      )
+                                    }
+                                    style={{
+                                      ...smallButton,
+                                      background:
+                                        "#dcfce7",
+                                      color:
+                                        "#166534",
+                                      border:
+                                        "1px solid #86efac",
+                                    }}
+                                  >
+                                    🛡️ تنفيذ التعديل
+                                  </button>
+                                )}
 
                                 {canExecute && (
                                   <button
@@ -2348,7 +2701,9 @@ export default function AiEmployeePage() {
                                 {command.command_type ===
                                   "edit_files" &&
                                   command.approval_status ===
-                                    "approved" && (
+                                    "approved" &&
+                                  command.status ===
+                                    "pending" && (
                                     <span
                                       style={{
                                         padding:
@@ -2365,7 +2720,7 @@ export default function AiEmployeePage() {
                                           700,
                                       }}
                                     >
-                                      معتمد — التنفيذ الفعلي لاحقًا
+                                      معتمد — جاهز للكتابة
                                     </span>
                                   )}
 
@@ -2626,6 +2981,32 @@ export default function AiEmployeePage() {
                               </button>
                             </div>
                           )}
+
+                          {approval.status ===
+                            "approved" &&
+                            command?.command_type ===
+                              "edit_files" && (
+                              <div
+                                style={{
+                                  marginTop: 12,
+                                  padding: 12,
+                                  background:
+                                    "#f0fdf4",
+                                  border:
+                                    "1px solid #bbf7d0",
+                                  borderRadius: 10,
+                                  color:
+                                    "#166534",
+                                  fontSize: 13,
+                                  fontWeight: 700,
+                                }}
+                              >
+                                تم الاعتماد. انتقل إلى
+                                تبويب الأوامر واضغط
+                                «🛡️ تنفيذ التعديل»
+                                لبدء الكتابة الفعلية.
+                              </div>
+                            )}
                         </div>
                       );
                     }
@@ -2815,7 +3196,7 @@ export default function AiEmployeePage() {
                       e.target.value
                     )
                   }
-                  placeholder="مثال: تحليل ملف والم"
+                  placeholder="مثال: تعديل ملف والم"
                   style={inputStyle}
                 />
               </label>
@@ -2939,7 +3320,7 @@ export default function AiEmployeePage() {
                       )
                     }
                     rows={10}
-                    placeholder="المحتوى الجديد الذي تريد من والم معاينته..."
+                    placeholder="المحتوى الجديد الذي تريد من والم تطبيقه..."
                     style={{
                       ...inputStyle,
                       resize:
@@ -2967,14 +3348,14 @@ export default function AiEmployeePage() {
                     }}
                   >
                     <strong>
-                      وضع آمن:
+                      المسار الآمن:
                     </strong>{" "}
-                    سيتم إنشاء معاينة للتعديل
-                    فقط. لا يتم الكتابة على GitHub
-                    في هذه المرحلة. بعد ذلك يحتاج
-                    التعديل إلى موافقة Super Admin
-                    ومسار تنفيذ منفصل قبل أي كتابة
-                    فعلية.
+                    سيتم أولًا إنشاء معاينة
+                    للتعديل بدون كتابة. بعد
+                    اعتماد Super Admin سيظهر
+                    زر «تنفيذ التعديل»، وعند
+                    استخدامه فقط يتم تحويل الأمر
+                    إلى وضع الكتابة الفعلية.
                   </div>
                 </label>
               )}
