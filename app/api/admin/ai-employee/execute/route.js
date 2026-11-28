@@ -734,14 +734,11 @@ async function runBuildPreflight() {
       "تم إجراء فحص Build Preflight آمن من GitHub. لم يتم تشغيل npm build داخل Vercel Serverless.",
   };
 }
+
 /*
  * ---------------------------------------------------------
  * VERCEL BUILD STATUS THROUGH GITHUB
  * ---------------------------------------------------------
- *
- * المشروع مربوط بـ Vercel عن طريق GitHub.
- * أي Commit على الفرع الرئيسي يمكن أن يطلق Deployment.
- * نقرأ Commit Status من GitHub بدون إضافة Vercel Token.
  */
 
 async function getGithubBranchHead() {
@@ -749,7 +746,10 @@ async function getGithubBranchHead() {
     `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}` +
     `/commits/${encodeURIComponent(GITHUB_BRANCH)}`;
 
-  const data = await githubGet(url);
+  const data =
+    await githubGet(
+      url
+    );
 
   if (!data?.sha) {
     throw new Error(
@@ -758,56 +758,93 @@ async function getGithubBranchHead() {
   }
 
   return {
-    sha: data.sha,
+    sha:
+      data.sha,
     message:
-      data?.commit?.message || null,
+      data?.commit?.message ||
+      null,
     author:
-      data?.commit?.author?.name || null,
+      data?.commit?.author?.name ||
+      null,
     date:
-      data?.commit?.author?.date || null,
+      data?.commit?.author?.date ||
+      null,
   };
 }
 
-async function getGithubCommitStatuses(commitSha) {
+async function getGithubCommitStatuses(
+  commitSha
+) {
   const url =
     `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}` +
     `/commits/${encodeURIComponent(commitSha)}/status`;
 
-  const data = await githubGet(url);
+  const data =
+    await githubGet(
+      url
+    );
 
   return {
-    state: data?.state || "pending",
+    state:
+      data?.state ||
+      "pending",
+
     total_count:
-      Number(data?.total_count || 0),
+      Number(
+        data?.total_count ||
+          0
+      ),
+
     statuses:
-      Array.isArray(data?.statuses)
-        ? data.statuses.map((status) => ({
-            state: status?.state || null,
-            context:
-              status?.context || null,
-            description:
-              status?.description || null,
-            target_url:
-              status?.target_url || null,
-            updated_at:
-              status?.updated_at || null,
-          }))
+      Array.isArray(
+        data?.statuses
+      )
+        ? data.statuses.map(
+            (status) => ({
+              state:
+                status?.state ||
+                null,
+              context:
+                status?.context ||
+                null,
+              description:
+                status?.description ||
+                null,
+              target_url:
+                status?.target_url ||
+                null,
+              updated_at:
+                status?.updated_at ||
+                null,
+            })
+          )
         : [],
   };
 }
 
-function findVercelStatus(statuses) {
+function findVercelStatus(
+  statuses
+) {
   const list =
-    Array.isArray(statuses)
+    Array.isArray(
+      statuses
+    )
       ? statuses
       : [];
 
   return (
-    list.find((status) =>
-      String(status?.context || "")
-        .toLowerCase()
-        .includes("vercel")
-    ) || null
+    list.find(
+      (status) =>
+        String(
+          status?.context ||
+            ""
+        )
+          .toLowerCase()
+          .includes(
+            "vercel"
+          )
+    ) ||
+    null
   );
 }
 
@@ -818,7 +855,8 @@ async function waitForVercelBuild(
     delayMs = 2500,
   } = {}
 ) {
-  let lastStatus = null;
+  let lastStatus =
+    null;
 
   for (
     let attempt = 1;
@@ -830,48 +868,66 @@ async function waitForVercelBuild(
         commitSha
       );
 
-    lastStatus = commitStatus;
+    lastStatus =
+      commitStatus;
 
     const vercelStatus =
       findVercelStatus(
         commitStatus.statuses
       );
 
-    if (vercelStatus) {
+    if (
+      vercelStatus
+    ) {
       const state =
         String(
-          vercelStatus.state || ""
+          vercelStatus.state ||
+            ""
         ).toLowerCase();
 
-      if (state === "success") {
+      if (
+        state ===
+        "success"
+      ) {
         return {
-          completed: true,
-          success: true,
-          status: vercelStatus,
-          commit: commitSha,
-          attempts: attempt,
+          completed:
+            true,
+          success:
+            true,
+          status:
+            vercelStatus,
+          commit:
+            commitSha,
+          attempts:
+            attempt,
         };
       }
 
       if (
-        state === "failure" ||
-        state === "error"
+        state ===
+          "failure" ||
+        state ===
+          "error"
       ) {
         return {
-          completed: true,
-          success: false,
-          status: vercelStatus,
-          commit: commitSha,
-          attempts: attempt,
+          completed:
+            true,
+          success:
+            false,
+          status:
+            vercelStatus,
+          commit:
+            commitSha,
+          attempts:
+            attempt,
         };
       }
     }
 
-    /*
-     * إذا لم يظهر Vercel Status بعد، نعطي GitHub/Vercel
-     * وقتًا بسيطًا لإضافته.
-     */
-    if (attempt < attempts) {
+    if (
+      attempt <
+      attempts
+    ) {
       await new Promise(
         (resolve) =>
           setTimeout(
@@ -883,55 +939,87 @@ async function waitForVercelBuild(
   }
 
   return {
-    completed: false,
-    success: false,
+    completed:
+      false,
+    success:
+      false,
     status:
       findVercelStatus(
         lastStatus?.statuses
       ),
-    commit: commitSha,
+    commit:
+      commitSha,
     attempts,
     last_state:
-      lastStatus?.state || "pending",
+      lastStatus?.state ||
+      "pending",
     statuses:
-      lastStatus?.statuses || [],
+      lastStatus?.statuses ||
+      [],
   };
 }
 
 async function runBuildVerification({
-  expectedCommitSha = null,
+  expectedCommitSha =
+    null,
 } = {}) {
   const head =
     await getGithubBranchHead();
 
   const commitSha =
-    expectedCommitSha || head.sha;
+    expectedCommitSha ||
+    head.sha;
 
   const preflight =
     await runBuildPreflight();
 
-  if (!preflight.passed) {
+  if (
+    !preflight.passed
+  ) {
     return {
       build_mode:
         "github_vercel_status",
-      build_executed: false,
-      build_completed: false,
-      passed: false,
+
+      build_executed:
+        false,
+
+      build_completed:
+        false,
+
+      passed:
+        false,
+
       reason:
         "فشل Build Preflight قبل انتظار نتيجة Vercel.",
-      commit: commitSha,
-      commit_head: head,
+
+      commit:
+        commitSha,
+
+      commit_head:
+        head,
+
       preflight,
-      vercel: null,
+
+      vercel:
+        null,
+
       safety: {
-        files_modified: false,
-        files_created: false,
-        github_write_used: false,
-        deployment_triggered: false,
-        openai_used: false,
-        runway_used: false,
-        points_charged: 0,
-        estimated_cost_usd: 0,
+        files_modified:
+          false,
+        files_created:
+          false,
+        github_write_used:
+          false,
+        deployment_triggered:
+          false,
+        openai_used:
+          false,
+        runway_used:
+          false,
+        points_charged:
+          0,
+        estimated_cost_usd:
+          0,
       },
     };
   }
@@ -942,36 +1030,60 @@ async function runBuildVerification({
     );
 
   const passed =
-    vercel.completed === true &&
-    vercel.success === true;
+    vercel.completed ===
+      true &&
+    vercel.success ===
+      true;
 
   return {
     build_mode:
       "github_vercel_status",
+
     build_executed:
-      vercel.completed === true,
+      vercel.completed ===
+      true,
+
     build_completed:
-      vercel.completed === true,
+      vercel.completed ===
+      true,
+
     passed,
-    commit: commitSha,
-    commit_head: head,
+
+    commit:
+      commitSha,
+
+    commit_head:
+      head,
+
     preflight,
+
     vercel,
+
     safety: {
-      files_modified: false,
-      files_created: false,
-      github_write_used: false,
-      deployment_triggered: false,
-      openai_used: false,
-      runway_used: false,
-      points_charged: 0,
-      estimated_cost_usd: 0,
+      files_modified:
+        false,
+      files_created:
+        false,
+      github_write_used:
+        false,
+      deployment_triggered:
+        false,
+      openai_used:
+        false,
+      runway_used:
+        false,
+      points_charged:
+        0,
+      estimated_cost_usd:
+        0,
     },
-    note: passed
-      ? "تم العثور على حالة Vercel ناجحة مرتبطة بالـ Commit."
-      : vercel.completed
-        ? "ظهرت نتيجة Vercel ولم تكن ناجحة."
-        : "لم تظهر نتيجة Vercel خلال فترة الانتظار. لم يتم اعتبار Build ناجحًا.",
+
+    note:
+      passed
+        ? "تم العثور على حالة Vercel ناجحة مرتبطة بالـ Commit."
+        : vercel.completed
+          ? "ظهرت نتيجة Vercel ولم تكن ناجحة."
+          : "لم تظهر نتيجة Vercel خلال فترة الانتظار. لم يتم اعتبار Build ناجحًا.",
   };
 }
 
@@ -981,14 +1093,17 @@ function appendExecutionLog(
   data = {}
 ) {
   const current =
-    Array.isArray(existing)
+    Array.isArray(
+      existing
+    )
       ? existing
       : [];
 
   return [
     ...current,
     {
-      actor: "ai_employee",
+      actor:
+        "ai_employee",
       event,
       timestamp:
         new Date().toISOString(),
@@ -998,7 +1113,8 @@ function appendExecutionLog(
 }
 
 async function getAuthenticatedClient() {
-  const cookieStore = await cookies();
+  const cookieStore =
+    await cookies();
 
   return createServerClient(
     SUPABASE_URL,
@@ -1015,61 +1131,28 @@ async function getAuthenticatedClient() {
   );
 }
 
-async function safeLog(
-  serviceClient,
-  commandId,
-  event,
-  data = {}
-) {
-  if (!commandId) return;
-
-  try {
-    const {
-      data: currentCommand,
-      error,
-    } = await serviceClient
-      .from("ai_employee_commands")
-      .select("execution_log")
-      .eq("id", commandId)
-      .single();
-
-    if (error) {
-      return;
-    }
-
-    const nextLog =
-      appendExecutionLog(
-        currentCommand?.execution_log,
-        event,
-        data
-      );
-
-    await serviceClient
-      .from("ai_employee_commands")
-      .update({
-        execution_log: nextLog,
-      })
-      .eq("id", commandId);
-  } catch {
-    // لا نسمح بفشل السجل أن يوقف التنفيذ.
-  }
-}
-
 async function markFailed(
   serviceClient,
   authenticatedClient,
   commandId,
   message
 ) {
-  if (!commandId) return;
+  if (!commandId) {
+    return;
+  }
 
   try {
-    if (authenticatedClient) {
+    if (
+      authenticatedClient
+    ) {
       await authenticatedClient.rpc(
         "fail_ai_employee_command",
         {
-          p_command_id: commandId,
-          p_error_message: message,
+          p_command_id:
+            commandId,
+
+          p_error_message:
+            message,
         }
       );
     }
@@ -1079,42 +1162,66 @@ async function markFailed(
 
   try {
     const {
-      data: currentCommand,
-    } = await serviceClient
-      .from("ai_employee_commands")
-      .select("execution_log")
-      .eq("id", commandId)
-      .single();
+      data:
+        currentCommand,
+    } =
+      await serviceClient
+        .from(
+          "ai_employee_commands"
+        )
+        .select(
+          "execution_log"
+        )
+        .eq(
+          "id",
+          commandId
+        )
+        .single();
 
     await serviceClient
-      .from("ai_employee_commands")
+      .from(
+        "ai_employee_commands"
+      )
       .update({
-        status: "failed",
-        error_message: message,
+        status:
+          "failed",
+
+        error_message:
+          message,
+
         completed_at:
           new Date().toISOString(),
+
         execution_log:
           appendExecutionLog(
             currentCommand?.execution_log,
             "execution_failed",
             {
-              error: message,
+              error:
+                message,
             }
           ),
       })
-      .eq("id", commandId);
+      .eq(
+        "id",
+        commandId
+      );
   } catch {
     // لا شيء إضافي.
   }
 }
+
 /*
  * ---------------------------------------------------------
  * POST
  * ---------------------------------------------------------
  */
 
-export async function POST(request) {
-  let commandId = null;
+export async function POST(
+  request
+) {
+  let commandId =
+    null;
 
   const serviceClient =
     createSupabaseClient(
@@ -1122,13 +1229,16 @@ export async function POST(request) {
       SUPABASE_SERVICE_ROLE_KEY,
       {
         auth: {
-          autoRefreshToken: false,
-          persistSession: false,
+          autoRefreshToken:
+            false,
+          persistSession:
+            false,
         },
       }
     );
 
-  let authenticatedClient = null;
+  let authenticatedClient =
+    null;
 
   try {
     authenticatedClient =
@@ -1148,7 +1258,8 @@ export async function POST(request) {
     ) {
       return json(
         {
-          success: false,
+          success:
+            false,
           error:
             "يجب تسجيل الدخول.",
         },
@@ -1183,7 +1294,8 @@ export async function POST(request) {
     ) {
       return json(
         {
-          success: false,
+          success:
+            false,
           error:
             "تعذر العثور على ملف المستخدم.",
         },
@@ -1197,7 +1309,8 @@ export async function POST(request) {
     ) {
       return json(
         {
-          success: false,
+          success:
+            false,
           error:
             "هذا الإجراء متاح للـ Super Admin فقط.",
         },
@@ -1212,7 +1325,8 @@ export async function POST(request) {
     ) {
       return json(
         {
-          success: false,
+          success:
+            false,
           error:
             "الحساب غير نشط.",
         },
@@ -1236,7 +1350,8 @@ export async function POST(request) {
     if (!commandId) {
       return json(
         {
-          success: false,
+          success:
+            false,
           error:
             "command_id مطلوب.",
         },
@@ -1271,7 +1386,8 @@ export async function POST(request) {
     ) {
       return json(
         {
-          success: false,
+          success:
+            false,
           error:
             "الأمر غير موجود.",
         },
@@ -1298,7 +1414,8 @@ export async function POST(request) {
     ) {
       return json(
         {
-          success: false,
+          success:
+            false,
           error:
             `الأمر ليس في حالة running. الحالة الحالية: ${command.status}`,
         },
@@ -1362,8 +1479,10 @@ export async function POST(request) {
       {
         employee_id:
           employee.id,
+
         employee_name:
           employee.name,
+
         status:
           employee.status,
       }
@@ -1375,22 +1494,23 @@ export async function POST(request) {
      * ---------------------------------------------------------
      */
 
-    const capabilityMap = {
-      read_project_files:
-        true,
+    const capabilityMap =
+      {
+        read_project_files:
+          true,
 
-      analyze_code:
-        true,
+        analyze_code:
+          true,
 
-      suggest_changes:
-        true,
+        suggest_changes:
+          true,
 
-      edit_files:
-        true,
+        edit_files:
+          true,
 
-      run_build:
-        true,
-    };
+        run_build:
+          true,
+      };
 
     const requestedCapabilities =
       Array.isArray(
@@ -1414,7 +1534,7 @@ export async function POST(request) {
 
     if (
       requestedCapabilities.length >
-      0 &&
+        0 &&
       !requestedCapabilities.includes(
         effectiveCapability
       )
@@ -1507,12 +1627,16 @@ export async function POST(request) {
       {
         capability:
           effectiveCapability,
+
         enabled:
           capability.enabled,
+
         requires_approval:
           capability.requires_approval,
+
         risk_level:
           capability.risk_level,
+
         approval_status:
           command.approval_status,
       }
@@ -1535,6 +1659,7 @@ export async function POST(request) {
         {
           repository:
             `${GITHUB_OWNER}/${GITHUB_REPO}`,
+
           branch:
             GITHUB_BRANCH,
         }
@@ -1545,10 +1670,12 @@ export async function POST(request) {
         null;
 
       const buildResult =
-        await runBuildVerification({
-          expectedCommitSha:
-            requestedCommitSha,
-        });
+        await runBuildVerification(
+          {
+            expectedCommitSha:
+              requestedCommitSha,
+          }
+        );
 
       await safeLog(
         serviceClient,
@@ -1557,14 +1684,19 @@ export async function POST(request) {
         {
           passed:
             buildResult.passed,
+
           build_executed:
             buildResult.build_executed,
+
           build_completed:
             buildResult.build_completed,
+
           commit:
             buildResult.commit,
+
           vercel:
-            buildResult.vercel || null,
+            buildResult.vercel ||
+            null,
         }
       );
 
@@ -1618,24 +1750,33 @@ export async function POST(request) {
         {
           success:
             buildResult.passed,
+
           build_executed:
             buildResult.build_executed,
+
           build_completed:
             buildResult.build_completed,
         }
       );
 
-      return json({
-        success: true,
-        command_id:
-          commandId,
-        command_type:
-          commandType,
-        result:
-          resultMessage,
-        output_data:
-          buildResult,
-      });
+      return json(
+        {
+          success:
+            true,
+
+          command_id:
+            commandId,
+
+          command_type:
+            commandType,
+
+          result:
+            resultMessage,
+
+          output_data:
+            buildResult,
+        }
+      );
     }
 
     /*
@@ -1691,8 +1832,10 @@ export async function POST(request) {
       "github_file_read",
       {
         path,
+
         sha:
           currentFile.sha,
+
         size:
           currentFile.size,
       }
@@ -1708,25 +1851,34 @@ export async function POST(request) {
       commandType ===
       "read_project_files"
     ) {
-      const outputData = {
-        path,
-        sha:
-          currentFile.sha,
-        size:
-          currentFile.size,
-        content:
-          currentFile.content,
-        github_read:
-          true,
-        github_write_used:
-          false,
-        openai_used:
-          false,
-        runway_used:
-          false,
-        points_charged:
-          0,
-      };
+      const outputData =
+        {
+          path,
+
+          sha:
+            currentFile.sha,
+
+          size:
+            currentFile.size,
+
+          content:
+            currentFile.content,
+
+          github_read:
+            true,
+
+          github_write_used:
+            false,
+
+          openai_used:
+            false,
+
+          runway_used:
+            false,
+
+          points_charged:
+            0,
+        };
 
       const resultMessage =
         `تمت قراءة الملف ${path} بنجاح.`;
@@ -1739,8 +1891,10 @@ export async function POST(request) {
           {
             p_command_id:
               commandId,
+
             p_result:
               resultMessage,
+
             p_output_data:
               outputData,
           }
@@ -1762,22 +1916,30 @@ export async function POST(request) {
         {
           operation:
             "read_project_files",
+
           success:
             true,
         }
       );
 
-      return json({
-        success: true,
-        command_id:
-          commandId,
-        command_type:
-          commandType,
-        result:
-          resultMessage,
-        output_data:
-          outputData,
-      });
+      return json(
+        {
+          success:
+            true,
+
+          command_id:
+            commandId,
+
+          command_type:
+            commandType,
+
+          result:
+            resultMessage,
+
+          output_data:
+            outputData,
+        }
+      );
     }
 
     /*
@@ -1796,19 +1958,25 @@ export async function POST(request) {
           currentFile.content
         );
 
-      const outputData = {
-        ...analysis,
-        github_read:
-          true,
-        github_write_used:
-          false,
-        openai_used:
-          false,
-        runway_used:
-          false,
-        points_charged:
-          0,
-      };
+      const outputData =
+        {
+          ...analysis,
+
+          github_read:
+            true,
+
+          github_write_used:
+            false,
+
+          openai_used:
+            false,
+
+          runway_used:
+            false,
+
+          points_charged:
+            0,
+        };
 
       const resultMessage =
         `تم تحليل الملف ${path} بنجاح.`;
@@ -1821,8 +1989,10 @@ export async function POST(request) {
           {
             p_command_id:
               commandId,
+
             p_result:
               resultMessage,
+
             p_output_data:
               outputData,
           }
@@ -1844,22 +2014,30 @@ export async function POST(request) {
         {
           operation:
             "analyze_code",
+
           success:
             true,
         }
       );
 
-      return json({
-        success: true,
-        command_id:
-          commandId,
-        command_type:
-          commandType,
-        result:
-          resultMessage,
-        output_data:
-          outputData,
-      });
+      return json(
+        {
+          success:
+            true,
+
+          command_id:
+            commandId,
+
+          command_type:
+            commandType,
+
+          result:
+            resultMessage,
+
+          output_data:
+            outputData,
+        }
+      );
     }
 
     /*
@@ -1878,19 +2056,25 @@ export async function POST(request) {
           currentFile.content
         );
 
-      const outputData = {
-        ...suggestions,
-        github_read:
-          true,
-        github_write_used:
-          false,
-        openai_used:
-          false,
-        runway_used:
-          false,
-        points_charged:
-          0,
-      };
+      const outputData =
+        {
+          ...suggestions,
+
+          github_read:
+            true,
+
+          github_write_used:
+            false,
+
+          openai_used:
+            false,
+
+          runway_used:
+            false,
+
+          points_charged:
+            0,
+        };
 
       const resultMessage =
         `تمت مراجعة الملف ${path} واقتراح التعديلات.`;
@@ -1903,8 +2087,10 @@ export async function POST(request) {
           {
             p_command_id:
               commandId,
+
             p_result:
               resultMessage,
+
             p_output_data:
               outputData,
           }
@@ -1926,22 +2112,30 @@ export async function POST(request) {
         {
           operation:
             "suggest_changes",
+
           success:
             true,
         }
       );
 
-      return json({
-        success: true,
-        command_id:
-          commandId,
-        command_type:
-          commandType,
-        result:
-          resultMessage,
-        output_data:
-          outputData,
-      });
+      return json(
+        {
+          success:
+            true,
+
+          command_id:
+            commandId,
+
+          command_type:
+            commandType,
+
+          result:
+            resultMessage,
+
+          output_data:
+            outputData,
+        }
+      );
     }
 
     /*
@@ -1999,12 +2193,16 @@ export async function POST(request) {
         "edit_preview_created",
         {
           path,
+
           changed:
             preview.changed,
+
           old_size:
             preview.old_size,
+
           new_size:
             preview.new_size,
+
           first_changed_line:
             preview.first_changed_line,
         }
@@ -2013,35 +2211,47 @@ export async function POST(request) {
       /*
        * Preview فقط.
        */
+
       if (
         inputData.dry_run ===
-        true ||
+          true ||
         inputData.edit_mode ===
           "preview"
       ) {
-        const outputData = {
-          ...preview,
-          mode:
-            "preview",
-          files_modified:
-            false,
-          files_created:
-            false,
-          github_write_used:
-            false,
-          github_write_verified:
-            false,
-          deployment_triggered:
-            false,
-          openai_used:
-            false,
-          runway_used:
-            false,
-          points_charged:
-            0,
-          rollback_available:
-            false,
-        };
+        const outputData =
+          {
+            ...preview,
+
+            mode:
+              "preview",
+
+            files_modified:
+              false,
+
+            files_created:
+              false,
+
+            github_write_used:
+              false,
+
+            github_write_verified:
+              false,
+
+            deployment_triggered:
+              false,
+
+            openai_used:
+              false,
+
+            runway_used:
+              false,
+
+            points_charged:
+              0,
+
+            rollback_available:
+              false,
+          };
 
         const resultMessage =
           preview.changed
@@ -2056,8 +2266,10 @@ export async function POST(request) {
             {
               p_command_id:
                 commandId,
+
               p_result:
                 resultMessage,
+
               p_output_data:
                 outputData,
             }
@@ -2079,27 +2291,36 @@ export async function POST(request) {
           {
             operation:
               "edit_preview",
+
             success:
               true,
           }
         );
 
-        return json({
-          success: true,
-          command_id:
-            commandId,
-          command_type:
-            commandType,
-          result:
-            resultMessage,
-          output_data:
-            outputData,
-        });
+        return json(
+          {
+            success:
+              true,
+
+            command_id:
+              commandId,
+
+            command_type:
+              commandType,
+
+            result:
+              resultMessage,
+
+            output_data:
+              outputData,
+          }
+        );
       }
 
       /*
        * الكتابة الحقيقية تحتاج موافقة.
        */
+
       if (
         command.approval_status !==
         "approved"
@@ -2124,8 +2345,10 @@ export async function POST(request) {
         "write_authorized",
         {
           path,
+
           approval_status:
             command.approval_status,
+
           confirm_write:
             inputData.confirm_write,
         }
@@ -2134,19 +2357,26 @@ export async function POST(request) {
       /*
        * Snapshot للـ Rollback.
        */
-      const rollbackSnapshot = {
-        available:
-          true,
-        path,
-        branch:
-          GITHUB_BRANCH,
-        previous_sha:
-          currentFile.sha,
-        previous_content:
-          currentFile.content,
-        created_at:
-          new Date().toISOString(),
-      };
+
+      const rollbackSnapshot =
+        {
+          available:
+            true,
+
+          path,
+
+          branch:
+            GITHUB_BRANCH,
+
+          previous_sha:
+            currentFile.sha,
+
+          previous_content:
+            currentFile.content,
+
+          created_at:
+            new Date().toISOString(),
+        };
 
       await safeLog(
         serviceClient,
@@ -2154,6 +2384,7 @@ export async function POST(request) {
         "rollback_snapshot_created",
         {
           path,
+
           previous_sha:
             currentFile.sha,
         }
@@ -2162,11 +2393,15 @@ export async function POST(request) {
       /*
        * GitHub Write.
        */
+
       const writeResult =
         await githubWrite(
           path,
+
           newContent,
+
           currentFile.sha,
+
           `AI Employee: update ${path}`
         );
 
@@ -2176,9 +2411,11 @@ export async function POST(request) {
         "github_write_completed",
         {
           path,
+
           commit_sha:
             writeResult?.commit?.sha ||
             null,
+
           content_sha:
             writeResult?.content?.sha ||
             null,
@@ -2188,6 +2425,7 @@ export async function POST(request) {
       /*
        * Verify بعد الكتابة.
        */
+
       const verifiedFile =
         await githubReadFile(
           path
@@ -2203,7 +2441,9 @@ export async function POST(request) {
         "github_write_verified",
         {
           path,
+
           verified,
+
           sha:
             verifiedFile.sha,
         }
@@ -2215,55 +2455,56 @@ export async function POST(request) {
         );
       }
 
-      const outputData = {
-        mode:
-          "write",
+      const outputData =
+        {
+          mode:
+            "write",
 
-        path,
+          path,
 
-        files_modified:
-          true,
+          files_modified:
+            true,
 
-        files_created:
-          false,
+          files_created:
+            false,
 
-        github_write_used:
-          true,
+          github_write_used:
+            true,
 
-        github_write_verified:
-          true,
+          github_write_verified:
+            true,
 
-        deployment_triggered:
-          false,
+          deployment_triggered:
+            false,
 
-        openai_used:
-          false,
+          openai_used:
+            false,
 
-        runway_used:
-          false,
+          runway_used:
+            false,
 
-        points_charged:
-          0,
+          points_charged:
+            0,
 
-        previous_sha:
-          currentFile.sha,
+          previous_sha:
+            currentFile.sha,
 
-        new_sha:
-          verifiedFile.sha,
+          new_sha:
+            verifiedFile.sha,
 
-        commit_sha:
-          writeResult?.commit?.sha ||
-          null,
+          commit_sha:
+            writeResult?.commit?.sha ||
+            null,
 
-        previous_content:
-          currentFile.content,
+          previous_content:
+            currentFile.content,
 
-        new_content:
-          newContent,
+          new_content:
+            newContent,
 
-        rollback:
-          rollbackSnapshot,
-      };
+          rollback:
+            rollbackSnapshot,
+        };
 
       const resultMessage =
         `تم تعديل الملف ${path} وكتابته إلى GitHub والتحقق من المحتوى بنجاح.`;
@@ -2276,8 +2517,10 @@ export async function POST(request) {
           {
             p_command_id:
               commandId,
+
             p_result:
               resultMessage,
+
             p_output_data:
               outputData,
           }
@@ -2299,26 +2542,36 @@ export async function POST(request) {
         {
           operation:
             "edit_files",
+
           success:
             true,
+
           github_write_used:
             true,
+
           github_write_verified:
             true,
         }
       );
 
-      return json({
-        success: true,
-        command_id:
-          commandId,
-        command_type:
-          commandType,
-        result:
-          resultMessage,
-        output_data:
-          outputData,
-      });
+      return json(
+        {
+          success:
+            true,
+
+          command_id:
+            commandId,
+
+          command_type:
+            commandType,
+
+          result:
+            resultMessage,
+
+          output_data:
+            outputData,
+        }
+      );
     }
 
     throw new Error(
@@ -2352,9 +2605,12 @@ export async function POST(request) {
 
     return json(
       {
-        success: false,
+        success:
+          false,
+
         command_id:
           commandId,
+
         error:
           message,
       },
