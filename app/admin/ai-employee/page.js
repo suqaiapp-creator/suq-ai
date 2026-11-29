@@ -583,12 +583,6 @@ export default function AiEmployeePage() {
         );
       }
 
-      const requiresApproval =
-        getCapabilityApproval(capability);
-
-      const riskLevel =
-        getCapabilityRisk(capability);
-
       const inputData = {
         path:
           commandPath.trim() || null,
@@ -727,71 +721,37 @@ export default function AiEmployeePage() {
       }
 
       const {
-        data: command,
+        data: creationResult,
         error: commandError,
-      } = await supabase
-        .from("ai_employee_commands")
-        .insert({
-          ai_employee_id: employee.id,
-          created_by: user.id,
-          command:
+      } = await supabase.rpc(
+        "create_ai_employee_command",
+        {
+          p_ai_employee_id: employee.id,
+          p_command:
             commandName.trim() ||
-            commandTypeLabels[
-              commandType
-            ] ||
+            commandTypeLabels[commandType] ||
             "أمر جديد",
-          command_type: commandType,
-          status: "pending",
-          risk_level: riskLevel,
-          requires_approval:
-            requiresApproval,
-          approval_status:
-            requiresApproval
-              ? "pending"
-              : "approved",
-          requested_capabilities: [
-            commandType,
-          ],
-          input_data: inputData,
-          output_data: {},
-          points_cost: 0,
-          estimated_cost: 0,
-          actual_cost: 0,
-        })
-        .select("*")
-        .single();
+          p_command_type: commandType,
+          p_input_data: inputData,
+        }
+      );
 
       if (commandError) {
         throw commandError;
       }
 
-      if (requiresApproval) {
-        const {
-          error: approvalError,
-        } = await supabase
-          .from("ai_employee_approvals")
-          .insert({
-            command_id: command.id,
-            ai_employee_id: employee.id,
-            requested_by: user.id,
-            status: "pending",
-            decision: null,
-            reason: null,
-            requested_capabilities: [
-              commandType,
-            ],
-            risk_level: riskLevel,
-          });
-
-        if (approvalError) {
-          await supabase
-            .from("ai_employee_commands")
-            .delete()
-            .eq("id", command.id);
-
-          throw approvalError;
-        }
+      if (
+        creationResult?.success !== true ||
+        !creationResult.command_id ||
+        typeof creationResult.requires_approval !== "boolean"
+      ) {
+        throw new Error(
+          "تعذر تأكيد إنشاء الأمر. حدّث قائمة الأوامر قبل إعادة المحاولة."
+        );
       }
+
+      const requiresApproval =
+        creationResult.requires_approval;
 
       resetCreateForm();
       setShowCreateModal(false);
