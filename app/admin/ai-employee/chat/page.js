@@ -9,6 +9,10 @@ import {
 
 import Link from "next/link";
 
+import {
+  createClient,
+} from "../../../../lib/supabase/client";
+
 const GREEN = "#16a34a";
 
 const API =
@@ -20,6 +24,33 @@ const suggestions = [
   "كيف نراجع أمان المشروع؟",
   "شو أولويات العمل القادمة؟",
 ];
+
+const commandLabels = {
+  read_project_files:
+    "قراءة ملفات المشروع",
+
+  analyze_code:
+    "تحليل الكود",
+
+  suggest_changes:
+    "اقتراح تعديلات",
+
+  edit_files:
+    "تعديل الملفات",
+
+  run_build:
+    "تشغيل Build",
+
+  rollback:
+    "استعادة الملفات",
+};
+
+const riskLabels = {
+  low: "منخفضة",
+  medium: "متوسطة",
+  high: "مرتفعة",
+  critical: "حرجة",
+};
 
 export default function WalmChatPage() {
   const [messages, setMessages] =
@@ -40,6 +71,22 @@ export default function WalmChatPage() {
   const [error, setError] =
     useState("");
 
+  const [employees, setEmployees] =
+    useState([]);
+
+  const [employeeId, setEmployeeId] =
+    useState("");
+
+  const [
+    employeeError,
+    setEmployeeError,
+  ] = useState("");
+
+  const [
+    creatingCommand,
+    setCreatingCommand,
+  ] = useState(false);
+
   const [usage, setUsage] =
     useState({
       input_tokens: 0,
@@ -49,6 +96,12 @@ export default function WalmChatPage() {
 
   const bottomRef = useRef(null);
   const busyRef = useRef(false);
+
+  const commandBusyRef =
+    useRef(false);
+
+  const submittedProposalsRef =
+    useRef(new Set());
 
   /*
    * CHECK BRAIN STATUS
@@ -103,6 +156,87 @@ export default function WalmChatPage() {
   }, []);
 
   /*
+   * LOAD ACTIVE AI EMPLOYEES
+   */
+
+  useEffect(() => {
+    if (!brain?.configured) {
+      return;
+    }
+
+    let cancelled = false;
+
+    async function loadEmployees() {
+      try {
+        const supabase =
+          createClient();
+
+        const {
+          data,
+          error: loadError,
+        } = await supabase
+          .from("ai_employees")
+          .select("id, name, status")
+          .eq("status", "active")
+          .order("name");
+
+        if (loadError) {
+          throw loadError;
+        }
+
+        if (cancelled) {
+          return;
+        }
+
+        const activeEmployees =
+          data || [];
+
+        setEmployees(activeEmployees);
+
+        const walm =
+          activeEmployees.find(
+            (employee) =>
+              employee.name?.trim() ===
+              "والم"
+          );
+
+        if (walm) {
+          setEmployeeId(walm.id);
+        } else if (
+          activeEmployees.length === 1
+        ) {
+          setEmployeeId(
+            activeEmployees[0].id
+          );
+        }
+
+        if (
+          activeEmployees.length === 0
+        ) {
+          setEmployeeError(
+            "لا يوجد موظف ذكاء اصطناعي نشط."
+          );
+        } else {
+          setEmployeeError("");
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setEmployeeError(
+            err.message ||
+            "تعذر تحميل الموظفين."
+          );
+        }
+      }
+    }
+
+    loadEmployees();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [brain?.configured]);
+
+  /*
    * AUTO SCROLL
    */
 
@@ -111,6 +245,203 @@ export default function WalmChatPage() {
       behavior: "smooth",
     });
   }, [messages, sending]);
+
+  /*
+   * UPDATE PROPOSAL STATE
+   */
+
+  function updateProposal(
+    proposalId,
+    changes
+  ) {
+    setMessages((previous) =>
+      previous.map((item) =>
+        item.proposal_id === proposalId
+          ? {
+              ...item,
+              ...changes,
+            }
+          : item
+      )
+    );
+  }
+
+  /*
+   * CREATE COMMAND
+   *
+   * Uses the existing secure RPC.
+   * No direct table insertion.
+   * No automatic approval.
+   * No automatic execution.
+   */
+
+  async function createCommand(item) {
+    if (
+      commandBusyRef.current ||
+      busyRef.current ||
+      !employeeId ||
+      !item?.proposal ||
+      !item?.proposal_id ||
+      item.command_id ||
+      submittedProposalsRef.current.has(
+        item.proposal_id
+      )
+    ) {
+      return;
+    }
+
+    const proposal = item.proposal;
+
+    if (
+      !Object.hasOwn(
+        commandLabels,
+        proposal.command_type
+      )
+    ) {
+      updateProposal(
+        item.proposal_id,
+        {
+          command_error:
+            "نوع الأمر غير مدعوم.",
+        }
+      );
+
+      return;
+    }
+
+    if (
+      !proposal.input_data ||
+      typeof proposal.input_data !==
+        "object" ||
+      Array.isArray(
+        proposal.input_data
+      )
+    ) {
+      updateProposal(
+        item.proposal_id,
+        {
+          command_error:
+            "بيانات الأمر غير صالحة.",
+        }
+      );
+
+      return;
+    }
+
+    commandBusyRef.current = true;
+
+    submittedProposalsRef.current.add(
+      item.proposal_id
+    );
+
+    setCreatingCommand(true);
+
+    updateProposal(
+      item.proposal_id,
+      {
+        command_creating: true,
+        command_error: "",
+      }
+    );
+
+    try {
+      const supabase =
+        createClient();
+
+      const {
+        data,
+        error: rpcError,
+      } = await supabase.rpc(
+        "create_ai_employee_command",
+        {
+          p_ai_employee_id:
+            employeeId,
+
+          p_command:
+            proposal.command ||
+            commandLabels[
+              proposal.command_type
+            ],
+
+          p_command_type:
+            proposal.command_type,
+
+          p_input_data:
+            proposal.input_data,
+        }
+      );
+
+      if (rpcError) {
+        throw rpcError;
+      }
+
+      if (
+        !data?.success ||
+        !data.command_id ||
+        typeof data.requires_approval !==
+          "boolean"
+      ) {
+        throw new Error(
+          data?.error ||
+          "تعذر تأكيد إنشاء الأمر."
+        );
+      }
+
+      updateProposal(
+        item.proposal_id,
+        {
+          command_id:
+            data.command_id,
+
+          approval_id:
+            data.approval_id || null,
+
+          command_status:
+            data.status || "pending",
+
+          command_requires_approval:
+            data.requires_approval,
+
+          command_approval_status:
+            data.approval_status,
+
+          command_risk_level:
+            data.risk_level,
+
+          command_creating: false,
+
+          command_error: "",
+        }
+      );
+    } catch (err) {
+      /*
+       * Do not automatically retry.
+       * The server may have created
+       * the command before a network
+       * interruption.
+       */
+
+      updateProposal(
+        item.proposal_id,
+        {
+          command_creating: false,
+
+          command_uncertain: true,
+
+          command_error:
+            (
+              err.message ||
+              "تعذر تأكيد إنشاء الأمر."
+            ) +
+            " — راجع سجل الأوامر قبل إعادة المحاولة.",
+        }
+      );
+    } finally {
+      commandBusyRef.current = false;
+
+      setCreatingCommand(false);
+    }
+  }
 
   /*
    * SEND MESSAGE
@@ -123,6 +454,7 @@ export default function WalmChatPage() {
     if (
       !content ||
       busyRef.current ||
+      commandBusyRef.current ||
       checking ||
       !brain?.configured
     ) {
@@ -204,6 +536,13 @@ export default function WalmChatPage() {
         );
       }
 
+      const proposal =
+        data.proposal?.success === true &&
+        data.proposal?.mode ===
+          "command_proposal"
+          ? data.proposal
+          : null;
+
       setMessages((previous) => [
         ...previous,
         {
@@ -212,6 +551,22 @@ export default function WalmChatPage() {
           model: data.model,
           usage: data.usage,
           duration_ms: data.duration_ms,
+
+          proposal,
+
+          proposal_id:
+            proposal
+              ? crypto.randomUUID()
+              : null,
+
+          command_id: null,
+
+          command_creating: false,
+
+          command_uncertain: false,
+
+          command_error: "",
+
           created_at:
             data.created_at ||
             new Date().toISOString(),
@@ -256,11 +611,336 @@ export default function WalmChatPage() {
    */
 
   function clearConversation() {
-    if (busyRef.current) return;
+    if (
+      busyRef.current ||
+      commandBusyRef.current
+    ) {
+      return;
+    }
 
     setMessages([]);
     setMessage("");
     setError("");
+
+    submittedProposalsRef.current.clear();
+  }
+
+  /*
+   * COMMAND PROPOSAL CARD
+   */
+
+  function renderProposal(item) {
+    const proposal = item.proposal;
+
+    if (!proposal) {
+      return null;
+    }
+
+    const inputData =
+      proposal.input_data || {};
+
+    const requiresApproval =
+      item.command_id
+        ? item.command_requires_approval
+        : proposal.requires_approval;
+
+    const riskLevel =
+      item.command_risk_level ||
+      proposal.risk_level;
+
+    const disabled =
+      creatingCommand ||
+      sending ||
+      !employeeId ||
+      Boolean(item.command_id) ||
+      Boolean(item.command_uncertain);
+
+    return (
+      <div
+        style={{
+          marginTop: 12,
+          padding: 15,
+          background: "#ffffff",
+          border: "1px solid #bbf7d0",
+          borderRadius: 14,
+          overflowWrap: "anywhere",
+        }}
+      >
+        <h3
+          style={{
+            color: GREEN,
+            fontSize: 15,
+            margin: "0 0 12px",
+          }}
+        >
+          📋 مقترح أمر من والم
+        </h3>
+
+        <div style={proposalRow}>
+          <strong>اسم الأمر</strong>
+
+          <span>
+            {proposal.command}
+          </span>
+        </div>
+
+        <div style={proposalRow}>
+          <strong>نوع الأمر</strong>
+
+          <span>
+            {commandLabels[
+              proposal.command_type
+            ] || proposal.command_type}
+          </span>
+        </div>
+
+        {inputData.path && (
+          <div style={proposalRow}>
+            <strong>المسار</strong>
+
+            <code dir="ltr">
+              {inputData.path}
+            </code>
+          </div>
+        )}
+
+        {inputData.target_command_id && (
+          <div style={proposalRow}>
+            <strong>الأمر المستهدف</strong>
+
+            <code dir="ltr">
+              {inputData.target_command_id}
+            </code>
+          </div>
+        )}
+
+        <div style={proposalRow}>
+          <strong>
+            {item.command_id
+              ? "الخطورة"
+              : "الخطورة المبدئية"}
+          </strong>
+
+          <span
+            style={{
+              color:
+                riskLevel === "low"
+                  ? GREEN
+                  : riskLevel === "medium"
+                  ? "#d97706"
+                  : "#dc2626",
+              fontWeight: 700,
+            }}
+          >
+            {riskLabels[riskLevel] ||
+              riskLevel}
+          </span>
+        </div>
+
+        <div style={proposalRow}>
+          <strong>
+            {item.command_id
+              ? "الموافقة"
+              : "الموافقة المتوقعة"}
+          </strong>
+
+          <span>
+            {requiresApproval
+              ? "مطلوبة"
+              : item.command_id
+              ? "غير مطلوبة"
+              : "لا تحتاج عادةً"}
+          </span>
+        </div>
+
+        {inputData.notes && (
+          <div
+            style={{
+              background: "#f9fafb",
+              padding: 10,
+              borderRadius: 8,
+              marginTop: 10,
+              fontSize: 12,
+              whiteSpace: "pre-wrap",
+              lineHeight: 1.8,
+            }}
+          >
+            <strong>الملاحظات:</strong>
+
+            {"\n"}
+
+            {inputData.notes}
+          </div>
+        )}
+
+        {typeof inputData.new_content ===
+          "string" && (
+          <details
+            style={{
+              marginTop: 12,
+              fontSize: 12,
+            }}
+          >
+            <summary
+              style={{
+                cursor: "pointer",
+                fontWeight: 700,
+              }}
+            >
+              عرض محتوى التعديل المقترح
+            </summary>
+
+            <pre
+              dir="ltr"
+              style={{
+                maxHeight: 250,
+                overflow: "auto",
+                background: "#f3f4f6",
+                padding: 12,
+                borderRadius: 8,
+                whiteSpace: "pre-wrap",
+                overflowWrap: "anywhere",
+              }}
+            >
+              {inputData.new_content}
+            </pre>
+          </details>
+        )}
+
+        {!item.command_id && (
+          <div
+            style={{
+              marginTop: 12,
+              fontSize: 12,
+              color: "#6b7280",
+              lineHeight: 1.8,
+            }}
+          >
+            إنشاء الأمر لا يعني اعتماده
+            أو تنفيذه. يتم تحديد الصلاحيات
+            النهائية داخل قاعدة البيانات.
+          </div>
+        )}
+
+        {!item.command_id &&
+          !item.command_uncertain && (
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() =>
+                createCommand(item)
+              }
+              style={{
+                width: "100%",
+                background: GREEN,
+                color: "#ffffff",
+                border: "none",
+                borderRadius: 10,
+                padding: 13,
+                marginTop: 12,
+                fontWeight: 700,
+                fontSize: 14,
+                fontFamily: "inherit",
+                cursor: disabled
+                  ? "not-allowed"
+                  : "pointer",
+                opacity: disabled
+                  ? 0.5
+                  : 1,
+              }}
+            >
+              {item.command_creating
+                ? "جاري إنشاء الأمر..."
+                : "إنشاء الأمر"}
+            </button>
+          )}
+
+        {item.command_error && (
+          <div
+            role="alert"
+            style={{
+              marginTop: 10,
+              padding: 10,
+              background: "#fef2f2",
+              color: "#b91c1c",
+              borderRadius: 8,
+              fontSize: 12,
+              lineHeight: 1.8,
+            }}
+          >
+            {item.command_error}
+          </div>
+        )}
+
+        {item.command_id && (
+          <div
+            style={{
+              marginTop: 12,
+              padding: 12,
+              background: "#f0fdf4",
+              borderRadius: 10,
+              color: "#15803d",
+              fontSize: 13,
+              lineHeight: 1.9,
+            }}
+          >
+            <strong>
+              ✓ تم إنشاء الأمر بنجاح
+            </strong>
+
+            <div>
+              {item.command_requires_approval
+                ? "بانتظار الاعتماد الرسمي."
+                : "جاهز للتنفيذ من إدارة والم."}
+            </div>
+
+            <div>
+              لم يتم تنفيذ الأمر بعد.
+            </div>
+
+            <div
+              style={{
+                marginTop: 6,
+                fontSize: 11,
+              }}
+            >
+              معرف الأمر:
+            </div>
+
+            <code
+              dir="ltr"
+              style={{
+                fontSize: 11,
+                overflowWrap: "anywhere",
+              }}
+            >
+              {item.command_id}
+            </code>
+          </div>
+        )}
+
+        {(item.command_id ||
+          item.command_uncertain) && (
+          <Link
+            href="/admin/ai-employee"
+            style={{
+              display: "block",
+              marginTop: 12,
+              textAlign: "center",
+              padding: 11,
+              border: "1px solid #16a34a",
+              borderRadius: 10,
+              color: GREEN,
+              textDecoration: "none",
+              fontWeight: 700,
+              fontSize: 13,
+            }}
+          >
+            فتح إدارة الأوامر
+          </Link>
+        )}
+      </div>
+    );
   }
 
   /*
@@ -301,11 +981,16 @@ export default function WalmChatPage() {
 
         <button
           type="button"
-          disabled={sending}
+          disabled={
+            sending || creatingCommand
+          }
           onClick={clearConversation}
           style={{
             ...secondaryButton,
-            opacity: sending ? 0.5 : 1,
+            opacity:
+              sending || creatingCommand
+                ? 0.5
+                : 1,
           }}
         >
           محادثة جديدة
@@ -410,6 +1095,94 @@ export default function WalmChatPage() {
             <span style={tagStyle}>
               بدون تنفيذ مباشر
             </span>
+
+            <span style={tagStyle}>
+              الإصدار {brain.version}
+            </span>
+
+            {brain.capabilities
+              ?.command_proposals && (
+              <span style={tagStyle}>
+                الأدوات الذكية
+              </span>
+            )}
+          </div>
+        )}
+
+        {/* EMPLOYEE SELECTION */}
+
+        {brain?.configured && (
+          <div
+            style={{
+              marginTop: 16,
+              paddingTop: 14,
+              borderTop:
+                "1px solid #e5e7eb",
+            }}
+          >
+            <label
+              htmlFor="walm-employee"
+              style={{
+                display: "block",
+                fontSize: 12,
+                fontWeight: 700,
+                marginBottom: 7,
+              }}
+            >
+              الموظف المسؤول عن الأمر
+            </label>
+
+            <select
+              id="walm-employee"
+              value={employeeId}
+              disabled={
+                creatingCommand ||
+                sending
+              }
+              onChange={(event) =>
+                setEmployeeId(
+                  event.target.value
+                )
+              }
+              style={{
+                width: "100%",
+                padding: 11,
+                border:
+                  "1px solid #d1d5db",
+                borderRadius: 10,
+                background: "#ffffff",
+                color: "#111827",
+                fontSize: 14,
+                fontFamily: "inherit",
+              }}
+            >
+              <option value="">
+                اختر الموظف
+              </option>
+
+              {employees.map(
+                (employee) => (
+                  <option
+                    key={employee.id}
+                    value={employee.id}
+                  >
+                    {employee.name}
+                  </option>
+                )
+              )}
+            </select>
+
+            {employeeError && (
+              <div
+                style={{
+                  color: "#b91c1c",
+                  fontSize: 12,
+                  marginTop: 8,
+                }}
+              >
+                {employeeError}
+              </div>
+            )}
           </div>
         )}
       </section>
@@ -476,6 +1249,7 @@ export default function WalmChatPage() {
                       disabled={
                         checking ||
                         sending ||
+                        creatingCommand ||
                         !brain?.configured
                       }
                       onClick={() =>
@@ -488,6 +1262,7 @@ export default function WalmChatPage() {
                         opacity:
                           checking ||
                           sending ||
+                          creatingCommand ||
                           !brain?.configured
                             ? 0.5
                             : 1,
@@ -521,6 +1296,9 @@ export default function WalmChatPage() {
                     style={{
                       maxWidth: "90%",
                       minWidth: 80,
+                      width: item.proposal
+                        ? "90%"
+                        : "auto",
                     }}
                   >
                     <div
@@ -581,6 +1359,9 @@ export default function WalmChatPage() {
                         {" tokens"}
                       </div>
                     )}
+
+                    {!isUser &&
+                      renderProposal(item)}
                   </div>
                 </div>
               );
@@ -643,6 +1424,7 @@ export default function WalmChatPage() {
             rows={3}
             disabled={
               sending ||
+              creatingCommand ||
               checking ||
               !brain?.configured
             }
@@ -685,6 +1467,7 @@ export default function WalmChatPage() {
               type="submit"
               disabled={
                 sending ||
+                creatingCommand ||
                 checking ||
                 !message.trim() ||
                 !brain?.configured
@@ -700,6 +1483,7 @@ export default function WalmChatPage() {
                 cursor: "pointer",
                 opacity:
                   sending ||
+                  creatingCommand ||
                   checking ||
                   !message.trim() ||
                   !brain?.configured
@@ -788,7 +1572,8 @@ export default function WalmChatPage() {
             marginBottom: 0,
           }}
         >
-          المحادثة للتخطيط والاستشارة.
+          المحادثة للتخطيط والاستشارة
+          وتجهيز الأوامر.
           العمليات الحساسة تحتاج إلى
           موافقة رسمية عبر محرك التنفيذ.
         </p>
@@ -816,4 +1601,16 @@ const tagStyle = {
   padding: "6px 10px",
   fontSize: 11,
   fontWeight: 600,
+};
+
+const proposalRow = {
+  display: "flex",
+  flexWrap: "wrap",
+  justifyContent: "space-between",
+  alignItems: "center",
+  gap: 8,
+  padding: "8px 0",
+  borderBottom: "1px solid #f3f4f6",
+  fontSize: 12,
+  lineHeight: 1.7,
 };
