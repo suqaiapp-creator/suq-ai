@@ -559,16 +559,6 @@ export default function AiEmployeePage() {
           commandPath.trim();
       }
 
-      /*
-       * edit_files:
-       * يتم إنشاء الأمر في البداية كمعاينة فقط.
-       *
-       * الكتابة الفعلية لا تصبح ممكنة إلا بعد:
-       * 1) اعتماد Super Admin
-       * 2) الضغط على زر تنفيذ التعديل
-       * 3) تحويل dry_run إلى false
-       * 4) confirm_write = true
-       */
       if (commandType === "edit_files") {
         if (!commandPath.trim()) {
           throw new Error(
@@ -604,11 +594,6 @@ export default function AiEmployeePage() {
           "فحص جاهزية Build للمشروع بدون تشغيل npm build فعليًا.";
       }
 
-      /*
-       * rollback:
-       * نحتاج فقط إلى ID للأمر المكتمل
-       * الذي يحتوي على Rollback Snapshot صالح.
-       */
       if (commandType === "rollback") {
         if (!rollbackTargetCommandId) {
           throw new Error(
@@ -910,12 +895,6 @@ export default function AiEmployeePage() {
       return null;
     }
 
-    /*
-     * حماية إضافية لتعديل الملفات:
-     * لا يسمح محرك الواجهة بتشغيل edit_files
-     * إلا إذا كان الأمر معتمدًا وكانت بياناته
-     * قد تحولت إلى وضع الكتابة الفعلية.
-     */
     if (
       command.command_type ===
       "edit_files"
@@ -945,11 +924,6 @@ export default function AiEmployeePage() {
       }
     }
 
-    /*
-     * حماية إضافية لـ Rollback:
-     * لا يتم تشغيله من الواجهة إلا بعد الاعتماد،
-     * ويجب أن يحتوي على target_command_id.
-     */
     if (
       command.command_type ===
       "rollback"
@@ -1020,9 +994,28 @@ export default function AiEmployeePage() {
               "no-cache",
             Pragma: "no-cache",
           },
-          body: JSON.stringify({
-            command_id: command.id,
-          }),
+
+          /*
+           * Rollback يحتاج target_command_id
+           * الموجود داخل input_data للأمر الحالي.
+           *
+           * بقية الأوامر تستمر بإرسال command_id
+           * كما كانت بدون أي تغيير.
+           */
+          body: JSON.stringify(
+            command.command_type ===
+            "rollback"
+              ? {
+                  target_command_id:
+                    command.input_data
+                      ?.target_command_id,
+                }
+              : {
+                  command_id:
+                    command.id,
+                }
+          ),
+
           signal: controller.signal,
         }
       );
@@ -1142,10 +1135,6 @@ export default function AiEmployeePage() {
     }
   }
 
-  /*
-   * تشغيل الأوامر العادية:
-   * القراءة / التحليل / الاقتراح / Build / Rollback.
-   */
   async function startCommand(command) {
     if (!command?.id) return;
 
@@ -1156,10 +1145,6 @@ export default function AiEmployeePage() {
       return;
     }
 
-    /*
-     * edit_files له مسار خاص:
-     * اعتماد -> تجهيز الكتابة -> بدء -> تنفيذ.
-     */
     if (
       command.command_type ===
       "edit_files"
@@ -1181,10 +1166,6 @@ export default function AiEmployeePage() {
       return;
     }
 
-    /*
-     * Rollback يحتاج اعتماد Super Admin
-     * قبل بدء الأمر.
-     */
     if (
       command.command_type ===
       "rollback"
@@ -1278,21 +1259,6 @@ export default function AiEmployeePage() {
     }
   }
 
-  /*
-   * المسار الآمن الفعلي لـ edit_files.
-   *
-   * هذا هو الجزء الجديد المهم:
-   *
-   * - الأمر يجب أن يكون approved.
-   * - نقرأ input_data الحالي.
-   * - نغير فقط حالة التنفيذ:
-   *     dry_run = false
-   *     edit_mode = write
-   *     confirm_write = true
-   * - لا نغير path أو new_content.
-   * - بعدها نستدعي RPC الرسمي start_ai_employee_command.
-   * - ثم نرسل command_id إلى route.js الموجود عندنا.
-   */
   async function executeApprovedEditCommand(
     command
   ) {
@@ -1358,10 +1324,6 @@ export default function AiEmployeePage() {
         );
       }
 
-      /*
-       * نحتفظ بكل بيانات الأمر الأصلية،
-       * ونغير فقط flags التنفيذ.
-       */
       const writeInputData = {
         ...currentInput,
         dry_run: false,
@@ -1394,10 +1356,6 @@ export default function AiEmployeePage() {
         throw updateError;
       }
 
-      /*
-       * إعادة القراءة بعد تجهيز الكتابة.
-       * هذا يمنع تنفيذ نسخة قديمة من command.
-       */
       const refreshedBeforeStart =
         await refreshCommandData();
 
@@ -1457,13 +1415,6 @@ export default function AiEmployeePage() {
         "تم تجهيز التعديل بعد الاعتماد. جارٍ بدء التنفيذ الآمن..."
       );
 
-      /*
-       * RPC هو الحاجز الأساسي:
-       * employee active
-       * capability enabled
-       * approval approved
-       * capability approval valid
-       */
       const {
         data: startData,
         error: startError,
@@ -1518,15 +1469,6 @@ export default function AiEmployeePage() {
         "تم اعتماد التعديل وبدء الكتابة الآمنة. والم الآن يتعامل مع GitHub..."
       );
 
-      /*
-       * هنا فقط نصل إلى route.js الموجود أصلًا.
-       * route.js هو المسؤول عن:
-       * - قراءة الملف
-       * - أخذ SHA
-       * - الكتابة
-       * - التحقق بعد الكتابة
-       * - تسجيل rollback snapshot
-       */
       return await executeCommand(
         runningCommand
       );
