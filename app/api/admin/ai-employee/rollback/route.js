@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
+import { randomUUID } from "node:crypto";
 
 export const runtime = "nodejs";
 
@@ -348,7 +349,8 @@ async function safeLog(
 async function markCommandFailed(
   serviceClient,
   commandId,
-  message
+  message,
+  executionToken
 ) {
   try {
     const {
@@ -357,6 +359,8 @@ async function markCommandFailed(
       .from("ai_employee_commands")
       .select("execution_log")
       .eq("id", commandId)
+      .eq("execution_token", executionToken)
+      .eq("status", "running")
       .single();
 
     const currentLog =
@@ -390,7 +394,9 @@ async function markCommandFailed(
           },
         ],
       })
-      .eq("id", commandId);
+      .eq("id", commandId)
+      .eq("execution_token", executionToken)
+      .eq("status", "running");
   } catch {
     // لا شيء إضافي.
   }
@@ -474,6 +480,8 @@ export async function POST(
   let commandId = null;
 
   let serviceClient = null;
+  let executionClaimed = false;
+  let executionToken = null;
 
   try {
     if (!SUPABASE_URL) {
@@ -754,6 +762,28 @@ export async function POST(
         400
       );
     }
+
+    executionToken = randomUUID();
+    const { data: claimed, error: claimError } =
+      await serviceClient.rpc("claim_ai_employee_execution", {
+        p_command_id: commandId,
+        p_execution_token: executionToken,
+        p_user_id: user.id,
+      });
+
+    if (claimError) {
+      throw new Error(claimError.message || "تعذر حجز قفل التنفيذ.");
+    }
+
+    if (claimed !== true) {
+      return json({
+        success: false,
+        command_id: commandId,
+        error: "تم حجز تنفيذ الأمر مسبقًا أو لم يعد في حالة running.",
+      }, 409);
+    }
+
+    executionClaimed = true;
 
     /*
      * -------------------------------------------------------
@@ -1336,12 +1366,14 @@ export async function POST(
 
     if (
       serviceClient &&
-      commandId
+      commandId &&
+      executionClaimed
     ) {
       await markCommandFailed(
         serviceClient,
         commandId,
-        message
+        message,
+        executionToken
       );
     }
 
