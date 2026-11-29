@@ -620,7 +620,12 @@ export default function AiEmployeePage() {
       }
 
       if (commandType === "rollback") {
-        if (!rollbackTargetCommandId) {
+        const normalizedRollbackTargetId =
+          String(
+            rollbackTargetCommandId || ""
+          ).trim();
+
+        if (!normalizedRollbackTargetId) {
           throw new Error(
             "يجب اختيار الأمر الذي تريد التراجع عنه."
           );
@@ -629,8 +634,8 @@ export default function AiEmployeePage() {
         const targetCommand =
           commands.find(
             (item) =>
-              item.id ===
-              rollbackTargetCommandId
+              String(item.id) ===
+              normalizedRollbackTargetId
           );
 
         if (!targetCommand) {
@@ -678,7 +683,7 @@ export default function AiEmployeePage() {
           null;
 
         inputData.target_command_id =
-          rollbackTargetCommandId;
+          normalizedRollbackTargetId;
 
         inputData.mode =
           "rollback";
@@ -956,6 +961,9 @@ export default function AiEmployeePage() {
       }
     }
 
+    let rollbackTargetCommandId =
+      null;
+
     if (
       command.command_type ===
       "rollback"
@@ -973,9 +981,16 @@ export default function AiEmployeePage() {
         return null;
       }
 
-      if (
-        !inputData.target_command_id
-      ) {
+      rollbackTargetCommandId =
+        String(
+          inputData.target_command_id ||
+            inputData.targetCommandId ||
+            inputData.rollback
+              ?.target_command_id ||
+            ""
+        ).trim();
+
+      if (!rollbackTargetCommandId) {
         setActionError(
           "أمر Rollback لا يحتوي على الأمر المستهدف."
         );
@@ -1026,21 +1041,18 @@ export default function AiEmployeePage() {
               "no-cache",
             Pragma: "no-cache",
           },
-
           body: JSON.stringify(
             command.command_type ===
             "rollback"
               ? {
                   target_command_id:
-                    command.input_data
-                      ?.target_command_id,
+                    rollbackTargetCommandId,
                 }
               : {
                   command_id:
                     command.id,
                 }
           ),
-
           signal: controller.signal,
         }
       );
@@ -1099,7 +1111,6 @@ export default function AiEmployeePage() {
             ? "تم تنفيذ Rollback بنجاح والتحقق من الملف على GitHub."
             : "اكتمل تنفيذ الأمر بنجاح."
         );
-
         setExecutionMessage("");
       } else if (
         finishedCommand.status ===
@@ -1109,7 +1120,6 @@ export default function AiEmployeePage() {
           finishedCommand.error_message ||
             "محرك التنفيذ أنهى الأمر بحالة فشل."
         );
-
         setExecutionMessage("");
       } else {
         setActionMessage(
@@ -1120,21 +1130,18 @@ export default function AiEmployeePage() {
             finishedCommand.status
           }`
         );
-
         setExecutionMessage("");
       }
 
       setSelectedCommand(
         finishedCommand
       );
-
       return finishedCommand;
     } catch (error) {
       console.error(
         "Execute command error:",
         error
       );
-
       if (
         error?.name ===
         "AbortError"
@@ -1148,11 +1155,8 @@ export default function AiEmployeePage() {
             "تعذر الاتصال بمحرك تنفيذ والم."
         );
       }
-
       setExecutionMessage("");
-
       await refreshCommandData();
-
       return null;
     } finally {
       clearTimeout(timeout);
@@ -1187,7 +1191,6 @@ export default function AiEmployeePage() {
       await executeApprovedEditCommand(
         command
       );
-
       return;
     }
 
@@ -1272,12 +1275,10 @@ export default function AiEmployeePage() {
         "Start command error:",
         error
       );
-
       setActionError(
         error?.message ||
           "تعذر بدء وتنفيذ الأمر."
       );
-
       await refreshCommandData();
     } finally {
       setSaving(false);
@@ -1509,14 +1510,11 @@ export default function AiEmployeePage() {
         "Execute approved edit error:",
         error
       );
-
       setActionError(
         error?.message ||
           "تعذر تنفيذ تعديل الملف."
       );
-
       await refreshCommandData();
-
       return null;
     } finally {
       setSaving(false);
@@ -1594,7 +1592,6 @@ export default function AiEmployeePage() {
         "Approval error:",
         error
       );
-
       setActionError(
         error?.message ||
           "تعذر تحديث الموافقة."
@@ -1678,7 +1675,6 @@ export default function AiEmployeePage() {
         "Employee status error:",
         error
       );
-
       setActionError(
         error?.message ||
           "تعذر تغيير حالة والم."
@@ -1811,7 +1807,6 @@ export default function AiEmployeePage() {
                       "inline-block",
                   }}
                 />
-
                 <h1
                   style={{
                     margin: 0,
@@ -1821,7 +1816,6 @@ export default function AiEmployeePage() {
                   والم
                 </h1>
               </div>
-
               <div
                 style={{
                   color: "#6b7280",
@@ -1997,18 +1991,15 @@ export default function AiEmployeePage() {
                 setActiveTab(key)
               }
               style={{
-                border:
-                  activeTab === key
-                    ? `1px solid ${GREEN}`
-                    : "1px solid #e5e7eb",
-                background:
-                  activeTab === key
-                    ? "#f0fdf4"
-                    : "#fff",
-                color:
-                  activeTab === key
-                    ? "#166534"
-                    : "#374151",
+                border: activeTab === key
+                  ? `1px solid ${GREEN}`
+                  : "1px solid #e5e7eb",
+                background: activeTab === key
+                  ? "#f0fdf4"
+                  : "#fff",
+                color: activeTab === key
+                  ? "#166534"
+                  : "#374151",
                 padding:
                   "11px 16px",
                 borderRadius: 11,
@@ -2454,8 +2445,7 @@ export default function AiEmployeePage() {
                     }
                     onChange={(e) =>
                       setStatusFilter(
-                        e.target
-                          .value
+                        e.target.value
                       )
                     }
                     style={
@@ -3647,8 +3637,10 @@ export default function AiEmployeePage() {
                         "vertical",
                       fontFamily:
                         "monospace",
-                      direction: "ltr",
-                      textAlign: "left",
+                      direction:
+                        "ltr",
+                      textAlign:
+                        "left",
                     }}
                   />
 
