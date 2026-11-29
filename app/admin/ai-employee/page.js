@@ -1563,8 +1563,9 @@ export default function AiEmployeePage() {
       } = await supabase.rpc(
         rpcName,
         {
-          p_command_id:
-            approval.command_id,
+          ...(decision === "approve"
+            ? { p_command_id: approval.command_id }
+            : { p_approval_id: approval.id }),
           p_reason:
             decision === "approve"
               ? "تم اعتماد الأمر من Super Admin."
