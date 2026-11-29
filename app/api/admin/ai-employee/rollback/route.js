@@ -22,485 +22,349 @@ const GITHUB_TOKEN =
   process.env.GITHUB_TOKEN;
 
 const GITHUB_OWNER =
-  "suqaiapp-creator";
+  process.env.GITHUB_OWNER || "suqaiapp-creator";
 
 const GITHUB_REPO =
-  "suq-ai";
+  process.env.GITHUB_REPO || "suq-ai";
 
 const GITHUB_BRANCH =
-  "main";
+  process.env.GITHUB_BRANCH || "main";
 
-const MAX_FILE_SIZE =
-  500000;
+const MAX_FILE_SIZE = 500000;
 
 /*
  * =========================================================
- * RESPONSE
+ * HELPERS
  * =========================================================
  */
 
-function json(
-  data,
-  status = 200
-) {
-  return NextResponse.json(
-    data,
-    { status }
+function json(data, status = 200) {
+  return NextResponse.json(data, {
+    status,
+  });
+}
+
+function getGitBlobSha(content) {
+  const buffer = Buffer.from(
+    content,
+    "utf8"
   );
+
+  const header = Buffer.from(
+    `blob ${buffer.length}\0`,
+    "utf8"
+  );
+
+  return createHash("sha1")
+    .update(Buffer.concat([header, buffer]))
+    .digest("hex");
 }
 
-/*
- * =========================================================
- * SAFE LOGGING
- * =========================================================
- */
-
-async function safeLog(
-  serviceClient,
-  commandId,
-  event,
-  data = {}
-) {
-  try {
-    const { data: command } =
-      await serviceClient
-        .from("ai_employee_commands")
-        .select("execution_log")
-        .eq("id", commandId)
-        .single();
-
-    if (!command) {
-      return;
-    }
-
-    const existing =
-      Array.isArray(command.execution_log)
-        ? command.execution_log
-        : [];
-
-    const nextLog = [
-      ...existing,
-      {
-        event,
-        data,
-        created_at:
-          new Date().toISOString(),
-      },
-    ];
-
-    await serviceClient
-      .from("ai_employee_commands")
-      .update({
-        execution_log:
-          nextLog,
-        updated_at:
-          new Date().toISOString(),
-      })
-      .eq("id", commandId);
-  } catch {
-    /*
-     * Logging must never break rollback.
-     */
-  }
-}
-
-/*
- * =========================================================
- * PATH SAFETY
- * =========================================================
- */
-
-function normalizePath(
-  value
-) {
+function normalizePath(filePath) {
   if (
-    typeof value !==
-    "string"
+    typeof filePath !== "string" ||
+    !filePath.trim()
   ) {
     throw new Error(
       "مسار الملف غير صالح."
     );
   }
 
-  const path =
-    value
-      .trim()
-      .replace(/^\/+/, "");
+  let normalized = filePath
+    .trim()
+    .replace(/^\/+/, "");
 
-  if (!path) {
+  if (
+    normalized.includes("..") ||
+    normalized.includes("\\")
+  ) {
     throw new Error(
-      "مسار الملف مطلوب."
+      "مسار الملف غير مسموح."
     );
   }
 
   if (
-    path.includes("..") ||
-    path.includes("\\") ||
-    path === ".env" ||
-    path.startsWith(".env.") ||
-    path.includes("/.env") ||
-    path.includes("/node_modules/") ||
-    path.startsWith("node_modules/") ||
-    path.includes("/.git/") ||
-    path.startsWith(".git/") ||
-    path.includes("/.vercel/") ||
-    path.startsWith(".vercel/")
+    normalized.startsWith(".git/") ||
+    normalized === ".git"
   ) {
     throw new Error(
-      "هذا المسار محظور."
+      "الوصول إلى مجلد Git غير مسموح."
     );
   }
 
-  return path;
+  return normalized;
 }
 
-/*
- * =========================================================
- * GITHUB
- * =========================================================
- */
-
-async function githubRequest(
-  path,
-  options = {}
-) {
-  if (!GITHUB_TOKEN) {
+function validateContent(content) {
+  if (typeof content !== "string") {
     throw new Error(
-      "GITHUB_TOKEN غير موجود."
+      "محتوى الملف غير صالح."
     );
   }
 
-  const response =
-    await fetch(
-      `https://api.github.com${path}`,
-      {
-        ...options,
-        headers: {
-          Accept:
-            "application/vnd.github+json",
-          Authorization:
-            `Bearer ${GITHUB_TOKEN}`,
-          "X-GitHub-Api-Version":
-            "2022-11-28",
-          ...(options.headers || {}),
-        },
-        cache: "no-store",
-      }
+  if (
+    Buffer.byteLength(content, "utf8") >
+    MAX_FILE_SIZE
+  ) {
+    throw new Error(
+      "حجم الملف أكبر من الحد المسموح."
     );
+  }
+}
 
-  const text =
-    await response.text();
+function githubHeaders() {
+  return {
+    Authorization: `Bearer ${GITHUB_TOKEN}`,
+    Accept:
+      "application/vnd.github+json",
+    "X-GitHub-Api-Version":
+      "2022-11-28",
+  };
+}
+
+async function githubGetFile(
+  path,
+  ref = GITHUB_BRANCH
+) {
+  const response = await fetch(
+    `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/contents/${encodeURIComponent(
+      path
+    )}?ref=${encodeURIComponent(ref)}`,
+    {
+      method: "GET",
+      headers: githubHeaders(),
+      cache: "no-store",
+    }
+  );
+
+  const text = await response.text();
 
   let data = null;
 
   try {
-    data =
-      text
-        ? JSON.parse(text)
-        : null;
+    data = JSON.parse(text);
   } catch {
-    data = text;
+    data = {
+      raw: text,
+    };
   }
 
   if (!response.ok) {
-    const message =
-      data &&
-      typeof data === "object" &&
-      data.message
-        ? data.message
-        : `GitHub request failed: ${response.status}`;
-
-    const error =
-      new Error(message);
-
-    error.status =
-      response.status;
-
-    error.githubData =
-      data;
-
-    throw error;
+    throw new Error(
+      data?.message ||
+        `GitHub GET failed: ${response.status}`
+    );
   }
 
   return data;
 }
 
-async function githubGet(
-  path
-) {
-  return githubRequest(
-    path,
-    {
-      method: "GET",
-    }
-  );
-}
-
-async function githubReadFile(
-  path
-) {
-  const normalized =
-    normalizePath(path);
-
-  const data =
-    await githubGet(
-      `/repos/${GITHUB_OWNER}/${GITHUB_REPO}/contents/${encodeURIComponent(normalized)}?ref=${encodeURIComponent(GITHUB_BRANCH)}`
-    );
-
-  if (
-    !data ||
-    Array.isArray(data) ||
-    data.type !== "file"
-  ) {
-    throw new Error(
-      "ملف GitHub غير موجود أو ليس ملفًا."
-    );
-  }
-
-  const content =
-    Buffer.from(
-      data.content || "",
-      "base64"
-    ).toString("utf8");
-
-  return {
-    path:
-      normalized,
-    sha:
-      data.sha || null,
-    content,
-    size:
-      Buffer.byteLength(
-        content,
-        "utf8"
-      ),
-  };
-}
-
-async function githubWrite(
+async function githubPutFile({
   path,
   content,
-  currentSha,
-  message
-) {
-  const normalized =
-    normalizePath(path);
+  message,
+  sha,
+  branch = GITHUB_BRANCH,
+}) {
+  validateContent(content);
 
-  const encoded =
-    Buffer.from(
+  const body = {
+    message,
+    content: Buffer.from(
       content,
       "utf8"
-    ).toString("base64");
+    ).toString("base64"),
+    branch,
+  };
 
-  return githubRequest(
-    `/repos/${GITHUB_OWNER}/${GITHUB_REPO}/contents/${encodeURIComponent(normalized)}`,
+  if (sha) {
+    body.sha = sha;
+  }
+
+  const response = await fetch(
+    `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/contents/${encodeURIComponent(
+      path
+    )}`,
     {
       method: "PUT",
       headers: {
+        ...githubHeaders(),
+        "Content-Type":
+          "application/json",
+      },
+      body: JSON.stringify(body),
+    }
+  );
+
+  const text = await response.text();
+
+  let data = null;
+
+  try {
+    data = JSON.parse(text);
+  } catch {
+    data = {
+      raw: text,
+    };
+  }
+
+  if (!response.ok) {
+    throw new Error(
+      data?.message ||
+        `GitHub PUT failed: ${response.status}`
+    );
+  }
+
+  return data;
+}
+
+async function githubDeleteFile({
+  path,
+  message,
+  sha,
+  branch = GITHUB_BRANCH,
+}) {
+  if (!sha) {
+    throw new Error(
+      "لا يمكن حذف الملف بدون SHA."
+    );
+  }
+
+  const response = await fetch(
+    `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/contents/${encodeURIComponent(
+      path
+    )}`,
+    {
+      method: "DELETE",
+      headers: {
+        ...githubHeaders(),
         "Content-Type":
           "application/json",
       },
       body: JSON.stringify({
         message,
-        content: encoded,
-        branch:
-          GITHUB_BRANCH,
-        sha:
-          currentSha,
+        sha,
+        branch,
       }),
     }
   );
-}
 
-/*
- * =========================================================
- * GIT BLOB SHA
- * =========================================================
- *
- * نتأكد أن previous_content يطابق
- * previous_sha الحقيقي قبل السماح بالاسترجاع.
- * =========================================================
- */
+  const text = await response.text();
 
-function calculateGitBlobSha(
-  content
-) {
-  const buffer =
-    Buffer.from(
-      content,
-      "utf8"
+  let data = null;
+
+  try {
+    data = JSON.parse(text);
+  } catch {
+    data = {
+      raw: text,
+    };
+  }
+
+  if (!response.ok) {
+    throw new Error(
+      data?.message ||
+        `GitHub DELETE failed: ${response.status}`
     );
+  }
 
-  const header =
-    Buffer.from(
-      `blob ${buffer.length}\0`,
-      "utf8"
-    );
-
-  return createHash("sha1")
-    .update(
-      Buffer.concat([
-        header,
-        buffer,
-      ])
-    )
-    .digest("hex");
+  return data;
 }
 
-/*
- * =========================================================
- * AUTHENTICATED CLIENT
- * =========================================================
- */
-
-async function getAuthenticatedClient() {
-  const cookieStore =
-    await cookies();
-
-  const supabase =
-    createServerClient(
-      SUPABASE_URL,
-      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
-        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
-      {
-        cookies: {
-          getAll() {
-            return cookieStore.getAll();
-          },
-
-          setAll(
-            cookiesToSet
-          ) {
-            try {
-              cookiesToSet.forEach(
-                ({
-                  name,
-                  value,
-                  options,
-                }) => {
-                  cookieStore.set(
-                    name,
-                    value,
-                    options
-                  );
-                }
-              );
-            } catch {
-              /*
-               * Server component / route context
-               * may reject cookie writes.
-               */
-            }
-          },
-        },
-      }
-    );
-
-  return supabase;
-}
-
-/*
- * =========================================================
- * EXECUTION LOG HELPER
- * =========================================================
- */
-
-function appendExecutionLog(
-  existing,
-  event,
-  data = {}
-) {
-  const current =
-    Array.isArray(existing)
-      ? existing
-      : [];
-
-  return [
-    ...current,
-    {
-      actor:
-        "ai_employee",
-      event,
-      data,
-      created_at:
-        new Date().toISOString(),
-    },
-  ];
-}
-
-/*
- * =========================================================
- * FAIL COMMAND
- * =========================================================
- */
-
-async function markFailed(
-  serviceClient,
-  commandId,
-  message
+async function getCurrentGitHubFile(
+  path
 ) {
   try {
-    const { data: command } =
-      await serviceClient
-        .from("ai_employee_commands")
-        .select(
-          "execution_log"
-        )
-        .eq(
-          "id",
-          commandId
-        )
-        .single();
-
-    const executionLog =
-      appendExecutionLog(
-        command?.execution_log,
-        "rollback_failed",
-        {
-          error:
-            message,
-        }
+    const data =
+      await githubGetFile(
+        path,
+        GITHUB_BRANCH
       );
 
-    const { error } =
-      await serviceClient.rpc(
-        "fail_ai_employee_command",
-        {
-          p_command_id:
-            commandId,
-          p_error_message:
-            message,
-        }
-      );
-
-    if (error) {
-      await serviceClient
-        .from(
-          "ai_employee_commands"
-        )
-        .update({
-          status:
-            "failed",
-          error_message:
-            message,
-          execution_log:
-            executionLog,
-          completed_at:
-            new Date().toISOString(),
-          updated_at:
-            new Date().toISOString(),
-        })
-        .eq(
-          "id",
-          commandId
-        );
+    if (
+      !data ||
+      Array.isArray(data)
+    ) {
+      return null;
     }
-  } catch {
-    /*
-     * لا نسمح لفشل تسجيل الخطأ
-     * بإخفاء الخطأ الأصلي.
-     */
+
+    if (
+      typeof data.content !==
+      "string"
+    ) {
+      return null;
+    }
+
+    const content = Buffer.from(
+      data.content.replace(/\n/g, ""),
+      "base64"
+    ).toString("utf8");
+
+    return {
+      path,
+      sha: data.sha || null,
+      content,
+      size: Buffer.byteLength(
+        content,
+        "utf8"
+      ),
+      exists: true,
+    };
+  } catch (error) {
+    const message =
+      error?.message || "";
+
+    if (
+      message.includes(
+        "Not Found"
+      )
+    ) {
+      return {
+        path,
+        sha: null,
+        content: null,
+        size: 0,
+        exists: false,
+      };
+    }
+
+    throw error;
   }
+}
+
+function ensureRollbackAvailable(
+  rollbackData
+) {
+  if (
+    !rollbackData ||
+    typeof rollbackData !==
+      "object"
+  ) {
+    throw new Error(
+      "بيانات Rollback غير موجودة."
+    );
+  }
+
+  if (
+    rollbackData.available !==
+    true
+  ) {
+    throw new Error(
+      "Rollback غير متاح لهذا الأمر."
+    );
+  }
+
+  if (
+    !rollbackData.path ||
+    typeof rollbackData.path !==
+      "string"
+  ) {
+    throw new Error(
+      "مسار ملف Rollback غير موجود."
+    );
+  }
+
+  return rollbackData;
 }
 
 /*
@@ -509,30 +373,29 @@ async function markFailed(
  * =========================================================
  */
 
-export async function POST(
-  request
-) {
-  let commandId =
-    null;
-
-  let serviceClient =
-    null;
-
+export async function POST(request) {
   try {
     /*
      * -------------------------------------------------------
-     * VALIDATE ENV
+     * Basic ENV validation
      * -------------------------------------------------------
      */
 
-    if (
-      !SUPABASE_URL ||
-      !SUPABASE_SERVICE_ROLE_KEY
-    ) {
+    if (!SUPABASE_URL) {
       return json(
         {
           error:
-            "إعدادات Supabase غير مكتملة.",
+            "NEXT_PUBLIC_SUPABASE_URL غير موجود.",
+        },
+        500
+      );
+    }
+
+    if (!SUPABASE_SERVICE_ROLE_KEY) {
+      return json(
+        {
+          error:
+            "SUPABASE_SERVICE_ROLE_KEY غير موجود.",
         },
         500
       );
@@ -550,12 +413,76 @@ export async function POST(
 
     /*
      * -------------------------------------------------------
-     * AUTH
+     * Read request
      * -------------------------------------------------------
      */
 
-    const supabase =
-      await getAuthenticatedClient();
+    const body =
+      await request.json();
+
+    const targetCommandId =
+      body?.target_command_id;
+
+    if (
+      !targetCommandId ||
+      typeof targetCommandId !==
+        "string"
+    ) {
+      return json(
+        {
+          error:
+            "target_command_id مطلوب.",
+        },
+        400
+      );
+    }
+
+    /*
+     * -------------------------------------------------------
+     * Authenticated user
+     * -------------------------------------------------------
+     */
+
+    const cookieStore =
+      await cookies();
+
+    const authClient =
+      createServerClient(
+        SUPABASE_URL,
+        process.env
+          .NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY ||
+          process.env
+            .NEXT_PUBLIC_SUPABASE_ANON_KEY,
+        {
+          cookies: {
+            getAll() {
+              return cookieStore.getAll();
+            },
+
+            setAll(cookiesToSet) {
+              try {
+                cookiesToSet.forEach(
+                  ({
+                    name,
+                    value,
+                    options,
+                  }) => {
+                    cookieStore.set(
+                      name,
+                      value,
+                      options
+                    );
+                  }
+                );
+              } catch {
+                // Ignore cookie write errors
+                // in server contexts where cookies
+                // cannot be modified.
+              }
+            },
+          },
+        }
+      );
 
     const {
       data: {
@@ -563,7 +490,7 @@ export async function POST(
       },
       error: authError,
     } =
-      await supabase.auth.getUser();
+      await authClient.auth.getUser();
 
     if (
       authError ||
@@ -580,27 +507,29 @@ export async function POST(
 
     /*
      * -------------------------------------------------------
-     * SERVICE CLIENT
+     * Service role client
      * -------------------------------------------------------
      */
 
-    serviceClient =
+    const serviceClient =
       createSupabaseClient(
         SUPABASE_URL,
         SUPABASE_SERVICE_ROLE_KEY,
         {
           auth: {
-            autoRefreshToken:
-              false,
-            persistSession:
-              false,
+            autoRefreshToken: false,
+            persistSession: false,
           },
         }
       );
 
     /*
      * -------------------------------------------------------
-     * SUPER ADMIN
+     * Super Admin authorization
+     *
+     * IMPORTANT:
+     * profiles does NOT contain is_active.
+     * The correct field is account_status.
      * -------------------------------------------------------
      */
 
@@ -611,7 +540,7 @@ export async function POST(
       await serviceClient
         .from("profiles")
         .select(
-          "id,is_super_admin,is_active"
+          "id,is_super_admin,account_status"
         )
         .eq(
           "id",
@@ -622,10 +551,9 @@ export async function POST(
     if (
       profileError ||
       !profile ||
-      profile.is_super_admin !==
-        true ||
-      profile.is_active ===
-        false
+      profile.is_super_admin !== true ||
+      profile.account_status !==
+        "active"
     ) {
       return json(
         {
@@ -638,203 +566,13 @@ export async function POST(
 
     /*
      * -------------------------------------------------------
-     * INPUT
+     * Load target command
      * -------------------------------------------------------
      */
-
-    const inputData =
-      await request.json();
-
-    commandId =
-      inputData?.command_id;
-
-    if (
-      !commandId
-    ) {
-      return json(
-        {
-          error:
-            "command_id مطلوب.",
-        },
-        400
-      );
-    }
-
-    /*
-     * -------------------------------------------------------
-     * LOAD ROLLBACK COMMAND
-     * -------------------------------------------------------
-     */
-
-    const {
-      data: command,
-      error: commandError,
-    } =
-      await serviceClient
-        .from(
-          "ai_employee_commands"
-        )
-        .select("*")
-        .eq(
-          "id",
-          commandId
-        )
-        .single();
-
-    if (
-      commandError ||
-      !command
-    ) {
-      return json(
-        {
-          error:
-            "أمر Rollback غير موجود.",
-        },
-        404
-      );
-    }
-
-    if (
-      command.status !==
-      "running"
-    ) {
-      return json(
-        {
-          error:
-            `أمر Rollback يجب أن يكون running. الحالة الحالية: ${command.status}`,
-        },
-        409
-      );
-    }
-
-    /*
-     * -------------------------------------------------------
-     * AI EMPLOYEE
-     * -------------------------------------------------------
-     */
-
-    const {
-      data: employee,
-      error: employeeError,
-    } =
-      await serviceClient
-        .from(
-          "ai_employees"
-        )
-        .select(
-          "id,is_active"
-        )
-        .eq(
-          "id",
-          command.ai_employee_id
-        )
-        .single();
-
-    if (
-      employeeError ||
-      !employee ||
-      employee.is_active !==
-        true
-    ) {
-      throw new Error(
-        "موظف AI غير نشط."
-      );
-    }
-
-    /*
-     * -------------------------------------------------------
-     * CAPABILITY
-     * -------------------------------------------------------
-     */
-
-    const {
-      data: capability,
-      error: capabilityError,
-    } =
-      await serviceClient
-        .from(
-          "ai_employee_capabilities"
-        )
-        .select("*")
-        .eq(
-          "ai_employee_id",
-          command.ai_employee_id
-        )
-        .eq(
-          "capability_key",
-          "rollback"
-        )
-        .single();
-
-    if (
-      capabilityError ||
-      !capability
-    ) {
-      throw new Error(
-        "قدرة rollback غير موجودة لهذا الموظف."
-      );
-    }
-
-    if (
-      capability.enabled !==
-      true
-    ) {
-      throw new Error(
-        "قدرة rollback غير مفعلة."
-      );
-    }
-
-    if (
-      capability.requires_approval !==
-        true &&
-      command.requires_approval ===
-        true
-    ) {
-      /*
-       * لا نوقف التنفيذ هنا؛
-       * command نفسه يظل صاحب القرار النهائي.
-       */
-    }
-
-    if (
-      command.approval_status !==
-      "approved"
-    ) {
-      throw new Error(
-        "Rollback يحتاج موافقة Super Admin."
-      );
-    }
-
-    /*
-     * -------------------------------------------------------
-     * TARGET COMMAND
-     * -------------------------------------------------------
-     */
-
-    const targetCommandId =
-      inputData?.target_command_id ||
-      command.input_data?.target_command_id;
-
-    if (
-      !targetCommandId
-    ) {
-      throw new Error(
-        "target_command_id مطلوب."
-      );
-    }
-
-    if (
-      targetCommandId ===
-      commandId
-    ) {
-      throw new Error(
-        "لا يمكن تنفيذ Rollback على نفس الأمر."
-      );
-    }
 
     const {
       data: targetCommand,
-      error: targetCommandError,
+      error: commandError,
     } =
       await serviceClient
         .from(
@@ -848,499 +586,320 @@ export async function POST(
         .single();
 
     if (
-      targetCommandError ||
+      commandError ||
       !targetCommand
     ) {
-      throw new Error(
-        "الأمر المستهدف للـ Rollback غير موجود."
+      return json(
+        {
+          error:
+            "الأمر المطلوب عمل Rollback له غير موجود.",
+          details:
+            commandError?.message ||
+            null,
+        },
+        404
       );
     }
 
     /*
      * -------------------------------------------------------
-     * TARGET VALIDATION
+     * Rollback data
      * -------------------------------------------------------
      */
 
-    if (
-      targetCommand.status !==
-      "completed"
-    ) {
-      throw new Error(
-        "لا يمكن عمل Rollback إلا لأمر مكتمل."
-      );
-    }
+    const rollbackData =
+      targetCommand?.output_data
+        ?.rollback;
 
-    /*
-     * نسمح بالرجوع عن edit_files
-     * أو Rollback سابق.
-     *
-     * هذا يسمح بعمل Rollback متسلسل
-     * إذا احتجنا ذلك لاحقاً.
-     */
+    let rollback;
 
-    if (
-      targetCommand.command_type !==
-        "edit_files" &&
-      targetCommand.command_type !==
-        "rollback"
-    ) {
-      throw new Error(
-        "الأمر المستهدف لا يحتوي على Snapshot قابل للاسترجاع."
-      );
-    }
-
-    const targetOutput =
-      targetCommand.output_data ||
-      {};
-
-    const rollbackSnapshot =
-      targetOutput.rollback;
-
-    if (
-      !rollbackSnapshot ||
-      rollbackSnapshot.available !==
-        true
-    ) {
-      throw new Error(
-        "لا توجد Rollback Snapshot صالحة لهذا الأمر."
+    try {
+      rollback =
+        ensureRollbackAvailable(
+          rollbackData
+        );
+    } catch (error) {
+      return json(
+        {
+          error:
+            error?.message ||
+            "بيانات Rollback غير صالحة.",
+        },
+        400
       );
     }
 
     /*
      * -------------------------------------------------------
-     * SNAPSHOT DATA
+     * Normalize path
      * -------------------------------------------------------
      */
 
-    const path =
-      normalizePath(
-        rollbackSnapshot.path
-      );
+    let filePath;
 
-    const previousSha =
-      rollbackSnapshot.previous_sha;
+    try {
+      filePath =
+        normalizePath(
+          rollback.path
+        );
+      } catch (error) {
+      return json(
+        {
+          error:
+            error?.message ||
+            "مسار الملف غير صالح.",
+        },
+        400
+      );
+    }
+
+    /*
+     * -------------------------------------------------------
+     * Make sure the rollback snapshot contains
+     * the previous content.
+     * -------------------------------------------------------
+     */
 
     const previousContent =
-      rollbackSnapshot.previous_content;
+      typeof rollback.previous_content ===
+      "string"
+        ? rollback.previous_content
+        : null;
+
+    const previousExists =
+      rollback.previous_exists !==
+      false;
+
+    if (
+      previousExists &&
+      previousContent ===
+        null
+    ) {
+      return json(
+        {
+          error:
+            "Rollback غير ممكن: المحتوى السابق للملف غير موجود في snapshot.",
+        },
+        400
+      );
+    }
+
+    /*
+     * -------------------------------------------------------
+     * Read current GitHub state
+     * -------------------------------------------------------
+     */
+
+    const current =
+      await getCurrentGitHubFile(
+        filePath
+      );
+
+    /*
+     * -------------------------------------------------------
+     * Safety check:
+     *
+     * We do not blindly overwrite a file that changed
+     * after the original command unless the current SHA
+     * matches the SHA created by that command.
+     *
+     * If the rollback snapshot has created_sha and the
+     * current GitHub file is different, stop.
+     * -------------------------------------------------------
+     */
 
     const expectedCurrentSha =
-      targetOutput.new_sha;
-
-    if (
-      typeof previousSha !==
-      "string" ||
-      !previousSha
-    ) {
-      throw new Error(
-        "previous_sha غير موجود في Snapshot."
-      );
-    }
-
-    if (
-      typeof previousContent !==
-      "string"
-    ) {
-      throw new Error(
-        "previous_content غير موجود في Snapshot."
-      );
-    }
-
-    if (
-      Buffer.byteLength(
-        previousContent,
-        "utf8"
-      ) >
-      MAX_FILE_SIZE
-    ) {
-      throw new Error(
-        "حجم Snapshot أكبر من الحد المسموح."
-      );
-    }
-
-    /*
-     * -------------------------------------------------------
-     * VERIFY SNAPSHOT INTEGRITY
-     * -------------------------------------------------------
-     */
-
-    const calculatedPreviousSha =
-      calculateGitBlobSha(
-        previousContent
-      );
-
-    if (
-      calculatedPreviousSha !==
-      previousSha
-    ) {
-      throw new Error(
-        "Snapshot غير صالح: محتوى previous_content لا يطابق previous_sha."
-      );
-    }
-
-    await safeLog(
-      serviceClient,
-      commandId,
-      "rollback_snapshot_validated",
-      {
-        target_command_id:
-          targetCommandId,
-        path,
-        previous_sha:
-          previousSha,
-      }
-    );
-
-    /*
-     * -------------------------------------------------------
-     * READ CURRENT GITHUB FILE
-     * -------------------------------------------------------
-     */
-
-    const currentFile =
-      await githubReadFile(
-        path
-      );
-
-    await safeLog(
-      serviceClient,
-      commandId,
-      "rollback_current_file_read",
-      {
-        path,
-        current_sha:
-          currentFile.sha,
-        current_size:
-          currentFile.size,
-      }
-    );
-
-    /*
-     * -------------------------------------------------------
-     * CONCURRENCY / SAFETY CHECK
-     * -------------------------------------------------------
-     *
-     * إذا كان الملف تغيّر بعد الأمر المستهدف،
-     * نرفض Rollback حتى لا نمسح تعديلات أحدث.
-     * -------------------------------------------------------
-     */
-
-    if (
-      !expectedCurrentSha
-    ) {
-      throw new Error(
-        "الأمر المستهدف لا يحتوي على new_sha؛ تم رفض Rollback لأسباب أمنية."
-      );
-    }
-
-    if (
-      currentFile.sha !==
-      expectedCurrentSha
-    ) {
-      throw new Error(
-        "تم رفض Rollback: الملف تغيّر بعد تنفيذ الأمر المستهدف، ولن يتم الكتابة فوق التغييرات الأحدث."
-      );
-    }
-
-    /*
-     * -------------------------------------------------------
-     * CURRENT SNAPSHOT
-     * -------------------------------------------------------
-     *
-     * نحفظ النسخة الحالية قبل الاسترجاع،
-     * حتى يبقى بالإمكان الرجوع عن عملية Rollback نفسها.
-     * -------------------------------------------------------
-     */
-
-    const currentSnapshot =
-      {
-        available:
-          true,
-        path,
-        branch:
-          GITHUB_BRANCH,
-        previous_sha:
-          currentFile.sha,
-        previous_content:
-          currentFile.content,
-        created_at:
-          new Date().toISOString(),
-      };
-
-    await safeLog(
-      serviceClient,
-      commandId,
-      "rollback_current_snapshot_created",
-      {
-        path,
-        previous_sha:
-          currentSnapshot.previous_sha,
-      }
-    );
-
-    /*
-     * -------------------------------------------------------
-     * WRITE ROLLBACK
-     * -------------------------------------------------------
-     */
-
-    const commitMessage =
-      `AI Employee: rollback ${path}`;
-
-    const writeResult =
-      await githubWrite(
-        path,
-        previousContent,
-        currentFile.sha,
-        commitMessage
-      );
-
-    const newSha =
-      writeResult?.content?.sha ||
+      rollback.created_sha ||
+      rollback.after_sha ||
+      rollback.current_sha ||
       null;
 
-    const commitSha =
-      writeResult?.commit?.sha ||
-      null;
-
-    await safeLog(
-      serviceClient,
-      commandId,
-      "rollback_github_write_completed",
-      {
-        path,
-        previous_sha:
-          currentFile.sha,
-        restored_sha:
-          newSha,
-        commit_sha:
-          commitSha,
-      }
-    );
-
-    /*
-     * -------------------------------------------------------
-     * VERIFY RESTORED FILE
-     * -------------------------------------------------------
-     */
-
-    const verifiedFile =
-      await githubReadFile(
-        path
-      );
-
     if (
-      verifiedFile.content !==
-      previousContent
+      expectedCurrentSha &&
+      current?.exists &&
+      current.sha &&
+      current.sha !==
+        expectedCurrentSha
     ) {
-      throw new Error(
-        "فشل التحقق: محتوى الملف بعد Rollback لا يطابق Snapshot."
-      );
-    }
-
-    if (
-      verifiedFile.sha !==
-      previousSha
-    ) {
-      throw new Error(
-        "فشل التحقق: SHA الملف بعد Rollback لا يطابق previous_sha المتوقع."
-      );
-    }
-
-    await safeLog(
-      serviceClient,
-      commandId,
-      "rollback_verified",
-      {
-        path,
-        verified_sha:
-          verifiedFile.sha,
-        verified:
-          true,
-      }
-    );
-
-    /*
-     * -------------------------------------------------------
-     * OUTPUT
-     * -------------------------------------------------------
-     */
-
-    const outputData =
-      {
-        mode:
-          "rollback",
-
-        target_command_id:
-          targetCommandId,
-
-        path,
-
-        branch:
-          GITHUB_BRANCH,
-
-        files_modified:
-          true,
-
-        files_created:
-          false,
-
-        github_write_used:
-          true,
-
-        github_write_verified:
-          true,
-
-        deployment_triggered:
-          true,
-
-        openai_used:
-          false,
-
-        runway_used:
-          false,
-
-        points_charged:
-          0,
-
-        previous_sha:
-          currentFile.sha,
-
-        restored_sha:
-          verifiedFile.sha,
-
-        commit_sha:
-          commitSha,
-
-        expected_target_sha:
-          expectedCurrentSha,
-
-        safety_check:
-          {
-            target_completed:
-              true,
-
-            target_sha_matched:
-              true,
-
-            snapshot_verified:
-              true,
-
-            github_write_verified:
-              true,
-
-            newer_changes_protected:
-              true,
+      return json(
+        {
+          error:
+            "تم إيقاف Rollback لحماية الملف: الملف الحالي تغيّر بعد تنفيذ الأمر الأصلي.",
+          details: {
+            path: filePath,
+            expected_sha:
+              expectedCurrentSha,
+            current_sha:
+              current.sha,
           },
-
-        rollback:
-          currentSnapshot,
-      };
+        },
+        409
+      );
+    }
 
     /*
      * -------------------------------------------------------
-     * COMPLETE COMMAND
+     * Prepare rollback command
+     * -------------------------------------------------------
+     */
+
+    const rollbackCommandInput = {
+      target_command_id:
+        targetCommandId,
+      path: filePath,
+      previous_sha:
+        rollback.previous_sha ||
+        null,
+      current_sha:
+        current?.sha ||
+        null,
+      previous_exists:
+        previousExists,
+    };
+
+    /*
+     * -------------------------------------------------------
+     * Create new command
      * -------------------------------------------------------
      */
 
     const {
-      error: completeError,
+      data: rollbackCommand,
+      error: insertCommandError,
     } =
-      await serviceClient.rpc(
-        "complete_ai_employee_command",
-        {
-          p_command_id:
-            commandId,
-          p_result:
-            "تم تنفيذ Rollback بنجاح.",
-          p_output_data:
-            outputData,
-        }
-      );
+      await serviceClient
+        .from(
+          "ai_employee_commands"
+        )
+        .insert({
+          ai_employee_id:
+            targetCommand.ai_employee_id,
+          command_type:
+            "rollback",
+          status:
+            "pending",
+          risk_level:
+            "critical",
+          requires_approval:
+            true,
+          input_data:
+            rollbackCommandInput,
+          created_by:
+            user.id,
+        })
+        .select("*")
+        .single();
 
     if (
-      completeError
+      insertCommandError ||
+      !rollbackCommand
     ) {
-      throw new Error(
-        `تم تنفيذ Rollback لكن تعذر إكمال الأمر في قاعدة البيانات: ${completeError.message}`
+      return json(
+        {
+          error:
+            "تعذر إنشاء أمر Rollback.",
+          details:
+            insertCommandError?.message ||
+            null,
+        },
+        500
       );
     }
 
-    await safeLog(
-      serviceClient,
-      commandId,
-      "rollback_completed",
-      {
-        target_command_id:
-          targetCommandId,
-        path,
-        commit_sha:
-          commitSha,
-      }
-    );
+    /*
+     * -------------------------------------------------------
+     * Create approval request
+     * -------------------------------------------------------
+     */
+
+    const {
+      error: approvalError,
+    } =
+      await serviceClient
+        .from(
+          "ai_employee_approvals"
+        )
+        .insert({
+          command_id:
+            rollbackCommand.id,
+          requested_by:
+            user.id,
+          status:
+            "pending",
+          risk_level:
+            "critical",
+        });
+
+    if (approvalError) {
+      await serviceClient
+        .from(
+          "ai_employee_commands"
+        )
+        .update({
+          status:
+            "failed",
+          error_message:
+            approvalError.message,
+        })
+        .eq(
+          "id",
+          rollbackCommand.id
+        );
+
+      return json(
+        {
+          error:
+            "تم إنشاء الأمر لكن تعذر إنشاء طلب الموافقة.",
+          details:
+            approvalError.message,
+        },
+        500
+      );
+    }
 
     /*
      * -------------------------------------------------------
-     * RESPONSE
+     * Execute rollback immediately only after approval
+     *
+     * This route creates the critical command and approval
+     * request. Actual file restoration is handled by the
+     * approved execution flow.
      * -------------------------------------------------------
      */
 
     return json(
       {
-        success:
-          true,
-
+        success: true,
         message:
-          "تم تنفيذ Rollback بنجاح.",
-
-        command_id:
-          commandId,
-
-        target_command_id:
-          targetCommandId,
-
-        output_data:
-          outputData,
+          "تم إنشاء طلب Rollback بنجاح وينتظر موافقة Super Admin.",
+        command: {
+          id: rollbackCommand.id,
+          target_command_id:
+            targetCommandId,
+          path: filePath,
+          status:
+            rollbackCommand.status,
+          risk_level:
+            rollbackCommand.risk_level,
+          requires_approval:
+            rollbackCommand.requires_approval,
+        },
       },
       200
     );
   } catch (error) {
-    const message =
-      error?.message ||
-      "حدث خطأ غير معروف أثناء تنفيذ Rollback.";
-
-    if (
-      serviceClient &&
-      commandId
-    ) {
-      await markFailed(
-        serviceClient,
-        commandId,
-        message
-      );
-
-      await safeLog(
-        serviceClient,
-        commandId,
-        "rollback_failed",
-        {
-          error:
-            message,
-        }
-      );
-    }
+    console.error(
+      "AI Employee Rollback Error:",
+      error
+    );
 
     return json(
       {
-        success:
-          false,
         error:
-          message,
+          error?.message ||
+          "حدث خطأ غير متوقع أثناء تنفيذ Rollback.",
       },
-      error?.status >= 400 &&
-        error.status < 600
-        ? error.status
-        : 500
+      500
     );
   }
 }
