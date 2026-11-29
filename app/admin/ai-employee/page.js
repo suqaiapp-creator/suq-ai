@@ -1333,36 +1333,29 @@ export default function AiEmployeePage() {
         );
       }
 
-      const writeInputData = {
-        ...currentInput,
-        dry_run: false,
-        edit_mode: "write",
-        confirm_write: true,
-      };
-
       const {
+        data: preparationResult,
         error: updateError,
-      } = await supabase
-        .from("ai_employee_commands")
-        .update({
-          input_data:
-            writeInputData,
-          updated_at:
-            new Date().toISOString(),
-        })
-        .eq("id", command.id)
-        .eq(
-          "command_type",
-          "edit_files"
-        )
-        .eq(
-          "approval_status",
-          "approved"
-        )
-        .eq("status", "pending");
+      } = await supabase.rpc(
+        "prepare_ai_employee_write",
+        {
+          p_command_id: command.id,
+        }
+      );
 
       if (updateError) {
         throw updateError;
+      }
+
+      if (
+        preparationResult?.success !== true ||
+        preparationResult?.prepared !== true ||
+        preparationResult?.command_id !== command.id ||
+        preparationResult?.status !== "pending"
+      ) {
+        throw new Error(
+          "تعذر تأكيد تجهيز الكتابة الآمنة."
+        );
       }
 
       const refreshedBeforeStart =
