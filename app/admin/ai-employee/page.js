@@ -473,6 +473,25 @@ export default function AiEmployeePage() {
     loadData();
   }, []);
 
+  useEffect(() => {
+    if (!employee?.id || !supabase || executingId || saving ||
+        !commands.some((item) => item.status === "running")) return;
+    let busy = false;
+    let stopped = false;
+    const timer = setInterval(async () => {
+      if (busy || stopped) return;
+      busy = true;
+      try {
+        await refreshCommandData();
+      } catch (error) {
+        console.warn("Background status refresh error:", error);
+      } finally {
+        busy = false;
+      }
+    }, 5000);
+    return () => { stopped = true; clearInterval(timer); };
+  }, [employee?.id, supabase, executingId, saving, commands.some((item) => item.status === "running")]);
+
   async function toggleCapability(capability) {
     if (!capability?.id || !supabase) return;
 
@@ -848,48 +867,78 @@ export default function AiEmployeePage() {
     }
   }
 
-  async function waitForCommandToFinish(
-    commandId,
-    maxAttempts = 45
-  ) {
-    for (
-      let attempt = 0;
-      attempt < maxAttempts;
-      attempt += 1
-    ) {
-      const result =
-        await refreshCommandData();
+  async function waitForCommandToFinish(commandId, maxAttempts = 45) {
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      try {
+        const { data: command, error } = await supabase
+          .from("ai_employee_commands")
+          .select("*")
+          .eq("id", commandId)
+          .eq("ai_employee_id", employee.id)
+          .abortSignal(AbortSignal.timeout(5000))
+          .maybeSingle();
 
-      const command =
-        result?.commands?.find(
-          (item) =>
-            item.id === commandId
-        );
-
-      if (!command) {
-        await new Promise(
-          (resolve) =>
-            setTimeout(resolve, 1000)
-        );
-
-        continue;
+        if (!error && command) {
+          setCommands((current) => current.map((item) =>
+            item.id === commandId ? command : item
+          ));
+          setSelectedCommand((current) =>
+            current?.id === commandId ? command : current
+          );
+          if (["completed", "failed", "cancelled"].includes(command.status)) {
+            return command;
+          }
+        }
+      } catch (error) {
+        console.warn("Command status check error:", error);
       }
-
-      if (
-        command.status === "completed" ||
-        command.status === "failed" ||
-        command.status === "cancelled"
-      ) {
-        return command;
-      }
-
-      await new Promise(
-        (resolve) =>
-          setTimeout(resolve, 1000)
-      );
+      await new Promise((resolve) => setTimeout(resolve, 1000));
     }
-
     return null;
+  }
+
+  function showFinishedCommand(command, finishedCommand) {
+    setActionError("");
+    setActionMessage("");
+      if (
+        finishedCommand.status ===
+        "completed"
+      ) {
+        setActionMessage(
+          command.command_type === "run_build"
+            ? "اكتمل فحص جاهزية Build بنجاح."
+            : command.command_type === "edit_files"
+            ? "تم تعديل الملف بنجاح والتحقق من الكتابة على GitHub."
+            : command.command_type === "rollback"
+            ? "تم تنفيذ Rollback بنجاح والتحقق من الملف على GitHub."
+            : "اكتمل تنفيذ الأمر بنجاح."
+        );
+        setExecutionMessage("");
+      } else if (
+        finishedCommand.status ===
+        "failed"
+      ) {
+        setActionError(
+          finishedCommand.error_message ||
+            "محرك التنفيذ أنهى الأمر بحالة فشل."
+        );
+        setExecutionMessage("");
+      } else {
+        setActionMessage(
+          `انتهى تنفيذ الأمر بالحالة: ${
+            statusLabels[
+              finishedCommand.status
+            ] ||
+            finishedCommand.status
+          }`
+        );
+        setExecutionMessage("");
+      }
+
+      setSelectedCommand(
+        finishedCommand
+      );
+      return finishedCommand;
   }
 
   async function executeCommand(command) {
@@ -1095,70 +1144,27 @@ export default function AiEmployeePage() {
       if (!finishedCommand) {
         setExecutionMessage("");
         setActionError(
-          "تم الاتصال بمحرك التنفيذ، لكن الأمر بقي قيد التنفيذ لأكثر من 45 ثانية. لم يتم إيقافه تلقائيًا حفاظًا على سلامة السجل."
+          "تم الاتصال بمحرك التنفيذ، لكن تعذر تأكيد الحالة النهائية خلال فترة المتابعة. لم تتم إعادة إرسال الأمر أو إيقافه تلقائيًا."
         );
         return null;
       }
 
-      if (
-        finishedCommand.status ===
-        "completed"
-      ) {
-        setActionMessage(
-          command.command_type === "run_build"
-            ? "اكتمل فحص جاهزية Build بنجاح."
-            : command.command_type === "edit_files"
-            ? "تم تعديل الملف بنجاح والتحقق من الكتابة على GitHub."
-            : command.command_type === "rollback"
-            ? "تم تنفيذ Rollback بنجاح والتحقق من الملف على GitHub."
-            : "اكتمل تنفيذ الأمر بنجاح."
-        );
-        setExecutionMessage("");
-      } else if (
-        finishedCommand.status ===
-        "failed"
-      ) {
-        setActionError(
-          finishedCommand.error_message ||
-            "محرك التنفيذ أنهى الأمر بحالة فشل."
-        );
-        setExecutionMessage("");
-      } else {
-        setActionMessage(
-          `انتهى تنفيذ الأمر بالحالة: ${
-            statusLabels[
-              finishedCommand.status
-            ] ||
-            finishedCommand.status
-          }`
-        );
-        setExecutionMessage("");
-      }
-
-      setSelectedCommand(
-        finishedCommand
-      );
-      return finishedCommand;
+      return showFinishedCommand(command, finishedCommand);
     } catch (error) {
       console.error(
         "Execute command error:",
         error
       );
-      if (
-        error?.name ===
-        "AbortError"
-      ) {
-        setActionError(
-          "انتهت مهلة الاتصال بمحرك التنفيذ بعد 60 ثانية. لم يتم تغيير حالة الأمر من الواجهة."
-        );
-      } else {
-        setActionError(
-          error?.message ||
-            "تعذر الاتصال بمحرك تنفيذ والم."
-        );
+      clearTimeout(timeout);
+      setActionError("");
+      setActionMessage("");
+      setExecutionMessage("تعذر استلام رد التنفيذ. جارٍ التحقق من حالة الأمر دون إعادة إرساله...");
+      const recoveredCommand = await waitForCommandToFinish(command.id, 15);
+      if (recoveredCommand) {
+        return showFinishedCommand(command, recoveredCommand);
       }
       setExecutionMessage("");
-      await refreshCommandData();
+      setActionError("تعذر تأكيد النتيجة بعد انقطاع الاتصال أو رفض الطلب. لم تتم إعادة إرسال الأمر. حدّث الحالة قبل أي إجراء. التفاصيل: " + (error?.message || "غير متاحة"));
       return null;
     } finally {
       clearTimeout(timeout);
@@ -2845,7 +2851,7 @@ export default function AiEmployeePage() {
                                 {canExecute && (
                                   <button
                                     onClick={() =>
-                                      executeCommand(
+                                      openCommandDetails(
                                         command
                                       )
                                     }
@@ -2867,18 +2873,7 @@ export default function AiEmployeePage() {
                                           : "#166534",
                                     }}
                                   >
-                                    {isExecuting
-                                      ? "جارٍ التنفيذ..."
-                                      : command.command_type ===
-                                        "analyze_code"
-                                      ? "🔎 تحليل الكود"
-                                      : command.command_type ===
-                                        "run_build"
-                                      ? "🛠️ فحص Build"
-                                      : command.command_type ===
-                                        "rollback"
-                                      ? "↩️ تنفيذ Rollback"
-                                      : "▶ تنفيذ"}
+                                    {isExecuting ? "جارٍ التنفيذ..." : "↻ تحقق من الحالة"}
                                   </button>
                                 )}
 
