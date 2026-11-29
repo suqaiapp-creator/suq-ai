@@ -31,7 +31,7 @@ const commandTypeLabels = {
   read_project_files: "قراءة ملفات المشروع",
   analyze_code: "تحليل الكود",
   suggest_changes: "اقتراح تعديلات",
-  edit_files: "تعديل الملفات",
+  edit_files: "تعديل ملفات",
   create_files: "إنشاء ملفات",
   run_build: "تشغيل Build",
   run_tests: "تشغيل الاختبارات",
@@ -1045,6 +1045,8 @@ export default function AiEmployeePage() {
             command.command_type ===
             "rollback"
               ? {
+                  command_id:
+                    command.id,
                   target_command_id:
                     rollbackTargetCommandId,
                 }
