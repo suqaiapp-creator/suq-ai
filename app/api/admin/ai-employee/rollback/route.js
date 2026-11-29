@@ -420,8 +420,23 @@ export async function POST(request) {
     const body =
       await request.json();
 
+    /*
+     * -------------------------------------------------------
+     * Resolve target command ID
+     *
+     * Accept the ID from the normal location first,
+     * then from the possible structures used by the
+     * current frontend.
+     * -------------------------------------------------------
+     */
+
     const targetCommandId =
-      body?.target_command_id;
+      body?.target_command_id ||
+      body?.input_data?.target_command_id ||
+      body?.command?.target_command_id ||
+      body?.command?.input_data?.target_command_id ||
+      body?.id ||
+      null;
 
     if (
       !targetCommandId ||
@@ -432,6 +447,7 @@ export async function POST(request) {
         {
           error:
             "target_command_id مطلوب.",
+          received: body,
         },
         400
       );
@@ -527,7 +543,6 @@ export async function POST(request) {
      * -------------------------------------------------------
      * Super Admin authorization
      *
-     * IMPORTANT:
      * profiles does NOT contain is_active.
      * The correct field is account_status.
      * -------------------------------------------------------
@@ -642,7 +657,7 @@ export async function POST(request) {
         normalizePath(
           rollback.path
         );
-      } catch (error) {
+    } catch (error) {
       return json(
         {
           error:
