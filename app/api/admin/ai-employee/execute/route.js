@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
+import { randomUUID } from "node:crypto";
 
 export const runtime = "nodejs";
 
@@ -1223,6 +1224,8 @@ export async function POST(
   let commandId =
     null;
 
+  let executionClaimed = false;
+
   const serviceClient =
     createSupabaseClient(
       SUPABASE_URL,
@@ -1422,6 +1425,36 @@ export async function POST(
         400
       );
     }
+
+    // Only this endpoint's supported commands may be claimed here.
+    if (!["read_project_files", "analyze_code", "suggest_changes", "edit_files", "run_build"].includes(commandType)) {
+      return json({ success: false, error: "نوع الأمر غير مدعوم في هذا المسار." }, 400);
+    }
+
+    const executionToken = randomUUID();
+    const { data: claimed, error: claimError } = await serviceClient.rpc(
+      "claim_ai_employee_execution",
+      {
+        p_command_id: commandId,
+        p_execution_token: executionToken,
+        p_user_id: user.id,
+      }
+    );
+
+    if (claimError) {
+      throw new Error("تعذر تأكيد حجز التنفيذ: " + claimError.message);
+    }
+
+    if (claimed !== true) {
+      return json({
+        success: false,
+        command_id: commandId,
+        error: "لم يتم حجز الأمر: قد يكون قيد التنفيذ أو تغيرت حالته. تحقق من الحالة دون إعادة التنفيذ.",
+        code: "EXECUTION_NOT_CLAIMED",
+      }, 409);
+    }
+
+    executionClaimed = true;
 
     await safeLog(
       serviceClient,
@@ -2583,7 +2616,7 @@ export async function POST(
       "حدث خطأ غير معروف أثناء تنفيذ الأمر.";
 
     if (
-      commandId
+      commandId && executionClaimed
     ) {
       await markFailed(
         serviceClient,
