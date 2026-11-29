@@ -21,6 +21,8 @@ const API =
 const EXECUTE_API =
   "/api/admin/ai-employee/execute";
 
+const ANALYSIS_API = "/api/admin/ai-employee/analyze-result";
+
 const suggestions = [
   "كيف نطور مشروع سوق AI؟",
   "اقترح خطة لتطوير المشروع",
@@ -254,6 +256,8 @@ export default function WalmChatPage() {
     setRecoveryId,
   ] = useState("");
 
+  const [analyzingCommandId, setAnalyzingCommandId] = useState(null);
+
   const [usage, setUsage] =
     useState({
       input_tokens: 0,
@@ -284,7 +288,8 @@ export default function WalmChatPage() {
     creatingCommand ||
     Boolean(executingCommandId) ||
     Boolean(refreshingCommandId) ||
-    recoveringCommand;
+    recoveringCommand ||
+    Boolean(analyzingCommandId);
 
   /*
    * COMPONENT LIFECYCLE
@@ -1618,6 +1623,110 @@ export default function WalmChatPage() {
    * EXECUTION RESULT
    */
 
+  async function analyzeResult(item) {
+    if (busyRef.current || commandBusyRef.current ||
+        !isUUID(item.command_id) || item.command_status !== "completed" ||
+        !executableTypes.includes(item.command_data?.command_type) ||
+        item.analysis_consent !== true) return;
+
+    const question = (item.analysis_question || "").trim();
+    if (question.length > 2000) return;
+    commandBusyRef.current = true;
+    setAnalyzingCommandId(item.command_id);
+    updateProposal(item.proposal_id, {
+      analysis_consent: false,
+      analysis_error: "",
+      analysis_result: null,
+    });
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 60000);
+    try {
+      const response = await fetch(ANALYSIS_API, {
+        method: "POST",
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ command_id: item.command_id, question, consent: true }),
+        signal: controller.signal,
+      });
+      const data = await response.json();
+      if (!response.ok || data.success !== true) {
+        throw new Error(data.error || "تعذر تحليل النتيجة.");
+      }
+      if (data.source?.command_id !== item.command_id) {
+        throw new Error("تعذر تأكيد مصدر التحليل.");
+      }
+      const answer = [data.analysis, data.reply, data.analysis_text].find(
+        (value) => typeof value === "string" && value.trim()
+      );
+      if (mountedRef.current) {
+        setUsage((previous) => ({
+          input_tokens: previous.input_tokens + (Number(data.usage?.input_tokens) || 0),
+          output_tokens: previous.output_tokens + (Number(data.usage?.output_tokens) || 0),
+          total_tokens: previous.total_tokens + (Number(data.usage?.total_tokens) || 0),
+        }));
+      }
+      if (!answer) throw new Error("وصل رد التحليل لكن تعذر عرض نصه.");
+      updateProposal(item.proposal_id, {
+        analysis_result: { text: answer, model: data.model, usage: data.usage, duration_ms: data.duration_ms },
+      });
+    } catch (err) {
+      updateProposal(item.proposal_id, {
+        analysis_error: (err.name === "AbortError" ? "انتهت مهلة التحليل." : err.message || "تعذر التحليل.") +
+          " لن تتم إعادة الطلب تلقائياً؛ قد يكون الطلب استهلك توكنات.",
+      });
+    } finally {
+      clearTimeout(timeout);
+      commandBusyRef.current = false;
+      if (mountedRef.current) setAnalyzingCommandId(null);
+    }
+  }
+
+  function renderResultAnalysis(item) {
+    if (item.command_status !== "completed" || !isUUID(item.command_id) ||
+        !executableTypes.includes(item.command_data?.command_type)) return null;
+    const analyzing = analyzingCommandId === item.command_id;
+    const result = item.analysis_result;
+    return (
+      <div style={{ marginTop: 14, padding: 14, border: "1px solid #bbf7d0", borderRadius: 12, background: "#ffffff" }}>
+        <strong style={{ color: GREEN, fontSize: 14 }}>🧠 تحليل النتيجة بواسطة والم</strong>
+        <p style={{ fontSize: 12, lineHeight: 1.8, color: "#4b5563" }}>
+          سيتم إرسال نتيجة الأمر المحفوظة إلى OpenAI بعد موافقتك. التحليل يستهلك توكنات وقد يترتب عليه تكلفة. لا تعدل الملفات ولا تنفذ أوامر جديدة. لا توافق إذا كانت النتيجة تحتوي على معلومات سرية.
+        </p>
+        <textarea
+          aria-label="سؤال التحليل"
+          placeholder="سؤال اختياري: اشرح النتيجة واقترح التحسينات"
+          value={item.analysis_question || ""}
+          maxLength={2000}
+          disabled={actionBusy}
+          onChange={(event) => updateProposal(item.proposal_id, { analysis_question: event.target.value, analysis_consent: false })}
+          style={{ width: "100%", boxSizing: "border-box", minHeight: 75, padding: 10, border: "1px solid #d1d5db", borderRadius: 8, fontFamily: "inherit", fontSize: 13 }}
+        />
+        <label style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 12, lineHeight: 1.8, marginTop: 10 }}>
+          <input type="checkbox" checked={item.analysis_consent === true} disabled={actionBusy}
+            onChange={(event) => updateProposal(item.proposal_id, { analysis_consent: event.target.checked })} />
+          أوافق على إرسال نتيجة الأمر وسؤالي إلى OpenAI لهذا التحليل.
+        </label>
+        <button type="button" disabled={actionBusy || item.analysis_consent !== true}
+          onClick={() => analyzeResult(item)}
+          style={{ ...primaryButton, opacity: actionBusy || item.analysis_consent !== true ? 0.5 : 1 }}>
+          {analyzing ? "جاري تحليل النتيجة..." : "تحليل النتيجة بواسطة والم"}
+        </button>
+        {item.analysis_error && <p role="alert" style={{ color: "#b91c1c", fontSize: 12, lineHeight: 1.8 }}>{item.analysis_error}</p>}
+        {result && (
+          <div style={{ marginTop: 14, padding: 12, borderRadius: 10, background: "#f0fdf4" }}>
+            <strong style={{ color: GREEN }}>نتيجة التحليل الذكي</strong>
+            <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 13, lineHeight: 1.9, marginTop: 8 }}>{result.text}</div>
+            <div style={{ fontSize: 11, color: "#4b5563", marginTop: 10 }}>
+              {result.model || ""} · {result.usage?.total_tokens ?? "غير محدد"} توكن
+              {typeof result.duration_ms === "number" ? ` · ${(result.duration_ms / 1000).toFixed(1)} ثانية` : ""}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   function renderExecutionResult(item) {
     const status =
       item.command_status;
@@ -2522,6 +2631,8 @@ export default function WalmChatPage() {
         {item.command_id &&
           renderExecutionResult(item)}
 
+        {renderResultAnalysis(item)}
+
         {(item.command_id ||
           item.command_uncertain) && (
           <Link
@@ -3319,7 +3430,7 @@ export default function WalmChatPage() {
           تحتاج إلى موافقة رسمية عبر
           محرك التنفيذ.
           نتائج الملفات لا ترسل تلقائياً
-          إلى OpenAI.
+          إلى OpenAI إلا بطلب تحليل صريح وموافقة المستخدم.
         </p>
       </section>
     </main>
