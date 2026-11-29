@@ -390,13 +390,27 @@ async function markCommandFailed(
   try {
     const {
       data: command,
+      error: readError,
     } = await serviceClient
       .from("ai_employee_commands")
-      .select("execution_log")
+      .select("execution_log,started_at")
       .eq("id", commandId)
       .eq("execution_token", executionToken)
       .eq("status", "running")
       .single();
+
+    if (readError || !command) {
+      return;
+    }
+
+    const completedAt = new Date();
+    const startedAt = command.started_at
+      ? Date.parse(command.started_at)
+      : NaN;
+    const durationSeconds = Number.isFinite(startedAt)
+      ? Math.max(0, (completedAt.getTime() - startedAt) / 1000)
+      : null;
+    const completedAtIso = completedAt.toISOString();
 
     const currentLog =
       Array.isArray(
@@ -412,7 +426,9 @@ async function markCommandFailed(
         error_message:
           message,
         completed_at:
-          new Date().toISOString(),
+          completedAtIso,
+        updated_at: completedAtIso,
+        duration_seconds: durationSeconds,
         execution_log: [
           ...currentLog,
           {
@@ -421,7 +437,8 @@ async function markCommandFailed(
             event:
               "execution_failed",
             timestamp:
-              new Date().toISOString(),
+              completedAtIso,
+            duration_seconds: durationSeconds,
             data: {
               error:
                 message,
