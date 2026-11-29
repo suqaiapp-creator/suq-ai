@@ -107,6 +107,14 @@ function getCapabilityApproval(capability) {
   return Boolean(capability?.requires_approval);
 }
 
+function approvalLabel(command) {
+  if (command.approval_status === "rejected") return "مرفوض";
+  if (!command.requires_approval || command.approval_status === "not_required") return "لا يحتاج موافقة";
+  if (command.approval_status === "approved") return "معتمد";
+  if (command.approval_status === "pending") return "بانتظار الاعتماد";
+  return "حالة غير معروفة";
+}
+
 function statusColor(status) {
   if (status === "completed") return "#15803d";
   if (status === "failed") return "#dc2626";
@@ -2708,12 +2716,7 @@ export default function AiEmployeePage() {
                                 tdStyle
                               }
                             >
-                              {command.requires_approval
-                                ? command.approval_status ===
-                                  "approved"
-                                  ? "معتمد"
-                                  : "بانتظار الاعتماد"
-                                : "لا يحتاج"}
+                              {approvalLabel(command)}
                             </td>
 
                             <td
@@ -3281,12 +3284,7 @@ export default function AiEmployeePage() {
                   <Info
                     label="الموافقة"
                     value={
-                      selectedCommand.requires_approval
-                        ? selectedCommand.approval_status ===
-                          "approved"
-                          ? "معتمد"
-                          : "بانتظار الاعتماد"
-                        : "لا يحتاج"
+                      approvalLabel(selectedCommand)
                     }
                   />
 
