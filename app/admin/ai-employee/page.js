@@ -58,6 +58,7 @@ const executableCommandTypes = [
   "suggest_changes",
   "edit_files",
   "run_build",
+  "rollback",
 ];
 
 function formatDate(value) {
@@ -142,6 +143,9 @@ export default function AiEmployeePage() {
   const [newContent, setNewContent] = useState("");
   const [commandNotes, setCommandNotes] = useState("");
 
+  const [rollbackTargetCommandId, setRollbackTargetCommandId] =
+    useState("");
+
   const [executingId, setExecutingId] = useState(null);
   const [executionMessage, setExecutionMessage] = useState("");
 
@@ -168,6 +172,33 @@ export default function AiEmployeePage() {
     }
 
     return map;
+  }, [commands]);
+
+  const rollbackCandidates = useMemo(() => {
+    return commands.filter((command) => {
+      if (
+        command.status !== "completed"
+      ) {
+        return false;
+      }
+
+      if (
+        command.command_type !== "edit_files" &&
+        command.command_type !== "rollback"
+      ) {
+        return false;
+      }
+
+      const rollbackSnapshot =
+        command.output_data?.rollback;
+
+      return (
+        rollbackSnapshot &&
+        rollbackSnapshot.available === true &&
+        typeof rollbackSnapshot.path === "string" &&
+        rollbackSnapshot.path.trim()
+      );
+    });
   }, [commands]);
 
   const filteredCommands = useMemo(() => {
@@ -474,6 +505,7 @@ export default function AiEmployeePage() {
     setCommandPath("");
     setNewContent("");
     setCommandNotes("");
+    setRollbackTargetCommandId("");
   }
 
   async function createCommand() {
@@ -570,6 +602,76 @@ export default function AiEmployeePage() {
         inputData.notes =
           commandNotes.trim() ||
           "فحص جاهزية Build للمشروع بدون تشغيل npm build فعليًا.";
+      }
+
+      /*
+       * rollback:
+       * نحتاج فقط إلى ID للأمر المكتمل
+       * الذي يحتوي على Rollback Snapshot صالح.
+       */
+      if (commandType === "rollback") {
+        if (!rollbackTargetCommandId) {
+          throw new Error(
+            "يجب اختيار الأمر الذي تريد التراجع عنه."
+          );
+        }
+
+        const targetCommand =
+          commands.find(
+            (item) =>
+              item.id ===
+              rollbackTargetCommandId
+          );
+
+        if (!targetCommand) {
+          throw new Error(
+            "الأمر المستهدف للـ Rollback غير موجود."
+          );
+        }
+
+        if (
+          targetCommand.status !==
+          "completed"
+        ) {
+          throw new Error(
+            "لا يمكن اختيار إلا أمر مكتمل للـ Rollback."
+          );
+        }
+
+        if (
+          targetCommand.command_type !==
+            "edit_files" &&
+          targetCommand.command_type !==
+            "rollback"
+        ) {
+          throw new Error(
+            "الأمر المختار لا يدعم Rollback."
+          );
+        }
+
+        const rollbackSnapshot =
+          targetCommand.output_data
+            ?.rollback;
+
+        if (
+          !rollbackSnapshot ||
+          rollbackSnapshot.available !==
+            true
+        ) {
+          throw new Error(
+            "الأمر المختار لا يحتوي على Rollback Snapshot صالح."
+          );
+        }
+
+        inputData.path =
+          rollbackSnapshot.path ||
+          null;
+
+        inputData.target_command_id =
+          rollbackTargetCommandId;
+
+        inputData.mode =
+          "rollback";
       }
 
       const {
@@ -843,6 +945,38 @@ export default function AiEmployeePage() {
       }
     }
 
+    /*
+     * حماية إضافية لـ Rollback:
+     * لا يتم تشغيله من الواجهة إلا بعد الاعتماد،
+     * ويجب أن يحتوي على target_command_id.
+     */
+    if (
+      command.command_type ===
+      "rollback"
+    ) {
+      const inputData =
+        command.input_data || {};
+
+      if (
+        command.approval_status !==
+        "approved"
+      ) {
+        setActionError(
+          "لا يمكن تنفيذ Rollback قبل اعتماد الأمر من Super Admin."
+        );
+        return null;
+      }
+
+      if (
+        !inputData.target_command_id
+      ) {
+        setActionError(
+          "أمر Rollback لا يحتوي على الأمر المستهدف."
+        );
+        return null;
+      }
+    }
+
     setExecutingId(command.id);
 
     setExecutionMessage(
@@ -850,6 +984,8 @@ export default function AiEmployeePage() {
         ? "جارٍ فحص جاهزية Build بواسطة والم..."
         : command.command_type === "edit_files"
         ? "جارٍ تنفيذ تعديل الملف بأمان بواسطة والم..."
+        : command.command_type === "rollback"
+        ? "جارٍ تنفيذ Rollback بأمان بواسطة والم..."
         : "جارٍ الاتصال بمحرك تنفيذ والم..."
     );
 
@@ -864,8 +1000,14 @@ export default function AiEmployeePage() {
     }, 60000);
 
     try {
+      const endpoint =
+        command.command_type ===
+        "rollback"
+          ? "/api/admin/ai-employee/rollback"
+          : "/api/admin/ai-employee/execute";
+
       const response = await fetch(
-        "/api/admin/ai-employee/execute",
+        endpoint,
         {
           method: "POST",
           credentials: "same-origin",
@@ -908,6 +1050,8 @@ export default function AiEmployeePage() {
           ? "تم الاتصال بمحرك التنفيذ. جارٍ انتظار نتيجة فحص Build..."
           : command.command_type === "edit_files"
           ? "تم بدء الكتابة الآمنة. جارٍ انتظار التحقق من GitHub..."
+          : command.command_type === "rollback"
+          ? "تم بدء Rollback. جارٍ انتظار التحقق من GitHub..."
           : "تم الاتصال بمحرك التنفيذ. جارٍ انتظار نتيجة والم..."
       );
 
@@ -933,6 +1077,8 @@ export default function AiEmployeePage() {
             ? "اكتمل فحص جاهزية Build بنجاح."
             : command.command_type === "edit_files"
             ? "تم تعديل الملف بنجاح والتحقق من الكتابة على GitHub."
+            : command.command_type === "rollback"
+            ? "تم تنفيذ Rollback بنجاح والتحقق من الملف على GitHub."
             : "اكتمل تنفيذ الأمر بنجاح."
         );
 
@@ -998,7 +1144,7 @@ export default function AiEmployeePage() {
 
   /*
    * تشغيل الأوامر العادية:
-   * القراءة / التحليل / الاقتراح / Build.
+   * القراءة / التحليل / الاقتراح / Build / Rollback.
    */
   async function startCommand(command) {
     if (!command?.id) return;
@@ -1033,6 +1179,25 @@ export default function AiEmployeePage() {
       );
 
       return;
+    }
+
+    /*
+     * Rollback يحتاج اعتماد Super Admin
+     * قبل بدء الأمر.
+     */
+    if (
+      command.command_type ===
+      "rollback"
+    ) {
+      if (
+        command.approval_status !==
+        "approved"
+      ) {
+        setActionError(
+          "Rollback يحتاج اعتماد Super Admin أولًا."
+        );
+        return;
+      }
     }
 
     setSaving(true);
@@ -1440,7 +1605,7 @@ export default function AiEmployeePage() {
 
       setActionMessage(
         decision === "approve"
-          ? "تم اعتماد الأمر. أصبح الآن جاهزًا لتنفيذ التعديل الفعلي."
+          ? "تم اعتماد الأمر. أصبح الآن جاهزًا للتنفيذ."
           : "تم رفض الأمر."
       );
     } catch (error) {
@@ -2451,6 +2616,26 @@ export default function AiEmployeePage() {
                           command.approval_status ===
                             "approved";
 
+                        const canStartCommand =
+                          command.status ===
+                            "pending" &&
+                          command.command_type !==
+                            "edit_files" &&
+                          (
+                            !command.requires_approval ||
+                            command.approval_status ===
+                              "approved"
+                          );
+
+                        const waitingForApproval =
+                          command.status ===
+                            "pending" &&
+                          command.command_type !==
+                            "edit_files" &&
+                          command.requires_approval &&
+                          command.approval_status !==
+                            "approved";
+
                         const isExecuting =
                           executingId ===
                           command.id;
@@ -2580,33 +2765,51 @@ export default function AiEmployeePage() {
                                     "wrap",
                                 }}
                               >
-                                {command.status ===
-                                  "pending" &&
-                                  command.command_type !==
-                                    "edit_files" && (
-                                    <button
-                                      onClick={() =>
-                                        startCommand(
-                                          command
-                                        )
-                                      }
-                                      disabled={
-                                        saving ||
-                                        Boolean(
-                                          executingId
-                                        )
-                                      }
-                                      style={{
-                                        ...smallButton,
-                                        background:
-                                          "#dcfce7",
-                                        color:
-                                          "#166534",
-                                      }}
-                                    >
-                                      بدء وتنفيذ
-                                    </button>
-                                  )}
+                                {canStartCommand && (
+                                  <button
+                                    onClick={() =>
+                                      startCommand(
+                                        command
+                                      )
+                                    }
+                                    disabled={
+                                      saving ||
+                                      Boolean(
+                                        executingId
+                                      )
+                                    }
+                                    style={{
+                                      ...smallButton,
+                                      background:
+                                        "#dcfce7",
+                                      color:
+                                        "#166534",
+                                    }}
+                                  >
+                                    بدء وتنفيذ
+                                  </button>
+                                )}
+
+                                {waitingForApproval && (
+                                  <span
+                                    style={{
+                                      padding:
+                                        "8px 10px",
+                                      borderRadius:
+                                        8,
+                                      background:
+                                        "#fef3c7",
+                                      color:
+                                        "#92400e",
+                                      fontSize:
+                                        12,
+                                      fontWeight:
+                                        700,
+                                    }}
+                                  >
+                                    بانتظار الاعتماد
+                                  </span>
+                                )}
 
                                 {command.status ===
                                   "pending" &&
@@ -2694,6 +2897,9 @@ export default function AiEmployeePage() {
                                       : command.command_type ===
                                         "run_build"
                                       ? "🛠️ فحص Build"
+                                      : command.command_type ===
+                                        "rollback"
+                                      ? "↩️ تنفيذ Rollback"
                                       : "▶ تنفيذ"}
                                   </button>
                                 )}
@@ -2984,8 +3190,12 @@ export default function AiEmployeePage() {
 
                           {approval.status ===
                             "approved" &&
-                            command?.command_type ===
-                              "edit_files" && (
+                            (
+                              command?.command_type ===
+                                "edit_files" ||
+                              command?.command_type ===
+                                "rollback"
+                            ) && (
                               <div
                                 style={{
                                   marginTop: 12,
@@ -3003,8 +3213,11 @@ export default function AiEmployeePage() {
                               >
                                 تم الاعتماد. انتقل إلى
                                 تبويب الأوامر واضغط
-                                «🛡️ تنفيذ التعديل»
-                                لبدء الكتابة الفعلية.
+                                {command?.command_type ===
+                                "edit_files"
+                                  ? " «🛡️ تنفيذ التعديل» "
+                                  : " «بدء وتنفيذ» "}
+                                لبدء التنفيذ.
                               </div>
                             )}
                         </div>
@@ -3208,11 +3421,43 @@ export default function AiEmployeePage() {
 
                 <select
                   value={commandType}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const nextType =
+                      e.target.value;
+
                     setCommandType(
-                      e.target.value
-                    )
-                  }
+                      nextType
+                    );
+
+                    if (
+                      nextType !==
+                      "rollback"
+                    ) {
+                      setRollbackTargetCommandId(
+                        ""
+                      );
+                    }
+
+                    if (
+                      nextType !==
+                        "read_project_files" &&
+                      nextType !==
+                        "analyze_code" &&
+                      nextType !==
+                        "suggest_changes" &&
+                      nextType !==
+                        "edit_files"
+                    ) {
+                      setCommandPath("");
+                    }
+
+                    if (
+                      nextType !==
+                      "edit_files"
+                    ) {
+                      setNewContent("");
+                    }
+                  }}
                   style={inputStyle}
                 >
                   {[
@@ -3242,6 +3487,95 @@ export default function AiEmployeePage() {
                   })}
                 </select>
               </label>
+
+              {commandType ===
+                "rollback" && (
+                <>
+                  <label>
+                    <div
+                      style={
+                        labelStyle
+                      }
+                    >
+                      الأمر الذي تريد التراجع عنه
+                    </div>
+
+                    <select
+                      value={
+                        rollbackTargetCommandId
+                      }
+                      onChange={(e) =>
+                        setRollbackTargetCommandId(
+                          e.target.value
+                        )
+                      }
+                      style={
+                        inputStyle
+                      }
+                    >
+                      <option value="">
+                        اختر أمرًا مكتملًا يحتوي على Rollback Snapshot
+                      </option>
+
+                      {rollbackCandidates.map(
+                        (targetCommand) => {
+                          const snapshot =
+                            targetCommand
+                              .output_data
+                              ?.rollback;
+
+                          return (
+                            <option
+                              key={
+                                targetCommand.id
+                              }
+                              value={
+                                targetCommand.id
+                              }
+                            >
+                              {targetCommand.command ||
+                                commandTypeLabels[
+                                  targetCommand
+                                    .command_type
+                                ] ||
+                                targetCommand.command_type}
+                              {" — "}
+                              {snapshot?.path ||
+                                "مسار غير معروف"}
+                              {" — "}
+                              {targetCommand.id}
+                            </option>
+                          );
+                        }
+                      )}
+                    </select>
+                  </label>
+
+                  <div
+                    style={{
+                      padding: 14,
+                      background:
+                        "#fff7ed",
+                      border:
+                        "1px solid #fed7aa",
+                      borderRadius: 12,
+                      color:
+                        "#9a3412",
+                      lineHeight: 1.8,
+                    }}
+                  >
+                    <strong>
+                      Rollback آمن
+                    </strong>
+                    <br />
+                    سيتم التراجع فقط عن أمر مكتمل
+                    لديه Snapshot صالح. قبل الكتابة
+                    يتحقق النظام من أن الملف لم يتغير
+                    بعد تنفيذ الأمر المستهدف، حتى لا
+                    يتم حذف تعديلات أحدث.
+                  </div>
+                </>
+              )}
 
               {(
                 commandType ===
@@ -3377,6 +3711,9 @@ export default function AiEmployeePage() {
                     commandType ===
                     "run_build"
                       ? "مثال: فحص جاهزية المشروع قبل الانتقال للمرحلة التالية."
+                      : commandType ===
+                        "rollback"
+                      ? "مثال: التراجع عن آخر تعديل بعد التأكد من سلامة النسخة السابقة."
                       : "ملاحظات تنفيذ الأمر..."
                   }
                   style={{
@@ -3449,6 +3786,9 @@ export default function AiEmployeePage() {
                     : commandType ===
                       "edit_files"
                     ? "إنشاء معاينة التعديل"
+                    : commandType ===
+                      "rollback"
+                    ? "إنشاء طلب Rollback"
                     : "إنشاء الأمر"}
                 </button>
 
