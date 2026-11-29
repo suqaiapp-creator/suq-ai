@@ -346,6 +346,41 @@ async function safeLog(
   }
 }
 
+async function verifyExecutionLock(serviceClient, commandId, executionToken, userId, stage, expectedStatus = "running") {
+  const { data: row, error } = await serviceClient
+    .from("ai_employee_commands")
+    .select("id,status,execution_token,execution_locked_at,execution_locked_by")
+    .eq("id", commandId)
+    .single();
+
+  const valid = !error && row?.status === expectedStatus &&
+    row?.execution_token === executionToken &&
+    row?.execution_locked_by === userId && Boolean(row?.execution_locked_at);
+
+  console.info("rollback_execution_lock_check", {
+    command_id: commandId, stage, valid,
+    status: row?.status || null,
+    token_present: Boolean(row?.execution_token),
+    token_matches: row?.execution_token === executionToken,
+    owner_matches: row?.execution_locked_by === userId,
+    locked_at: row?.execution_locked_at || null,
+    error: error?.message || null,
+  });
+
+  await safeLog(serviceClient, commandId, "rollback_execution_lock_check", {
+    stage, valid, status: row?.status || null,
+    token_present: Boolean(row?.execution_token),
+    token_matches: row?.execution_token === executionToken,
+    owner_matches: row?.execution_locked_by === userId,
+    locked_at: row?.execution_locked_at || null,
+    error: error?.message || null,
+  });
+
+  if (!valid) {
+    throw new Error(`تعذر التحقق من قفل Rollback (${stage}). لا تعِد التنفيذ قبل مراجعة حالة GitHub والأمر.`);
+  }
+}
+
 async function markCommandFailed(
   serviceClient,
   commandId,
@@ -784,6 +819,7 @@ export async function POST(
     }
 
     executionClaimed = true;
+    await verifyExecutionLock(serviceClient, commandId, executionToken, user.id, "after_claim");
 
     /*
      * -------------------------------------------------------
@@ -1066,6 +1102,8 @@ export async function POST(
      * -------------------------------------------------------
      */
 
+    await verifyExecutionLock(serviceClient, commandId, executionToken, user.id, "before_github_write");
+
     let writeResult =
       null;
 
@@ -1282,6 +1320,8 @@ export async function POST(
         new Date().toISOString(),
     };
 
+    await verifyExecutionLock(serviceClient, commandId, executionToken, user.id, "before_complete");
+
     const resultMessage =
       previousExists
         ? `تم Rollback للملف ${filePath} بنجاح واستعادة النسخة السابقة والتحقق منها على GitHub.`
@@ -1312,6 +1352,8 @@ export async function POST(
           "تم تنفيذ Rollback لكن تعذر تحديث حالة الأمر."
       );
     }
+
+    await verifyExecutionLock(serviceClient, commandId, executionToken, user.id, "after_complete", "completed");
 
     await safeLog(
       serviceClient,
