@@ -3,8 +3,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "../../../lib/supabase/client";
 
-const supabase = createClient();
-
 const GREEN = "#16a34a";
 
 const capabilityLabels = {
@@ -118,6 +116,29 @@ function statusColor(status) {
 }
 
 export default function AiEmployeePage() {
+  /*
+   * مهم:
+   * لا ننشئ Supabase خارج مكوّن الصفحة.
+   *
+   * إنشاء العميل هنا يمنع createClient() من العمل
+   * أثناء تحميل الموديول قبل جاهزية بيئة المتصفح.
+   *
+   * نخلي الاسم supabase نفسه حتى لا نحتاج لتعديل
+   * جميع الدوال الموجودة في الملف.
+   */
+  const supabase = useMemo(() => {
+    try {
+      return createClient();
+    } catch (error) {
+      console.error(
+        "Supabase client initialization error:",
+        error
+      );
+
+      return null;
+    }
+  }, []);
+
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -176,9 +197,7 @@ export default function AiEmployeePage() {
 
   const rollbackCandidates = useMemo(() => {
     return commands.filter((command) => {
-      if (
-        command.status !== "completed"
-      ) {
+      if (command.status !== "completed") {
         return false;
       }
 
@@ -255,6 +274,12 @@ export default function AiEmployeePage() {
     setActionError("");
 
     try {
+      if (!supabase) {
+        throw new Error(
+          "تعذر تهيئة اتصال Supabase. تأكد من إعداد Supabase قبل تحميل لوحة والم."
+        );
+      }
+
       const {
         data: { user },
         error: userError,
@@ -389,7 +414,7 @@ export default function AiEmployeePage() {
   }
 
   async function refreshCommandData() {
-    if (!employee?.id) return null;
+    if (!employee?.id || !supabase) return null;
 
     const [
       {
@@ -449,7 +474,7 @@ export default function AiEmployeePage() {
   }, []);
 
   async function toggleCapability(capability) {
-    if (!capability?.id) return;
+    if (!capability?.id || !supabase) return;
 
     setSaving(true);
     setActionError("");
@@ -509,7 +534,7 @@ export default function AiEmployeePage() {
   }
 
   async function createCommand() {
-    if (!employee?.id) return;
+    if (!employee?.id || !supabase) return;
 
     setSaving(true);
     setActionError("");
@@ -870,6 +895,13 @@ export default function AiEmployeePage() {
       return null;
     }
 
+    if (!supabase) {
+      setActionError(
+        "تعذر تهيئة اتصال Supabase."
+      );
+      return null;
+    }
+
     if (executingId) {
       setActionError(
         "يوجد أمر آخر قيد التنفيذ من الواجهة."
@@ -995,13 +1027,6 @@ export default function AiEmployeePage() {
             Pragma: "no-cache",
           },
 
-          /*
-           * Rollback يحتاج target_command_id
-           * الموجود داخل input_data للأمر الحالي.
-           *
-           * بقية الأوامر تستمر بإرسال command_id
-           * كما كانت بدون أي تغيير.
-           */
           body: JSON.stringify(
             command.command_type ===
             "rollback"
@@ -1136,7 +1161,7 @@ export default function AiEmployeePage() {
   }
 
   async function startCommand(command) {
-    if (!command?.id) return;
+    if (!command?.id || !supabase) return;
 
     if (executingId) {
       setActionError(
@@ -1265,6 +1290,13 @@ export default function AiEmployeePage() {
     if (!command?.id) {
       setActionError(
         "تعذر تحديد أمر تعديل الملفات."
+      );
+      return null;
+    }
+
+    if (!supabase) {
+      setActionError(
+        "تعذر تهيئة اتصال Supabase."
       );
       return null;
     }
@@ -1502,6 +1534,13 @@ export default function AiEmployeePage() {
       return;
     }
 
+    if (!supabase) {
+      setActionError(
+        "تعذر تهيئة اتصال Supabase."
+      );
+      return;
+    }
+
     setSaving(true);
     setActionError("");
     setActionMessage("");
@@ -1571,6 +1610,11 @@ export default function AiEmployeePage() {
     setDetailsLoading(true);
     setSelectedCommand(command);
 
+    if (!supabase) {
+      setDetailsLoading(false);
+      return;
+    }
+
     try {
       const {
         data,
@@ -1595,7 +1639,7 @@ export default function AiEmployeePage() {
   }
 
   async function toggleEmployeeStatus() {
-    if (!employee?.id) return;
+    if (!employee?.id || !supabase) return;
 
     setSaving(true);
     setActionError("");
