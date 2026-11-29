@@ -1132,83 +1132,22 @@ async function getAuthenticatedClient() {
   );
 }
 
-async function markFailed(
-  serviceClient,
-  authenticatedClient,
-  commandId,
-  message
-) {
-  if (!commandId) {
-    return;
-  }
-
+async function markFailed(serviceClient, commandId, executionToken, userId, message) {
   try {
-    if (
-      authenticatedClient
-    ) {
-      await authenticatedClient.rpc(
-        "fail_ai_employee_command",
-        {
-          p_command_id:
-            commandId,
-
-          p_error_message:
-            message,
-        }
-      );
+    const { data, error } = await serviceClient.rpc(
+      "fail_ai_employee_command_secure",
+      {
+        p_command_id: commandId,
+        p_execution_token: executionToken,
+        p_user_id: userId,
+        p_error_message: message,
+      }
+    );
+    if (error || data?.success !== true) {
+      console.error("Secure failure recording rejected:", error?.message || "Unknown result");
     }
-  } catch {
-    // fallback أدناه
-  }
-
-  try {
-    const {
-      data:
-        currentCommand,
-    } =
-      await serviceClient
-        .from(
-          "ai_employee_commands"
-        )
-        .select(
-          "execution_log"
-        )
-        .eq(
-          "id",
-          commandId
-        )
-        .single();
-
-    await serviceClient
-      .from(
-        "ai_employee_commands"
-      )
-      .update({
-        status:
-          "failed",
-
-        error_message:
-          message,
-
-        completed_at:
-          new Date().toISOString(),
-
-        execution_log:
-          appendExecutionLog(
-            currentCommand?.execution_log,
-            "execution_failed",
-            {
-              error:
-                message,
-            }
-          ),
-      })
-      .eq(
-        "id",
-        commandId
-      );
-  } catch {
-    // لا شيء إضافي.
+  } catch (error) {
+    console.error("Secure failure recording failed:", error?.message);
   }
 }
 
@@ -1225,6 +1164,8 @@ export async function POST(
     null;
 
   let executionClaimed = false;
+  let executionToken = null;
+  let executionUserId = null;
 
   const serviceClient =
     createSupabaseClient(
@@ -1431,7 +1372,8 @@ export async function POST(
       return json({ success: false, error: "نوع الأمر غير مدعوم في هذا المسار." }, 400);
     }
 
-    const executionToken = randomUUID();
+    executionToken = randomUUID();
+    executionUserId = user.id;
     const { data: claimed, error: claimError } = await serviceClient.rpc(
       "claim_ai_employee_execution",
       {
@@ -1751,11 +1693,14 @@ export async function POST(
       }
 
       const {
+        data: completionResult,
         error: completeError,
       } =
-        await authenticatedClient.rpc(
-          "complete_ai_employee_command",
+        await serviceClient.rpc(
+          "complete_ai_employee_command_secure",
           {
+            p_execution_token: executionToken,
+            p_user_id: executionUserId,
             p_command_id:
               commandId,
 
@@ -1768,10 +1713,10 @@ export async function POST(
         );
 
       if (
-        completeError
+        completeError || completionResult?.success !== true
       ) {
         throw new Error(
-          completeError.message ||
+          completeError?.message ||
             "تعذر إكمال أمر Build."
         );
       }
@@ -1917,11 +1862,14 @@ export async function POST(
         `تمت قراءة الملف ${path} بنجاح.`;
 
       const {
+        data: completionResult,
         error: completeError,
       } =
-        await authenticatedClient.rpc(
-          "complete_ai_employee_command",
+        await serviceClient.rpc(
+          "complete_ai_employee_command_secure",
           {
+            p_execution_token: executionToken,
+            p_user_id: executionUserId,
             p_command_id:
               commandId,
 
@@ -1934,10 +1882,10 @@ export async function POST(
         );
 
       if (
-        completeError
+        completeError || completionResult?.success !== true
       ) {
         throw new Error(
-          completeError.message ||
+          completeError?.message ||
             "تعذر إكمال قراءة الملف."
         );
       }
@@ -2015,11 +1963,14 @@ export async function POST(
         `تم تحليل الملف ${path} بنجاح.`;
 
       const {
+        data: completionResult,
         error: completeError,
       } =
-        await authenticatedClient.rpc(
-          "complete_ai_employee_command",
+        await serviceClient.rpc(
+          "complete_ai_employee_command_secure",
           {
+            p_execution_token: executionToken,
+            p_user_id: executionUserId,
             p_command_id:
               commandId,
 
@@ -2032,10 +1983,10 @@ export async function POST(
         );
 
       if (
-        completeError
+        completeError || completionResult?.success !== true
       ) {
         throw new Error(
-          completeError.message ||
+          completeError?.message ||
             "تعذر إكمال تحليل الكود."
         );
       }
@@ -2113,11 +2064,14 @@ export async function POST(
         `تمت مراجعة الملف ${path} واقتراح التعديلات.`;
 
       const {
+        data: completionResult,
         error: completeError,
       } =
-        await authenticatedClient.rpc(
-          "complete_ai_employee_command",
+        await serviceClient.rpc(
+          "complete_ai_employee_command_secure",
           {
+            p_execution_token: executionToken,
+            p_user_id: executionUserId,
             p_command_id:
               commandId,
 
@@ -2130,10 +2084,10 @@ export async function POST(
         );
 
       if (
-        completeError
+        completeError || completionResult?.success !== true
       ) {
         throw new Error(
-          completeError.message ||
+          completeError?.message ||
             "تعذر إكمال اقتراح التعديلات."
         );
       }
@@ -2292,11 +2246,14 @@ export async function POST(
             : `لا يوجد تغيير مطلوب في ${path}.`;
 
         const {
+          data: completionResult,
           error: completeError,
         } =
-          await authenticatedClient.rpc(
-            "complete_ai_employee_command",
+          await serviceClient.rpc(
+            "complete_ai_employee_command_secure",
             {
+              p_execution_token: executionToken,
+              p_user_id: executionUserId,
               p_command_id:
                 commandId,
 
@@ -2309,10 +2266,10 @@ export async function POST(
           );
 
         if (
-          completeError
+          completeError || completionResult?.success !== true
         ) {
           throw new Error(
-            completeError.message ||
+            completeError?.message ||
               "تعذر إكمال Preview."
           );
         }
@@ -2543,11 +2500,14 @@ export async function POST(
         `تم تعديل الملف ${path} وكتابته إلى GitHub والتحقق من المحتوى بنجاح.`;
 
       const {
+        data: completionResult,
         error: completeError,
       } =
-        await authenticatedClient.rpc(
-          "complete_ai_employee_command",
+        await serviceClient.rpc(
+          "complete_ai_employee_command_secure",
           {
+            p_execution_token: executionToken,
+            p_user_id: executionUserId,
             p_command_id:
               commandId,
 
@@ -2560,10 +2520,10 @@ export async function POST(
         );
 
       if (
-        completeError
+        completeError || completionResult?.success !== true
       ) {
         throw new Error(
-          completeError.message ||
+          completeError?.message ||
             "تعذر إكمال تعديل الملف."
         );
       }
@@ -2620,19 +2580,10 @@ export async function POST(
     ) {
       await markFailed(
         serviceClient,
-        authenticatedClient,
         commandId,
+        executionToken,
+        executionUserId,
         message
-      );
-
-      await safeLog(
-        serviceClient,
-        commandId,
-        "execution_failed",
-        {
-          error:
-            message,
-        }
       );
     }
 
