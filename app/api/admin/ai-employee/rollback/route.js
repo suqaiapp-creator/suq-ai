@@ -939,6 +939,7 @@ export async function POST(
      */
 
     const expectedCurrentSha =
+      targetCommand.output_data?.new_sha ||
       rollbackData.created_sha ||
       rollbackData.after_sha ||
       rollbackData.current_sha ||
@@ -985,6 +986,12 @@ export async function POST(
         ? targetCommand.output_data
             .new_content
         : null;
+
+    if (!expectedCurrentSha && expectedCurrentContent === null) {
+      throw new Error(
+        "تم إيقاف Rollback: لا توجد بيانات كافية للتحقق من أن الملف لم يتغير بعد التعديل الأصلي."
+      );
+    }
 
     if (
       !expectedCurrentSha &&
