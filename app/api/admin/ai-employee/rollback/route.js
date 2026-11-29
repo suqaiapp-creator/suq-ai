@@ -385,72 +385,24 @@ async function markCommandFailed(
   serviceClient,
   commandId,
   message,
-  executionToken
+  executionToken,
+  executionUserId
 ) {
   try {
-    const {
-      data: command,
-      error: readError,
-    } = await serviceClient
-      .from("ai_employee_commands")
-      .select("execution_log,started_at")
-      .eq("id", commandId)
-      .eq("execution_token", executionToken)
-      .eq("status", "running")
-      .single();
-
-    if (readError || !command) {
-      return;
+    const { data, error } = await serviceClient.rpc(
+      "fail_ai_employee_command_secure",
+      {
+        p_command_id: commandId,
+        p_execution_token: executionToken,
+        p_user_id: executionUserId,
+        p_error_message: message,
+      }
+    );
+    if (error || data?.success !== true) {
+      console.error("Secure rollback failure recording rejected:", error?.message || "Unknown result");
     }
-
-    const completedAt = new Date();
-    const startedAt = command.started_at
-      ? Date.parse(command.started_at)
-      : NaN;
-    const durationSeconds = Number.isFinite(startedAt)
-      ? Math.max(0, (completedAt.getTime() - startedAt) / 1000)
-      : null;
-    const completedAtIso = completedAt.toISOString();
-
-    const currentLog =
-      Array.isArray(
-        command?.execution_log
-      )
-        ? command.execution_log
-        : [];
-
-    await serviceClient
-      .from("ai_employee_commands")
-      .update({
-        status: "failed",
-        error_message:
-          message,
-        completed_at:
-          completedAtIso,
-        updated_at: completedAtIso,
-        duration_seconds: durationSeconds,
-        execution_log: [
-          ...currentLog,
-          {
-            actor:
-              "ai_employee",
-            event:
-              "execution_failed",
-            timestamp:
-              completedAtIso,
-            duration_seconds: durationSeconds,
-            data: {
-              error:
-                message,
-            },
-          },
-        ],
-      })
-      .eq("id", commandId)
-      .eq("execution_token", executionToken)
-      .eq("status", "running");
-  } catch {
-    // لا شيء إضافي.
+  } catch (error) {
+    console.error("Secure rollback failure recording failed:", error?.message);
   }
 }
 
@@ -534,6 +486,8 @@ export async function POST(
   let serviceClient = null;
   let executionClaimed = false;
   let executionToken = null;
+  let executionUserId = null;
+  let githubMutationAttempted = false;
 
   try {
     if (!SUPABASE_URL) {
@@ -815,6 +769,7 @@ export async function POST(
       );
     }
 
+    executionUserId = user.id;
     executionToken = randomUUID();
     const { data: claimed, error: claimError } =
       await serviceClient.rpc("claim_ai_employee_execution", {
@@ -1141,6 +1096,7 @@ export async function POST(
         );
       }
 
+      githubMutationAttempted = true;
       writeResult =
         await githubPutFile({
           path:
@@ -1175,6 +1131,7 @@ export async function POST(
       if (
         currentFile.exists
       ) {
+        githubMutationAttempted = true;
         deleteResult =
           await githubDeleteFile({
             path:
@@ -1345,13 +1302,17 @@ export async function POST(
         : `تم Rollback للملف ${filePath} بنجاح وحذف الملف الذي أنشأه الأمر السابق والتحقق من GitHub.`;
 
     const {
+      data: completeData,
       error: completeError,
     } =
-      await authenticatedClient.rpc(
-        "complete_ai_employee_command",
+      await serviceClient.rpc(
+        "complete_ai_employee_command_secure",
         {
           p_command_id:
             commandId,
+
+          p_execution_token: executionToken,
+          p_user_id: executionUserId,
 
           p_result:
             resultMessage,
@@ -1362,10 +1323,10 @@ export async function POST(
       );
 
     if (
-      completeError
+      completeError || completeData?.success !== true
     ) {
       throw new Error(
-        completeError.message ||
+        completeError?.message ||
           "تم تنفيذ Rollback لكن تعذر تحديث حالة الأمر."
       );
     }
@@ -1426,14 +1387,20 @@ export async function POST(
     if (
       serviceClient &&
       commandId &&
-      executionClaimed
+      executionClaimed &&
+      !githubMutationAttempted
     ) {
       await markCommandFailed(
         serviceClient,
         commandId,
         message,
-        executionToken
+        executionToken,
+        executionUserId
       );
+    }
+
+    if (githubMutationAttempted) {
+      console.error("Rollback requires reconciliation before retry:", commandId);
     }
 
     return json(
@@ -1445,7 +1412,9 @@ export async function POST(
           commandId,
 
         error:
-          message,
+          githubMutationAttempted
+            ? `${message} — تحقق من GitHub وحالة الأمر قبل أي إعادة تنفيذ.`
+            : message,
       },
       500
     );
