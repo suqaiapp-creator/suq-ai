@@ -15,1101 +15,385 @@ const GITHUB_TOKEN =
   process.env.GITHUB_TOKEN;
 
 const GITHUB_OWNER =
-  "suqaiapp-creator";
+  process.env.GITHUB_OWNER || "suqaiapp-creator";
 
 const GITHUB_REPO =
-  "suq-ai";
+  process.env.GITHUB_REPO || "suq-ai";
 
 const GITHUB_BRANCH =
-  "main";
+  process.env.GITHUB_BRANCH || "main";
 
-const MAX_FILE_SIZE =
-  500000;
-
-/*
- * ---------------------------------------------------------
- * BASIC HELPERS
- * ---------------------------------------------------------
- */
+const MAX_FILE_SIZE = 500000;
 
 function json(data, status = 200) {
-  return NextResponse.json(
-    data,
-    { status }
-  );
+  return NextResponse.json(data, {
+    status,
+  });
 }
 
-function safeLog(
-  serviceClient,
-  commandId,
-  event,
-  data = {}
-) {
-  return serviceClient
-    .from("ai_employee_commands")
-    .select("execution_log")
-    .eq("id", commandId)
-    .single()
-    .then(async ({ data: command, error }) => {
-      if (error) {
-        return;
-      }
-
-      const currentLog =
-        Array.isArray(
-          command?.execution_log
-        )
-          ? command.execution_log
-          : [];
-
-      const nextLog = [
-        ...currentLog,
-        {
-          event,
-          timestamp:
-            new Date().toISOString(),
-          data,
-        },
-      ];
-
-      await serviceClient
-        .from("ai_employee_commands")
-        .update({
-          execution_log:
-            nextLog,
-        })
-        .eq("id", commandId);
-    });
-}
-
-function normalizePath(input) {
+function normalizePath(filePath) {
   if (
-    typeof input !== "string"
+    typeof filePath !== "string" ||
+    !filePath.trim()
   ) {
-    return "";
-  }
-
-  let path =
-    input.trim();
-
-  path =
-    path.replace(
-      /^\/+/,
-      ""
+    throw new Error(
+      "مسار الملف غير صالح."
     );
-
-  if (
-    !path ||
-    path.includes("..") ||
-    path.startsWith(".env") ||
-    path.includes("/node_modules/") ||
-    path.startsWith("node_modules/") ||
-    path.includes("/.git/") ||
-    path.startsWith(".git/") ||
-    path.includes("/.vercel/") ||
-    path.startsWith(".vercel/")
-  ) {
-    return "";
   }
 
-  return path;
+  const normalized = filePath
+    .trim()
+    .replace(/^\/+/, "");
+
+  if (
+    !normalized ||
+    normalized.includes("..") ||
+    normalized.includes("\\") ||
+    normalized.startsWith(".git/") ||
+    normalized === ".git" ||
+    normalized.startsWith(".env") ||
+    normalized.startsWith(".vercel/") ||
+    normalized.startsWith("node_modules/") ||
+    normalized.includes("/node_modules/")
+  ) {
+    throw new Error(
+      "مسار الملف غير مسموح."
+    );
+  }
+
+  return normalized;
 }
 
-function safeLogValue(value) {
-  if (
-    value === null ||
-    value === undefined
-  ) {
-    return value;
+function validateContent(content) {
+  if (typeof content !== "string") {
+    throw new Error(
+      "محتوى الملف غير صالح."
+    );
   }
 
   if (
-    typeof value === "string"
+    Buffer.byteLength(content, "utf8") >
+    MAX_FILE_SIZE
   ) {
-    if (
-      value.length >
-      5000
-    ) {
-      return (
-        value.slice(
-          0,
-          5000
-        ) +
-        "\n...[truncated]"
-      );
-    }
-
-    return value;
+    throw new Error(
+      "حجم الملف أكبر من الحد المسموح."
+    );
   }
-
-  if (
-    Array.isArray(value)
-  ) {
-    return value
-      .slice(0, 100)
-      .map(
-        safeLogValue
-      );
-  }
-
-  if (
-    typeof value === "object"
-  ) {
-    const output = {};
-
-    for (
-      const [
-        key,
-        item
-      ] of Object.entries(
-        value
-      )
-    ) {
-      output[key] =
-        safeLogValue(
-          item
-        );
-    }
-
-    return output;
-  }
-
-  return value;
 }
 
-/*
- * ---------------------------------------------------------
- * GITHUB
- * ---------------------------------------------------------
- */
+function githubHeaders() {
+  if (!GITHUB_TOKEN) {
+    throw new Error(
+      "GITHUB_TOKEN غير موجود."
+    );
+  }
+
+  return {
+    Authorization:
+      `Bearer ${GITHUB_TOKEN}`,
+    Accept:
+      "application/vnd.github+json",
+    "X-GitHub-Api-Version":
+      "2022-11-28",
+  };
+}
 
 async function githubRequest(
   url,
   options = {}
 ) {
-  if (
-    !GITHUB_TOKEN
-  ) {
-    throw new Error(
-      "GITHUB_TOKEN غير موجود في Vercel Environment Variables."
-    );
-  }
-
-  const response =
-    await fetch(
-      url,
-      {
-        ...options,
-        headers: {
-          Accept:
-            "application/vnd.github+json",
-          Authorization:
-            `Bearer ${GITHUB_TOKEN}`,
-          "X-GitHub-Api-Version":
-            "2022-11-28",
-          ...(options.headers ||
-            {}),
-        },
-        cache:
-          "no-store",
-      }
-    );
+  const response = await fetch(
+    url,
+    {
+      ...options,
+      headers: {
+        ...githubHeaders(),
+        ...(options.headers || {}),
+      },
+      cache: "no-store",
+    }
+  );
 
   const text =
     await response.text();
 
-  let data;
+  let data = null;
 
   try {
-    data =
-      text
-        ? JSON.parse(text)
-        : null;
+    data = text
+      ? JSON.parse(text)
+      : null;
   } catch {
     data = {
       raw: text,
     };
   }
 
-  if (
-    !response.ok
-  ) {
+  if (!response.ok) {
     throw new Error(
-      `GitHub API ${response.status}: ${
-        data?.message ||
-        text ||
-        "Unknown error"
-      }`
+      data?.message ||
+        `GitHub API ${response.status}`
     );
   }
 
   return data;
 }
 
-async function githubGet(
-  url
-) {
-  return githubRequest(
-    url,
-    {
-      method:
-        "GET",
-    }
-  );
-}
-
-async function githubWrite(
-  path,
-  content,
-  sha,
-  message
-) {
-  const encodedPath =
-    path
-      .split("/")
-      .map(
-        encodeURIComponent
-      )
-      .join("/");
-
-  const url =
-    `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/contents/${encodedPath}`;
-
-  const encodedContent =
-    Buffer.from(
-      content,
-      "utf8"
-    ).toString(
-      "base64"
-    );
-
-  return githubRequest(
-    url,
-    {
-      method:
-        "PUT",
-      body:
-        JSON.stringify({
-          message,
-          content:
-            encodedContent,
-          branch:
-            GITHUB_BRANCH,
-          sha,
-        }),
-      headers: {
-        "Content-Type":
-          "application/json",
-      },
-    }
-  );
-}
-
-async function githubReadFile(
+async function githubGetFile(
   path
 ) {
-  const encodedPath =
-    path
-      .split("/")
-      .map(
-        encodeURIComponent
-      )
-      .join("/");
+  const encodedPath = path
+    .split("/")
+    .map(
+      encodeURIComponent
+    )
+    .join("/");
 
   const url =
     `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/contents/${encodedPath}?ref=${encodeURIComponent(
       GITHUB_BRANCH
     )}`;
 
-  const data =
-    await githubGet(
-      url
-    );
-
-  if (
-    !data?.content
-  ) {
-    throw new Error(
-      "GitHub لم يرجع محتوى الملف."
-    );
-  }
-
-  const content =
-    Buffer.from(
-      data.content.replace(
-        /\n/g,
-        ""
-      ),
-      "base64"
-    ).toString(
-      "utf8"
-    );
-
-  return {
-    path,
-    sha:
-      data.sha,
-    content,
-    size:
-      Buffer.byteLength(
-        content,
-        "utf8"
-      ),
-  };
-}
-
-/*
- * ---------------------------------------------------------
- * CODE ANALYSIS
- * ---------------------------------------------------------
- */
-
-function analyzeCode(
-  path,
-  content
-) {
-  const lines =
-    content.split("\n");
-
-  const imports =
-    lines.filter(
-      (line) =>
-        /^\s*(import|const .*require\()/.test(
-          line
-        )
-    ).length;
-
-  const exports =
-    lines.filter(
-      (line) =>
-        /^\s*export\b/.test(
-          line
-        )
-    ).length;
-
-  const functions =
-    (
-      content.match(
-        /\bfunction\s+\w+\s*\(/g
-      ) || []
-    ).length;
-
-  const asyncFunctions =
-    (
-      content.match(
-        /\basync\s+function\b/g
-      ) || []
-    ).length;
-
-  const todos =
-    (
-      content.match(
-        /\bTODO\b/gi
-      ) || []
-    ).length;
-
-  const consoleLogs =
-    (
-      content.match(
-        /\bconsole\.(log|error|warn)\s*\(/g
-      ) || []
-    ).length;
-
-  const apiRoutes =
-    path.includes(
-      "/api/"
-    );
-
-  return {
-    path,
-    size_bytes:
-      Buffer.byteLength(
-        content,
-        "utf8"
-      ),
-    lines:
-      lines.length,
-    imports,
-    exports,
-    functions,
-    async_functions:
-      asyncFunctions,
-    todos,
-    console_logs:
-      consoleLogs,
-    api_route:
-      apiRoutes,
-    notes: [
-      todos > 0
-        ? "يوجد TODO داخل الملف."
-        : null,
-      consoleLogs > 0
-        ? "يوجد console logging داخل الملف."
-        : null,
-      apiRoutes
-        ? "الملف يبدو كمسار API."
-        : null,
-    ].filter(
-      Boolean
-    ),
-  };
-}
-
-function suggestChanges(
-  path,
-  content
-) {
-  const suggestions =
-    [];
-
-  if (
-    content.includes(
-      "console.log("
-    )
-  ) {
-    suggestions.push(
-      "مراجعة console.log واستبداله بتسجيل آمن عند الحاجة."
-    );
-  }
-
-  if (
-    content.includes(
-      "TODO"
-    )
-  ) {
-    suggestions.push(
-      "مراجعة عناصر TODO المفتوحة."
-    );
-  }
-
-  if (
-    content.length >
-    MAX_FILE_SIZE
-  ) {
-    suggestions.push(
-      "الملف أكبر من الحد المسموح."
-    );
-  }
-
-  return {
-    path,
-    suggestions,
-    count:
-      suggestions.length,
-  };
-}
-
-function buildEditPreview(
-  oldContent,
-  newContent
-) {
-  const oldLines =
-    oldContent.split("\n");
-
-  const newLines =
-    newContent.split("\n");
-
-  let firstChangedLine =
-    null;
-
-  const max =
-    Math.max(
-      oldLines.length,
-      newLines.length
-    );
-
-  for (
-    let i = 0;
-    i < max;
-    i += 1
-  ) {
-    if (
-      oldLines[i] !==
-      newLines[i]
-    ) {
-      firstChangedLine =
-        i + 1;
-      break;
-    }
-  }
-
-  return {
-    changed:
-      oldContent !==
-      newContent,
-    old_size:
-      Buffer.byteLength(
-        oldContent,
-        "utf8"
-      ),
-    new_size:
-      Buffer.byteLength(
-        newContent,
-        "utf8"
-      ),
-    old_lines:
-      oldLines.length,
-    new_lines:
-      newLines.length,
-    first_changed_line:
-      firstChangedLine,
-  };
-}
-
-/*
- * ---------------------------------------------------------
- * BUILD PREFLIGHT
- * ---------------------------------------------------------
- */
-
-function analyzePackageJson(
-  content
-) {
-  let pkg;
-
   try {
-    pkg =
-      JSON.parse(
-        content
+    const data =
+      await githubRequest(
+        url,
+        {
+          method: "GET",
+        }
       );
-  } catch {
+
+    if (
+      !data ||
+      Array.isArray(data) ||
+      typeof data.content !== "string"
+    ) {
+      throw new Error(
+        "GitHub لم يرجع محتوى الملف."
+      );
+    }
+
+    const content =
+      Buffer.from(
+        data.content.replace(/\n/g, ""),
+        "base64"
+      ).toString("utf8");
+
     return {
-      passed: false,
-      reason:
-        "package.json غير صالح JSON.",
-      scripts: {},
-      dependency_count: 0,
-      dev_dependency_count: 0,
-      has_next: false,
-      has_react: false,
-      has_react_dom: false,
+      exists: true,
+      path,
+      sha: data.sha || null,
+      content,
+      size:
+        Buffer.byteLength(
+          content,
+          "utf8"
+        ),
     };
+  } catch (error) {
+    const message =
+      error?.message || "";
+
+    if (
+      message.includes("Not Found") ||
+      message.includes("404")
+    ) {
+      return {
+        exists: false,
+        path,
+        sha: null,
+        content: null,
+        size: 0,
+      };
+    }
+
+    throw error;
   }
-
-  const scripts =
-    pkg?.scripts ||
-    {};
-
-  const dependencies =
-    pkg?.dependencies ||
-    {};
-
-  const devDependencies =
-    pkg?.devDependencies ||
-    {};
-
-  return {
-    passed: true,
-    reason:
-      null,
-    scripts,
-    dependency_count:
-      Object.keys(
-        dependencies
-      ).length,
-    dev_dependency_count:
-      Object.keys(
-        devDependencies
-      ).length,
-    has_next:
-      Boolean(
-        dependencies.next ||
-          devDependencies.next
-      ),
-    has_react:
-      Boolean(
-        dependencies.react ||
-          devDependencies.react
-      ),
-    has_react_dom:
-      Boolean(
-        dependencies[
-          "react-dom"
-        ] ||
-          devDependencies[
-            "react-dom"
-          ]
-      ),
-  };
 }
 
-async function runBuildPreflight() {
-  const packageFile =
-    await githubReadFile(
-      "package.json"
-    );
+async function githubPutFile({
+  path,
+  content,
+  sha,
+  message,
+}) {
+  validateContent(content);
 
-  const packageAnalysis =
-    analyzePackageJson(
-      packageFile.content
-    );
+  const encodedPath = path
+    .split("/")
+    .map(
+      encodeURIComponent
+    )
+    .join("/");
 
-  const failedChecks =
-    [];
+  const url =
+    `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/contents/${encodedPath}`;
 
-  if (
-    !packageAnalysis.passed
-  ) {
-    failedChecks.push(
-      "package.json غير صالح."
-    );
-  }
-
-  if (
-    !packageAnalysis.scripts
-      ?.build
-  ) {
-    failedChecks.push(
-      "لا يوجد script باسم build في package.json."
-    );
-  }
-
-  if (
-    !packageAnalysis.has_next
-  ) {
-    failedChecks.push(
-      "Next.js غير موجود في dependencies."
-    );
-  }
-
-  if (
-    !packageAnalysis.has_react
-  ) {
-    failedChecks.push(
-      "React غير موجود في dependencies."
-    );
-  }
-
-  if (
-    !packageAnalysis.has_react_dom
-  ) {
-    failedChecks.push(
-      "React DOM غير موجود في dependencies."
-    );
-  }
-
-  return {
-    build_mode:
-      "preflight",
-
-    build_executed:
-      false,
-
-    passed:
-      failedChecks.length ===
-      0,
-
-    failed_checks:
-      failedChecks,
-
-    package:
-      packageAnalysis,
-
-    repository:
-      `${GITHUB_OWNER}/${GITHUB_REPO}`,
-
+  const body = {
+    message,
+    content:
+      Buffer.from(
+        content,
+        "utf8"
+      ).toString("base64"),
     branch:
       GITHUB_BRANCH,
-
-    safety: {
-      files_modified:
-        false,
-      files_created:
-        false,
-      github_write_used:
-        false,
-      deployment_triggered:
-        false,
-      openai_used:
-        false,
-      runway_used:
-        false,
-      points_charged:
-        0,
-      estimated_cost_usd:
-        0,
-    },
-
-    note:
-      "تم إجراء فحص Build Preflight آمن من GitHub. لم يتم تشغيل npm build داخل Vercel Serverless.",
+    sha,
   };
-}
 
-/*
- * ---------------------------------------------------------
- * VERCEL BUILD STATUS THROUGH GITHUB
- * ---------------------------------------------------------
- */
-
-async function getGithubBranchHead() {
-  const url =
-    `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}` +
-    `/commits/${encodeURIComponent(GITHUB_BRANCH)}`;
-
-  const data =
-    await githubGet(
-      url
-    );
-
-  if (!data?.sha) {
-    throw new Error(
-      "تعذر معرفة آخر Commit في GitHub."
-    );
-  }
-
-  return {
-    sha:
-      data.sha,
-    message:
-      data?.commit?.message ||
-      null,
-    author:
-      data?.commit?.author?.name ||
-      null,
-    date:
-      data?.commit?.author?.date ||
-      null,
-  };
-}
-
-async function getGithubCommitStatuses(
-  commitSha
-) {
-  const url =
-    `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}` +
-    `/commits/${encodeURIComponent(commitSha)}/status`;
-
-  const data =
-    await githubGet(
-      url
-    );
-
-  return {
-    state:
-      data?.state ||
-      "pending",
-
-    total_count:
-      Number(
-        data?.total_count ||
-          0
-      ),
-
-    statuses:
-      Array.isArray(
-        data?.statuses
-      )
-        ? data.statuses.map(
-            (status) => ({
-              state:
-                status?.state ||
-                null,
-              context:
-                status?.context ||
-                null,
-              description:
-                status?.description ||
-                null,
-              target_url:
-                status?.target_url ||
-                null,
-              updated_at:
-                status?.updated_at ||
-                null,
-            })
-          )
-        : [],
-  };
-}
-
-function findVercelStatus(
-  statuses
-) {
-  const list =
-    Array.isArray(
-      statuses
-    )
-      ? statuses
-      : [];
-
-  return (
-    list.find(
-      (status) =>
-        String(
-          status?.context ||
-            ""
-        )
-          .toLowerCase()
-          .includes(
-            "vercel"
-          )
-    ) ||
-    null
+  return githubRequest(
+    url,
+    {
+      method: "PUT",
+      headers: {
+        "Content-Type":
+          "application/json",
+      },
+      body:
+        JSON.stringify(body),
+    }
   );
 }
 
-async function waitForVercelBuild(
-  commitSha,
-  {
-    attempts = 8,
-    delayMs = 2500,
-  } = {}
-) {
-  let lastStatus =
-    null;
-
-  for (
-    let attempt = 1;
-    attempt <= attempts;
-    attempt += 1
-  ) {
-    const commitStatus =
-      await getGithubCommitStatuses(
-        commitSha
-      );
-
-    lastStatus =
-      commitStatus;
-
-    const vercelStatus =
-      findVercelStatus(
-        commitStatus.statuses
-      );
-
-    if (
-      vercelStatus
-    ) {
-      const state =
-        String(
-          vercelStatus.state ||
-            ""
-        ).toLowerCase();
-
-      if (
-        state ===
-        "success"
-      ) {
-        return {
-          completed:
-            true,
-          success:
-            true,
-          status:
-            vercelStatus,
-          commit:
-            commitSha,
-          attempts:
-            attempt,
-        };
-      }
-
-      if (
-        state ===
-          "failure" ||
-        state ===
-          "error"
-      ) {
-        return {
-          completed:
-            true,
-          success:
-            false,
-          status:
-            vercelStatus,
-          commit:
-            commitSha,
-          attempts:
-            attempt,
-        };
-      }
-    }
-
-    if (
-      attempt <
-      attempts
-    ) {
-      await new Promise(
-        (resolve) =>
-          setTimeout(
-            resolve,
-            delayMs
-          )
-      );
-    }
-  }
-
-  return {
-    completed:
-      false,
-    success:
-      false,
-    status:
-      findVercelStatus(
-        lastStatus?.statuses
-      ),
-    commit:
-      commitSha,
-    attempts,
-    last_state:
-      lastStatus?.state ||
-      "pending",
-    statuses:
-      lastStatus?.statuses ||
-      [],
-  };
-}
-
-async function runBuildVerification({
-  expectedCommitSha =
-    null,
-} = {}) {
-  const head =
-    await getGithubBranchHead();
-
-  const commitSha =
-    expectedCommitSha ||
-    head.sha;
-
-  const preflight =
-    await runBuildPreflight();
-
-  if (
-    !preflight.passed
-  ) {
-    return {
-      build_mode:
-        "github_vercel_status",
-
-      build_executed:
-        false,
-
-      build_completed:
-        false,
-
-      passed:
-        false,
-
-      reason:
-        "فشل Build Preflight قبل انتظار نتيجة Vercel.",
-
-      commit:
-        commitSha,
-
-      commit_head:
-        head,
-
-      preflight,
-
-      vercel:
-        null,
-
-      safety: {
-        files_modified:
-          false,
-        files_created:
-          false,
-        github_write_used:
-          false,
-        deployment_triggered:
-          false,
-        openai_used:
-          false,
-        runway_used:
-          false,
-        points_charged:
-          0,
-        estimated_cost_usd:
-          0,
-      },
-    };
-  }
-
-  const vercel =
-    await waitForVercelBuild(
-      commitSha
+async function githubDeleteFile({
+  path,
+  sha,
+  message,
+}) {
+  if (!sha) {
+    throw new Error(
+      "لا يمكن حذف الملف بدون SHA الحالي."
     );
+  }
 
-  const passed =
-    vercel.completed ===
-      true &&
-    vercel.success ===
-      true;
+  const encodedPath = path
+    .split("/")
+    .map(
+      encodeURIComponent
+    )
+    .join("/");
 
-  return {
-    build_mode:
-      "github_vercel_status",
+  const url =
+    `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/contents/${encodedPath}`;
 
-    build_executed:
-      vercel.completed ===
-      true,
-
-    build_completed:
-      vercel.completed ===
-      true,
-
-    passed,
-
-    commit:
-      commitSha,
-
-    commit_head:
-      head,
-
-    preflight,
-
-    vercel,
-
-    safety: {
-      files_modified:
-        false,
-      files_created:
-        false,
-      github_write_used:
-        false,
-      deployment_triggered:
-        false,
-      openai_used:
-        false,
-      runway_used:
-        false,
-      points_charged:
-        0,
-      estimated_cost_usd:
-        0,
-    },
-
-    note:
-      passed
-        ? "تم العثور على حالة Vercel ناجحة مرتبطة بالـ Commit."
-        : vercel.completed
-          ? "ظهرت نتيجة Vercel ولم تكن ناجحة."
-          : "لم تظهر نتيجة Vercel خلال فترة الانتظار. لم يتم اعتبار Build ناجحًا.",
-  };
+  return githubRequest(
+    url,
+    {
+      method: "DELETE",
+      headers: {
+        "Content-Type":
+          "application/json",
+      },
+      body: JSON.stringify({
+        message,
+        sha,
+        branch:
+          GITHUB_BRANCH,
+      }),
+    }
+  );
 }
 
-function appendExecutionLog(
-  existing,
+async function safeLog(
+  serviceClient,
+  commandId,
   event,
   data = {}
 ) {
-  const current =
-    Array.isArray(
-      existing
-    )
-      ? existing
-      : [];
+  try {
+    const {
+      data: command,
+      error,
+    } = await serviceClient
+      .from("ai_employee_commands")
+      .select("execution_log")
+      .eq("id", commandId)
+      .single();
 
-  return [
-    ...current,
-    {
-      actor:
-        "ai_employee",
-      event,
-      timestamp:
-        new Date().toISOString(),
-      ...data,
-    },
-  ];
+    if (error) {
+      return;
+    }
+
+    const currentLog =
+      Array.isArray(
+        command?.execution_log
+      )
+        ? command.execution_log
+        : [];
+
+    const nextLog = [
+      ...currentLog,
+      {
+        actor:
+          "ai_employee",
+        event,
+        timestamp:
+          new Date().toISOString(),
+        data,
+      },
+    ];
+
+    await serviceClient
+      .from("ai_employee_commands")
+      .update({
+        execution_log:
+          nextLog,
+      })
+      .eq("id", commandId);
+  } catch {
+    // لا نوقف Rollback بسبب فشل التسجيل.
+  }
+}
+
+async function markCommandFailed(
+  serviceClient,
+  commandId,
+  message
+) {
+  try {
+    const {
+      data: command,
+    } = await serviceClient
+      .from("ai_employee_commands")
+      .select("execution_log")
+      .eq("id", commandId)
+      .single();
+
+    const currentLog =
+      Array.isArray(
+        command?.execution_log
+      )
+        ? command.execution_log
+        : [];
+
+    await serviceClient
+      .from("ai_employee_commands")
+      .update({
+        status: "failed",
+        error_message:
+          message,
+        completed_at:
+          new Date().toISOString(),
+        execution_log: [
+          ...currentLog,
+          {
+            actor:
+              "ai_employee",
+            event:
+              "execution_failed",
+            timestamp:
+              new Date().toISOString(),
+            data: {
+              error:
+                message,
+            },
+          },
+        ],
+      })
+      .eq("id", commandId);
+  } catch {
+    // لا شيء إضافي.
+  }
 }
 
 async function getAuthenticatedClient() {
@@ -1119,158 +403,167 @@ async function getAuthenticatedClient() {
   return createServerClient(
     SUPABASE_URL,
     process.env
-      .NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+      .NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+      process.env
+        .NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY ||
+      process.env
+        .NEXT_PUBLIC_SUPABASE_ANON_KEY,
     {
       cookies: {
         getAll() {
           return cookieStore.getAll();
         },
-        setAll() {},
+
+        setAll(cookiesToSet) {
+          try {
+            cookiesToSet.forEach(
+              ({
+                name,
+                value,
+                options,
+              }) => {
+                cookieStore.set(
+                  name,
+                  value,
+                  options
+                );
+              }
+            );
+          } catch {
+            // تجاهل أخطاء كتابة الكوكيز.
+          }
+        },
       },
     }
   );
 }
 
-async function markFailed(
-  serviceClient,
-  authenticatedClient,
-  commandId,
-  message
+function getTargetCommandId(
+  body,
+  command
 ) {
-  if (!commandId) {
-    return;
+  const fromBody =
+    typeof body?.target_command_id ===
+    "string"
+      ? body.target_command_id.trim()
+      : "";
+
+  if (fromBody) {
+    return fromBody;
   }
 
-  try {
-    if (
-      authenticatedClient
-    ) {
-      await authenticatedClient.rpc(
-        "fail_ai_employee_command",
-        {
-          p_command_id:
-            commandId,
+  const fromInput =
+    typeof command?.input_data
+      ?.target_command_id ===
+    "string"
+      ? command.input_data
+          .target_command_id
+          .trim()
+      : "";
 
-          p_error_message:
-            message,
-        }
-      );
-    }
-  } catch {
-    // fallback أدناه
+  if (fromInput) {
+    return fromInput;
   }
 
-  try {
-    const {
-      data:
-        currentCommand,
-    } =
-      await serviceClient
-        .from(
-          "ai_employee_commands"
-        )
-        .select(
-          "execution_log"
-        )
-        .eq(
-          "id",
-          commandId
-        )
-        .single();
-
-    await serviceClient
-      .from(
-        "ai_employee_commands"
-      )
-      .update({
-        status:
-          "failed",
-
-        error_message:
-          message,
-
-        completed_at:
-          new Date().toISOString(),
-
-        execution_log:
-          appendExecutionLog(
-            currentCommand?.execution_log,
-            "execution_failed",
-            {
-              error:
-                message,
-            }
-          ),
-      })
-      .eq(
-        "id",
-        commandId
-      );
-  } catch {
-    // لا شيء إضافي.
-  }
+  return "";
 }
-
-/*
- * ---------------------------------------------------------
- * POST
- * ---------------------------------------------------------
- */
 
 export async function POST(
   request
 ) {
-  let commandId =
-    null;
+  let commandId = null;
 
-  const serviceClient =
-    createSupabaseClient(
-      SUPABASE_URL,
-      SUPABASE_SERVICE_ROLE_KEY,
-      {
-        auth: {
-          autoRefreshToken:
-            false,
-          persistSession:
-            false,
-        },
-      }
-    );
-
-  let authenticatedClient =
-    null;
+  let serviceClient = null;
 
   try {
-    authenticatedClient =
+    if (!SUPABASE_URL) {
+      return json(
+        {
+          success: false,
+          error:
+            "NEXT_PUBLIC_SUPABASE_URL غير موجود.",
+        },
+        500
+      );
+    }
+
+    if (!SUPABASE_SERVICE_ROLE_KEY) {
+      return json(
+        {
+          success: false,
+          error:
+            "SUPABASE_SERVICE_ROLE_KEY غير موجود.",
+        },
+        500
+      );
+    }
+
+    if (!GITHUB_TOKEN) {
+      return json(
+        {
+          success: false,
+          error:
+            "GITHUB_TOKEN غير موجود.",
+        },
+        500
+      );
+    }
+
+    /*
+     * -------------------------------------------------------
+     * SERVICE CLIENT
+     * -------------------------------------------------------
+     */
+
+    serviceClient =
+      createSupabaseClient(
+        SUPABASE_URL,
+        SUPABASE_SERVICE_ROLE_KEY,
+        {
+          auth: {
+            autoRefreshToken:
+              false,
+            persistSession:
+              false,
+          },
+        }
+      );
+
+    /*
+     * -------------------------------------------------------
+     * AUTHENTICATION
+     * -------------------------------------------------------
+     */
+
+    const authenticatedClient =
       await getAuthenticatedClient();
 
     const {
       data: {
         user,
       },
-      error: userError,
+      error: authError,
     } =
       await authenticatedClient.auth.getUser();
 
     if (
-      userError ||
+      authError ||
       !user
     ) {
       return json(
         {
-          success:
-            false,
+          success: false,
           error:
-            "يجب تسجيل الدخول.",
+            "يجب تسجيل الدخول أولاً.",
         },
         401
       );
     }
 
     /*
-     * ---------------------------------------------------------
-     * SUPER ADMIN CHECK
-     * ---------------------------------------------------------
+     * -------------------------------------------------------
+     * SUPER ADMIN
+     * -------------------------------------------------------
      */
 
     const {
@@ -1280,7 +573,7 @@ export async function POST(
       await serviceClient
         .from("profiles")
         .select(
-          "id, full_name, role, is_super_admin, account_status"
+          "id,is_super_admin,account_status"
         )
         .eq(
           "id",
@@ -1294,8 +587,7 @@ export async function POST(
     ) {
       return json(
         {
-          success:
-            false,
+          success: false,
           error:
             "تعذر العثور على ملف المستخدم.",
         },
@@ -1309,10 +601,9 @@ export async function POST(
     ) {
       return json(
         {
-          success:
-            false,
+          success: false,
           error:
-            "هذا الإجراء متاح للـ Super Admin فقط.",
+            "Rollback متاح للـ Super Admin فقط.",
         },
         403
       );
@@ -1325,8 +616,7 @@ export async function POST(
     ) {
       return json(
         {
-          success:
-            false,
+          success: false,
           error:
             "الحساب غير نشط.",
         },
@@ -1335,23 +625,24 @@ export async function POST(
     }
 
     /*
-     * ---------------------------------------------------------
+     * -------------------------------------------------------
      * INPUT
-     * ---------------------------------------------------------
+     * -------------------------------------------------------
      */
 
     const body =
       await request.json();
 
     commandId =
-      body?.command_id ||
-      null;
+      typeof body?.command_id ===
+      "string"
+        ? body.command_id.trim()
+        : "";
 
     if (!commandId) {
       return json(
         {
-          success:
-            false,
+          success: false,
           error:
             "command_id مطلوب.",
         },
@@ -1360,14 +651,18 @@ export async function POST(
     }
 
     /*
-     * ---------------------------------------------------------
-     * LOAD COMMAND
-     * ---------------------------------------------------------
+     * -------------------------------------------------------
+     * LOAD EXISTING ROLLBACK COMMAND
+     *
+     * مهم:
+     * لا ننشئ أمر Rollback جديد هنا.
+     * نستخدم الأمر الذي أنشأه page.js بالفعل.
+     * -------------------------------------------------------
      */
 
     const {
-      data: command,
-      error: commandError,
+      data: rollbackCommand,
+      error: rollbackCommandError,
     } =
       await serviceClient
         .from(
@@ -1381,1225 +676,665 @@ export async function POST(
         .single();
 
     if (
-      commandError ||
-      !command
+      rollbackCommandError ||
+      !rollbackCommand
     ) {
       return json(
         {
-          success:
-            false,
+          success: false,
           error:
-            "الأمر غير موجود.",
+            "أمر Rollback غير موجود.",
+          details:
+            rollbackCommandError?.message ||
+            null,
         },
         404
       );
     }
 
-    const commandType =
-      command.command_type;
-
-    const inputData =
-      command.input_data ||
-      {};
-
-    /*
-     * ---------------------------------------------------------
-     * COMMAND STATUS
-     * ---------------------------------------------------------
-     */
-
     if (
-      command.status !==
-      "running"
+      rollbackCommand.command_type !==
+      "rollback"
     ) {
       return json(
         {
-          success:
-            false,
+          success: false,
           error:
-            `الأمر ليس في حالة running. الحالة الحالية: ${command.status}`,
+            "الأمر المحدد ليس من نوع Rollback.",
         },
         400
       );
     }
 
+    if (
+      rollbackCommand.status !==
+      "running"
+    ) {
+      return json(
+        {
+          success: false,
+          error:
+            `أمر Rollback ليس في حالة running. الحالة الحالية: ${rollbackCommand.status}`,
+        },
+        400
+      );
+    }
+
+    if (
+      rollbackCommand.requires_approval ===
+        true &&
+      rollbackCommand.approval_status !==
+        "approved"
+    ) {
+      return json(
+        {
+          success: false,
+          error:
+            "لا يمكن تنفيذ Rollback قبل اعتماد الأمر من Super Admin.",
+        },
+        403
+      );
+    }
+
+    const targetCommandId =
+      getTargetCommandId(
+        body,
+        rollbackCommand
+      );
+
+    if (!targetCommandId) {
+      return json(
+        {
+          success: false,
+          error:
+            "target_command_id مطلوب.",
+          command_id:
+            commandId,
+        },
+        400
+      );
+    }
+
+    /*
+     * -------------------------------------------------------
+     * VERIFY TARGET ID AGAINST COMMAND
+     * -------------------------------------------------------
+     */
+
+    const commandInput =
+      rollbackCommand.input_data ||
+      {};
+
+    const storedTargetId =
+      typeof commandInput.target_command_id ===
+      "string"
+        ? commandInput.target_command_id.trim()
+        : "";
+
+    if (
+      storedTargetId &&
+      storedTargetId !==
+        targetCommandId
+    ) {
+      throw new Error(
+        "الأمر المستهدف للـ Rollback لا يطابق البيانات المحفوظة داخل الأمر."
+      );
+    }
+
+    if (
+      targetCommandId ===
+      commandId
+    ) {
+      throw new Error(
+        "لا يمكن تنفيذ Rollback على نفس أمر Rollback."
+      );
+    }
+
     await safeLog(
       serviceClient,
       commandId,
-      "execution_request_received",
+      "rollback_request_received",
       {
-        command_type:
-          commandType,
+        command_id:
+          commandId,
+        target_command_id:
+          targetCommandId,
       }
     );
 
     /*
-     * ---------------------------------------------------------
-     * EMPLOYEE
-     * ---------------------------------------------------------
+     * -------------------------------------------------------
+     * LOAD TARGET COMMAND
+     * -------------------------------------------------------
      */
 
     const {
-      data: employee,
-      error: employeeError,
+      data: targetCommand,
+      error: targetCommandError,
     } =
       await serviceClient
         .from(
-          "ai_employees"
+          "ai_employee_commands"
         )
         .select("*")
         .eq(
           "id",
-          command.ai_employee_id
+          targetCommandId
         )
         .single();
 
     if (
-      employeeError ||
-      !employee
+      targetCommandError ||
+      !targetCommand
     ) {
       throw new Error(
-        "الموظف AI غير موجود."
+        "الأمر المطلوب عمل Rollback له غير موجود."
       );
     }
 
     if (
-      employee.status !==
-      "active"
+      targetCommand.status !==
+      "completed"
     ) {
       throw new Error(
-        "الموظف AI غير نشط."
-      );
-    }
-
-    await safeLog(
-      serviceClient,
-      commandId,
-      "employee_verified",
-      {
-        employee_id:
-          employee.id,
-
-        employee_name:
-          employee.name,
-
-        status:
-          employee.status,
-      }
-    );
-
-    /*
-     * ---------------------------------------------------------
-     * CAPABILITY MAP
-     * ---------------------------------------------------------
-     */
-
-    const capabilityMap =
-      {
-        read_project_files:
-          true,
-
-        analyze_code:
-          true,
-
-        suggest_changes:
-          true,
-
-        edit_files:
-          true,
-
-        run_build:
-          true,
-      };
-
-    const requestedCapabilities =
-      Array.isArray(
-        command.requested_capabilities
-      )
-        ? command.requested_capabilities
-        : [];
-
-    const effectiveCapability =
-      commandType;
-
-    if (
-      !capabilityMap[
-        effectiveCapability
-      ]
-    ) {
-      throw new Error(
-        `هذا النوع من الأوامر غير مدعوم حاليًا: ${effectiveCapability}`
+        "لا يمكن تنفيذ Rollback إلا على أمر مكتمل."
       );
     }
 
     if (
-      requestedCapabilities.length >
-        0 &&
-      !requestedCapabilities.includes(
-        effectiveCapability
-      )
+      targetCommand.command_type !==
+        "edit_files" &&
+      targetCommand.command_type !==
+        "rollback"
     ) {
       throw new Error(
-        `الأمر لا يملك capability المطلوبة: ${effectiveCapability}`
+        "الأمر المستهدف لا يدعم Rollback."
+      );
+    }
+
+    if (
+      targetCommand.ai_employee_id !==
+      rollbackCommand.ai_employee_id
+    ) {
+      throw new Error(
+        "الأمر المستهدف لا يتبع لنفس موظف AI."
       );
     }
 
     /*
-     * ---------------------------------------------------------
-     * CAPABILITY DATABASE CHECK
-     * ---------------------------------------------------------
+     * -------------------------------------------------------
+     * ROLLBACK SNAPSHOT
+     * -------------------------------------------------------
      */
 
-    const {
-      data: capability,
-      error: capabilityError,
-    } =
-      await serviceClient
-        .from(
-          "ai_employee_capabilities"
-        )
-        .select("*")
-        .eq(
-          "ai_employee_id",
-          employee.id
-        )
-        .eq(
-          "capability_key",
-          effectiveCapability
-        )
-        .maybeSingle();
+    const rollbackData =
+      targetCommand.output_data
+        ?.rollback;
 
     if (
-      capabilityError
+      !rollbackData ||
+      rollbackData.available !==
+        true
     ) {
       throw new Error(
-        capabilityError.message ||
-          "تعذر التحقق من صلاحية capability."
+        "الأمر المستهدف لا يحتوي على Rollback Snapshot صالح."
       );
     }
 
-    if (
-      !capability
-    ) {
-      throw new Error(
-        `Capability غير موجودة للموظف: ${effectiveCapability}`
-      );
-    }
-
-    if (
-      capability.enabled !==
-      true
-    ) {
-      throw new Error(
-        `Capability غير مفعلة: ${effectiveCapability}`
-      );
-    }
-
-    if (
-      capability.requires_approval ===
-        true &&
-      command.approval_status !==
-        "approved"
-    ) {
-      throw new Error(
-        `هذا الأمر يحتاج موافقة قبل التنفيذ: ${effectiveCapability}`
-      );
-    }
-
-    if (
-      String(
-        capability.risk_level ||
-          ""
-      ).toLowerCase() ===
-        "critical" &&
-      command.approval_status !==
-        "approved"
-    ) {
-      throw new Error(
-        "الأوامر الحرجة تحتاج موافقة Super Admin."
-      );
-    }
-
-    await safeLog(
-      serviceClient,
-      commandId,
-      "capability_verified",
-      {
-        capability:
-          effectiveCapability,
-
-        enabled:
-          capability.enabled,
-
-        requires_approval:
-          capability.requires_approval,
-
-        risk_level:
-          capability.risk_level,
-
-        approval_status:
-          command.approval_status,
-      }
-    );
-
-    /*
-     * ---------------------------------------------------------
-     * RUN BUILD
-     * ---------------------------------------------------------
-     */
-
-    if (
-      commandType ===
-      "run_build"
-    ) {
-      await safeLog(
-        serviceClient,
-        commandId,
-        "build_verification_started",
-        {
-          repository:
-            `${GITHUB_OWNER}/${GITHUB_REPO}`,
-
-          branch:
-            GITHUB_BRANCH,
-        }
-      );
-
-      const requestedCommitSha =
-        inputData.commit_sha ||
-        null;
-
-      const buildResult =
-        await runBuildVerification(
-          {
-            expectedCommitSha:
-              requestedCommitSha,
-          }
-        );
-
-      await safeLog(
-        serviceClient,
-        commandId,
-        "build_verification_completed",
-        {
-          passed:
-            buildResult.passed,
-
-          build_executed:
-            buildResult.build_executed,
-
-          build_completed:
-            buildResult.build_completed,
-
-          commit:
-            buildResult.commit,
-
-          vercel:
-            buildResult.vercel ||
-            null,
-        }
-      );
-
-      let resultMessage;
-
-      if (
-        buildResult.passed
-      ) {
-        resultMessage =
-          "تم التحقق من نجاح Build عبر Vercel.";
-      } else if (
-        buildResult.build_completed
-      ) {
-        resultMessage =
-          "تم تنفيذ Build لكن النتيجة لم تكن ناجحة.";
-      } else {
-        resultMessage =
-          "لم تظهر نتيجة Build النهائية من Vercel خلال فترة الانتظار، لذلك لم يتم اعتباره ناجحًا.";
-      }
-
-      const {
-        error: completeError,
-      } =
-        await authenticatedClient.rpc(
-          "complete_ai_employee_command",
-          {
-            p_command_id:
-              commandId,
-
-            p_result:
-              resultMessage,
-
-            p_output_data:
-              buildResult,
-          }
-        );
-
-      if (
-        completeError
-      ) {
-        throw new Error(
-          completeError.message ||
-            "تعذر إكمال أمر Build."
-        );
-      }
-
-      await safeLog(
-        serviceClient,
-        commandId,
-        "execution_completed",
-        {
-          success:
-            buildResult.passed,
-
-          build_executed:
-            buildResult.build_executed,
-
-          build_completed:
-            buildResult.build_completed,
-        }
-      );
-
-      return json(
-        {
-          success:
-            true,
-
-          command_id:
-            commandId,
-
-          command_type:
-            commandType,
-
-          result:
-            resultMessage,
-
-          output_data:
-            buildResult,
-        }
-      );
-    }
-
-    /*
-     * ---------------------------------------------------------
-     * INPUT PATH
-     * ---------------------------------------------------------
-     */
-
-    const path =
+    const filePath =
       normalizePath(
-        inputData.path ||
-          ""
+        rollbackData.path
       );
 
-    if (!path) {
+    const previousExists =
+      rollbackData.previous_exists !==
+      false;
+
+    const previousContent =
+      typeof rollbackData.previous_content ===
+      "string"
+        ? rollbackData.previous_content
+        : null;
+
+    if (
+      previousExists &&
+      previousContent ===
+        null
+    ) {
       throw new Error(
-        "يجب تحديد input_data.path للملف المطلوب."
+        "Rollback غير ممكن: المحتوى السابق للملف غير موجود في Snapshot."
       );
     }
+
+    /*
+     * -------------------------------------------------------
+     * CURRENT GITHUB FILE
+     * -------------------------------------------------------
+     */
 
     await safeLog(
       serviceClient,
       commandId,
-      "input_verified",
+      "rollback_target_verified",
       {
-        path,
+        target_command_id:
+          targetCommandId,
+        path:
+          filePath,
       }
     );
-
-    /*
-     * ---------------------------------------------------------
-     * READ CURRENT FILE
-     * ---------------------------------------------------------
-     */
 
     const currentFile =
-      await githubReadFile(
-        path
+      await githubGetFile(
+        filePath
       );
 
+    /*
+     * -------------------------------------------------------
+     * SAFETY CHECK
+     *
+     * الملف الحالي يجب أن يكون هو الملف الذي
+     * نتج عن الأمر الأصلي.
+     * -------------------------------------------------------
+     */
+
+    const expectedCurrentSha =
+      rollbackData.created_sha ||
+      rollbackData.after_sha ||
+      rollbackData.current_sha ||
+      null;
+
     if (
-      currentFile.size >
-      MAX_FILE_SIZE
+      expectedCurrentSha
     ) {
-      throw new Error(
-        `حجم الملف أكبر من الحد المسموح: ${MAX_FILE_SIZE} bytes.`
-      );
+      if (
+        !currentFile.exists
+      ) {
+        throw new Error(
+          "تم إيقاف Rollback: الملف الحالي غير موجود في GitHub."
+        );
+      }
+
+      if (
+        currentFile.sha !==
+        expectedCurrentSha
+      ) {
+        throw new Error(
+          "تم إيقاف Rollback لحماية الملف: الملف الحالي تغيّر بعد تنفيذ الأمر الأصلي."
+        );
+      }
+    }
+
+    /*
+     * -------------------------------------------------------
+     * CONTENT SAFETY CHECK
+     *
+     * إذا لم يوجد SHA في Snapshot، نستخدم
+     * المحتوى الجديد المحفوظ للتأكد من أن
+     * الملف لم يتغير.
+     * -------------------------------------------------------
+     */
+
+    const expectedCurrentContent =
+      typeof rollbackData.new_content ===
+      "string"
+        ? rollbackData.new_content
+        : typeof targetCommand.output_data
+            ?.new_content ===
+          "string"
+        ? targetCommand.output_data
+            .new_content
+        : null;
+
+    if (
+      !expectedCurrentSha &&
+      expectedCurrentContent !==
+        null
+    ) {
+      if (
+        !currentFile.exists
+      ) {
+        throw new Error(
+          "تم إيقاف Rollback: الملف الحالي غير موجود."
+        );
+      }
+
+      if (
+        currentFile.content !==
+        expectedCurrentContent
+      ) {
+        throw new Error(
+          "تم إيقاف Rollback لحماية الملف: محتوى الملف تغيّر بعد تنفيذ الأمر الأصلي."
+        );
+      }
     }
 
     await safeLog(
       serviceClient,
       commandId,
-      "github_file_read",
+      "rollback_safety_check_passed",
       {
-        path,
-
-        sha:
+        path:
+          filePath,
+        current_sha:
           currentFile.sha,
-
-        size:
-          currentFile.size,
+        expected_sha:
+          expectedCurrentSha,
       }
     );
 
     /*
-     * ---------------------------------------------------------
-     * READ PROJECT FILE
-     * ---------------------------------------------------------
+     * -------------------------------------------------------
+     * EXECUTE ROLLBACK
+     * -------------------------------------------------------
      */
 
-    if (
-      commandType ===
-      "read_project_files"
-    ) {
-      const outputData =
-        {
-          path,
+    let writeResult =
+      null;
 
+    let deleteResult =
+      null;
+
+    let operation =
+      null;
+
+    if (
+      previousExists
+    ) {
+      if (
+        !currentFile.exists
+      ) {
+        throw new Error(
+          "الملف السابق موجود حسب Snapshot، لكن الملف الحالي غير موجود في GitHub."
+        );
+      }
+
+      writeResult =
+        await githubPutFile({
+          path:
+            filePath,
+          content:
+            previousContent,
           sha:
             currentFile.sha,
+          message:
+            `AI Employee: rollback ${filePath}`,
+        });
 
-          size:
-            currentFile.size,
-
-          content:
-            currentFile.content,
-
-          github_read:
-            true,
-
-          github_write_used:
-            false,
-
-          openai_used:
-            false,
-
-          runway_used:
-            false,
-
-          points_charged:
-            0,
-        };
-
-      const resultMessage =
-        `تمت قراءة الملف ${path} بنجاح.`;
-
-      const {
-        error: completeError,
-      } =
-        await authenticatedClient.rpc(
-          "complete_ai_employee_command",
-          {
-            p_command_id:
-              commandId,
-
-            p_result:
-              resultMessage,
-
-            p_output_data:
-              outputData,
-          }
-        );
-
-      if (
-        completeError
-      ) {
-        throw new Error(
-          completeError.message ||
-            "تعذر إكمال قراءة الملف."
-        );
-      }
+      operation =
+        "restore_file";
 
       await safeLog(
         serviceClient,
         commandId,
-        "execution_completed",
+        "github_rollback_write_completed",
         {
-          operation:
-            "read_project_files",
-
-          success:
-            true,
-        }
-      );
-
-      return json(
-        {
-          success:
-            true,
-
-          command_id:
-            commandId,
-
-          command_type:
-            commandType,
-
-          result:
-            resultMessage,
-
-          output_data:
-            outputData,
-        }
-      );
-    }
-
-    /*
-     * ---------------------------------------------------------
-     * ANALYZE CODE
-     * ---------------------------------------------------------
-     */
-
-    if (
-      commandType ===
-      "analyze_code"
-    ) {
-      const analysis =
-        analyzeCode(
-          path,
-          currentFile.content
-        );
-
-      const outputData =
-        {
-          ...analysis,
-
-          github_read:
-            true,
-
-          github_write_used:
-            false,
-
-          openai_used:
-            false,
-
-          runway_used:
-            false,
-
-          points_charged:
-            0,
-        };
-
-      const resultMessage =
-        `تم تحليل الملف ${path} بنجاح.`;
-
-      const {
-        error: completeError,
-      } =
-        await authenticatedClient.rpc(
-          "complete_ai_employee_command",
-          {
-            p_command_id:
-              commandId,
-
-            p_result:
-              resultMessage,
-
-            p_output_data:
-              outputData,
-          }
-        );
-
-      if (
-        completeError
-      ) {
-        throw new Error(
-          completeError.message ||
-            "تعذر إكمال تحليل الكود."
-        );
-      }
-
-      await safeLog(
-        serviceClient,
-        commandId,
-        "execution_completed",
-        {
-          operation:
-            "analyze_code",
-
-          success:
-            true,
-        }
-      );
-
-      return json(
-        {
-          success:
-            true,
-
-          command_id:
-            commandId,
-
-          command_type:
-            commandType,
-
-          result:
-            resultMessage,
-
-          output_data:
-            outputData,
-        }
-      );
-    }
-
-    /*
-     * ---------------------------------------------------------
-     * SUGGEST CHANGES
-     * ---------------------------------------------------------
-     */
-
-    if (
-      commandType ===
-      "suggest_changes"
-    ) {
-      const suggestions =
-        suggestChanges(
-          path,
-          currentFile.content
-        );
-
-      const outputData =
-        {
-          ...suggestions,
-
-          github_read:
-            true,
-
-          github_write_used:
-            false,
-
-          openai_used:
-            false,
-
-          runway_used:
-            false,
-
-          points_charged:
-            0,
-        };
-
-      const resultMessage =
-        `تمت مراجعة الملف ${path} واقتراح التعديلات.`;
-
-      const {
-        error: completeError,
-      } =
-        await authenticatedClient.rpc(
-          "complete_ai_employee_command",
-          {
-            p_command_id:
-              commandId,
-
-            p_result:
-              resultMessage,
-
-            p_output_data:
-              outputData,
-          }
-        );
-
-      if (
-        completeError
-      ) {
-        throw new Error(
-          completeError.message ||
-            "تعذر إكمال اقتراح التعديلات."
-        );
-      }
-
-      await safeLog(
-        serviceClient,
-        commandId,
-        "execution_completed",
-        {
-          operation:
-            "suggest_changes",
-
-          success:
-            true,
-        }
-      );
-
-      return json(
-        {
-          success:
-            true,
-
-          command_id:
-            commandId,
-
-          command_type:
-            commandType,
-
-          result:
-            resultMessage,
-
-          output_data:
-            outputData,
-        }
-      );
-    }
-
-    /*
-     * ---------------------------------------------------------
-     * EDIT FILE
-     * ---------------------------------------------------------
-     */
-
-    if (
-      commandType ===
-      "edit_files"
-    ) {
-      const newContent =
-        typeof inputData.new_content ===
-          "string"
-          ? inputData.new_content
-          : typeof inputData.content ===
-              "string"
-            ? inputData.content
-            : null;
-
-      if (
-        newContent ===
-        null
-      ) {
-        throw new Error(
-          "يجب إرسال new_content أو content."
-        );
-      }
-
-      const newSize =
-        Buffer.byteLength(
-          newContent,
-          "utf8"
-        );
-
-      if (
-        newSize >
-        MAX_FILE_SIZE
-      ) {
-        throw new Error(
-          `الملف الجديد أكبر من الحد المسموح: ${MAX_FILE_SIZE} bytes.`
-        );
-      }
-
-      const preview =
-        buildEditPreview(
-          currentFile.content,
-          newContent
-        );
-
-      await safeLog(
-        serviceClient,
-        commandId,
-        "edit_preview_created",
-        {
-          path,
-
-          changed:
-            preview.changed,
-
-          old_size:
-            preview.old_size,
-
-          new_size:
-            preview.new_size,
-
-          first_changed_line:
-            preview.first_changed_line,
-        }
-      );
-
-      /*
-       * Preview فقط.
-       */
-
-      if (
-        inputData.dry_run ===
-          true ||
-        inputData.edit_mode ===
-          "preview"
-      ) {
-        const outputData =
-          {
-            ...preview,
-
-            mode:
-              "preview",
-
-            files_modified:
-              false,
-
-            files_created:
-              false,
-
-            github_write_used:
-              false,
-
-            github_write_verified:
-              false,
-
-            deployment_triggered:
-              false,
-
-            openai_used:
-              false,
-
-            runway_used:
-              false,
-
-            points_charged:
-              0,
-
-            rollback_available:
-              false,
-          };
-
-        const resultMessage =
-          preview.changed
-            ? `تم تجهيز Preview لتعديل ${path} بدون الكتابة إلى GitHub.`
-            : `لا يوجد تغيير مطلوب في ${path}.`;
-
-        const {
-          error: completeError,
-        } =
-          await authenticatedClient.rpc(
-            "complete_ai_employee_command",
-            {
-              p_command_id:
-                commandId,
-
-              p_result:
-                resultMessage,
-
-              p_output_data:
-                outputData,
-            }
-          );
-
-        if (
-          completeError
-        ) {
-          throw new Error(
-            completeError.message ||
-              "تعذر إكمال Preview."
-          );
-        }
-
-        await safeLog(
-          serviceClient,
-          commandId,
-          "execution_completed",
-          {
-            operation:
-              "edit_preview",
-
-            success:
-              true,
-          }
-        );
-
-        return json(
-          {
-            success:
-              true,
-
-            command_id:
-              commandId,
-
-            command_type:
-              commandType,
-
-            result:
-              resultMessage,
-
-            output_data:
-              outputData,
-          }
-        );
-      }
-
-      /*
-       * الكتابة الحقيقية تحتاج موافقة.
-       */
-
-      if (
-        command.approval_status !==
-        "approved"
-      ) {
-        throw new Error(
-          "لا يمكن تعديل الملف بدون موافقة Super Admin."
-        );
-      }
-
-      if (
-        inputData.confirm_write !==
-        true
-      ) {
-        throw new Error(
-          "التعديل الحقيقي يحتاج confirm_write = true."
-        );
-      }
-
-      await safeLog(
-        serviceClient,
-        commandId,
-        "write_authorized",
-        {
-          path,
-
-          approval_status:
-            command.approval_status,
-
-          confirm_write:
-            inputData.confirm_write,
-        }
-      );
-
-      /*
-       * Snapshot للـ Rollback.
-       */
-
-      const rollbackSnapshot =
-        {
-          available:
-            true,
-
-          path,
-
-          branch:
-            GITHUB_BRANCH,
-
-          previous_sha:
-            currentFile.sha,
-
-          previous_content:
-            currentFile.content,
-
-          created_at:
-            new Date().toISOString(),
-        };
-
-      await safeLog(
-        serviceClient,
-        commandId,
-        "rollback_snapshot_created",
-        {
-          path,
-
-          previous_sha:
-            currentFile.sha,
-        }
-      );
-
-      /*
-       * GitHub Write.
-       */
-
-      const writeResult =
-        await githubWrite(
-          path,
-
-          newContent,
-
-          currentFile.sha,
-
-          `AI Employee: update ${path}`
-        );
-
-      await safeLog(
-        serviceClient,
-        commandId,
-        "github_write_completed",
-        {
-          path,
-
+          path:
+            filePath,
           commit_sha:
             writeResult?.commit?.sha ||
             null,
-
           content_sha:
             writeResult?.content?.sha ||
             null,
         }
       );
-
-      /*
-       * Verify بعد الكتابة.
-       */
-
-      const verifiedFile =
-        await githubReadFile(
-          path
-        );
-
-      const verified =
-        verifiedFile.content ===
-        newContent;
-
-      await safeLog(
-        serviceClient,
-        commandId,
-        "github_write_verified",
-        {
-          path,
-
-          verified,
-
-          sha:
-            verifiedFile.sha,
-        }
-      );
-
-      if (!verified) {
-        throw new Error(
-          "تمت الكتابة إلى GitHub لكن فشل التحقق من المحتوى الجديد."
-        );
-      }
-
-      const outputData =
-        {
-          mode:
-            "write",
-
-          path,
-
-          files_modified:
-            true,
-
-          files_created:
-            false,
-
-          github_write_used:
-            true,
-
-          github_write_verified:
-            true,
-
-          deployment_triggered:
-            false,
-
-          openai_used:
-            false,
-
-          runway_used:
-            false,
-
-          points_charged:
-            0,
-
-          previous_sha:
-            currentFile.sha,
-
-          new_sha:
-            verifiedFile.sha,
-
-          commit_sha:
-            writeResult?.commit?.sha ||
-            null,
-
-          previous_content:
-            currentFile.content,
-
-          new_content:
-            newContent,
-
-          rollback:
-            rollbackSnapshot,
-        };
-
-      const resultMessage =
-        `تم تعديل الملف ${path} وكتابته إلى GitHub والتحقق من المحتوى بنجاح.`;
-
-      const {
-        error: completeError,
-      } =
-        await authenticatedClient.rpc(
-          "complete_ai_employee_command",
-          {
-            p_command_id:
-              commandId,
-
-            p_result:
-              resultMessage,
-
-            p_output_data:
-              outputData,
-          }
-        );
-
+    } else {
       if (
-        completeError
+        currentFile.exists
       ) {
-        throw new Error(
-          completeError.message ||
-            "تعذر إكمال تعديل الملف."
-        );
+        deleteResult =
+          await githubDeleteFile({
+            path:
+              filePath,
+            sha:
+              currentFile.sha,
+            message:
+              `AI Employee: rollback delete ${filePath}`,
+          });
       }
+
+      operation =
+        "delete_file";
 
       await safeLog(
         serviceClient,
         commandId,
-        "execution_completed",
+        "github_rollback_delete_completed",
         {
-          operation:
-            "edit_files",
-
-          success:
-            true,
-
-          github_write_used:
-            true,
-
-          github_write_verified:
-            true,
-        }
-      );
-
-      return json(
-        {
-          success:
-            true,
-
-          command_id:
-            commandId,
-
-          command_type:
-            commandType,
-
-          result:
-            resultMessage,
-
-          output_data:
-            outputData,
+          path:
+            filePath,
+          deleted:
+            currentFile.exists,
         }
       );
     }
 
-    throw new Error(
-      `الأمر غير مدعوم: ${commandType}`
+    /*
+     * -------------------------------------------------------
+     * VERIFY ROLLBACK
+     * -------------------------------------------------------
+     */
+
+    const verifiedFile =
+      await githubGetFile(
+        filePath
+      );
+
+    let verified =
+      false;
+
+    if (
+      previousExists
+    ) {
+      verified =
+        verifiedFile.exists ===
+          true &&
+        verifiedFile.content ===
+          previousContent;
+    } else {
+      verified =
+        verifiedFile.exists ===
+        false;
+    }
+
+    await safeLog(
+      serviceClient,
+      commandId,
+      "rollback_verified",
+      {
+        path:
+          filePath,
+        verified,
+        operation,
+        sha:
+          verifiedFile.sha ||
+          null,
+      }
+    );
+
+    if (!verified) {
+      throw new Error(
+        "تم تنفيذ Rollback في GitHub لكن فشل التحقق من النتيجة."
+      );
+    }
+
+    /*
+     * -------------------------------------------------------
+     * COMPLETE COMMAND
+     * -------------------------------------------------------
+     */
+
+    const outputData = {
+      mode:
+        "rollback",
+
+      operation,
+
+      target_command_id:
+        targetCommandId,
+
+      path:
+        filePath,
+
+      branch:
+        GITHUB_BRANCH,
+
+      rollback_verified:
+        true,
+
+      github_write_used:
+        previousExists
+          ? true
+          : false,
+
+      github_delete_used:
+        previousExists
+          ? false
+          : true,
+
+      previous_exists:
+        previousExists,
+
+      previous_sha:
+        rollbackData.previous_sha ||
+        null,
+
+      restored_sha:
+        verifiedFile.sha ||
+        null,
+
+      original_command_sha:
+        expectedCurrentSha,
+
+      commit_sha:
+        writeResult?.commit?.sha ||
+        deleteResult?.commit?.sha ||
+        null,
+
+      points_charged:
+        0,
+
+      estimated_cost_usd:
+        0,
+
+      safety: {
+        files_modified:
+          previousExists,
+
+        files_deleted:
+          !previousExists,
+
+        deployment_triggered:
+          false,
+
+        openai_used:
+          false,
+
+        runway_used:
+          false,
+
+        points_charged:
+          0,
+
+        estimated_cost_usd:
+          0,
+      },
+
+      completed_at:
+        new Date().toISOString(),
+    };
+
+    const resultMessage =
+      previousExists
+        ? `تم Rollback للملف ${filePath} بنجاح واستعادة النسخة السابقة والتحقق منها على GitHub.`
+        : `تم Rollback للملف ${filePath} بنجاح وحذف الملف الذي أنشأه الأمر السابق والتحقق من GitHub.`;
+
+    const {
+      error: completeError,
+    } =
+      await authenticatedClient.rpc(
+        "complete_ai_employee_command",
+        {
+          p_command_id:
+            commandId,
+
+          p_result:
+            resultMessage,
+
+          p_output_data:
+            outputData,
+        }
+      );
+
+    if (
+      completeError
+    ) {
+      throw new Error(
+        completeError.message ||
+          "تم تنفيذ Rollback لكن تعذر تحديث حالة الأمر."
+      );
+    }
+
+    await safeLog(
+      serviceClient,
+      commandId,
+      "execution_completed",
+      {
+        operation:
+          "rollback",
+
+        target_command_id:
+          targetCommandId,
+
+        path:
+          filePath,
+
+        success:
+          true,
+      }
+    );
+
+    return json(
+      {
+        success:
+          true,
+
+        command_id:
+          commandId,
+
+        command_type:
+          "rollback",
+
+        target_command_id:
+          targetCommandId,
+
+        result:
+          resultMessage,
+
+        output_data:
+          outputData,
+      },
+      200
     );
   } catch (error) {
     const message =
       error?.message ||
-      "حدث خطأ غير معروف أثناء تنفيذ الأمر.";
+      "حدث خطأ غير متوقع أثناء تنفيذ Rollback.";
+
+    console.error(
+      "AI Employee Rollback Error:",
+      error
+    );
 
     if (
+      serviceClient &&
       commandId
     ) {
-      await markFailed(
+      await markCommandFailed(
         serviceClient,
-        authenticatedClient,
         commandId,
         message
-      );
-
-      await safeLog(
-        serviceClient,
-        commandId,
-        "execution_failed",
-        {
-          error:
-            message,
-        }
       );
     }
 
