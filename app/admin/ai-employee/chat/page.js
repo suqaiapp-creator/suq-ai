@@ -1,4 +1,3 @@
-
 "use client";
 
 import {
@@ -24,6 +23,7 @@ const EXECUTE_API =
 const ANALYSIS_API = "/api/admin/ai-employee/analyze-result";
 
 const suggestions = [
+  "استكشف ملفات المشروع",
   "كيف نطور مشروع سوق AI؟",
   "اقترح خطة لتطوير المشروع",
   "كيف نراجع أمان المشروع؟",
@@ -31,6 +31,7 @@ const suggestions = [
 ];
 
 const commandLabels = {
+  list_project_files: "استكشاف ملفات المشروع",
   read_project_files:
     "قراءة ملفات المشروع",
 
@@ -73,12 +74,14 @@ const approvalLabels = {
   not_required: "غير مطلوبة",
 };
 
-const executableTypes = [
+const analysisTypes = [
   "read_project_files",
   "analyze_code",
   "suggest_changes",
   "run_build",
 ];
+
+const executableTypes = [...analysisTypes, "list_project_files"];
 
 const terminalStatuses = [
   "completed",
@@ -1626,7 +1629,7 @@ export default function WalmChatPage() {
   async function analyzeResult(item) {
     if (busyRef.current || commandBusyRef.current ||
         !isUUID(item.command_id) || item.command_status !== "completed" ||
-        !executableTypes.includes(item.command_data?.command_type) ||
+        !analysisTypes.includes(item.command_data?.command_type) ||
         item.analysis_consent !== true) return;
 
     const question = (item.analysis_question || "").trim();
@@ -1684,7 +1687,7 @@ export default function WalmChatPage() {
 
   function renderResultAnalysis(item) {
     if (item.command_status !== "completed" || !isUUID(item.command_id) ||
-        !executableTypes.includes(item.command_data?.command_type)) return null;
+        !analysisTypes.includes(item.command_data?.command_type)) return null;
     const analyzing = analyzingCommandId === item.command_id;
     const result = item.analysis_result;
     return (
@@ -1849,15 +1852,41 @@ export default function WalmChatPage() {
           </div>
         )}
 
-        {output?.path && (
+        {(output?.path || (completed && item.proposal?.command_type === "list_project_files" && output?.path === "")) && (
           <div style={proposalRow}>
             <strong>
-              الملف
+              {item.proposal?.command_type === "list_project_files" ? "المجلد" : "الملف"}
             </strong>
 
             <code dir="ltr">
-              {output.path}
+              {output.path || "جذر المشروع"}
             </code>
+          </div>
+        )}
+
+        {completed && item.proposal?.command_type === "list_project_files" && (
+          <div style={{ marginTop: 14, padding: 12, background: "#ffffff", border: "1px solid #e5e7eb", borderRadius: 10 }}>
+            <strong style={{ color: GREEN }}>ملفات ومجلدات المشروع</strong>
+            <p style={{ fontSize: 12, lineHeight: 1.8 }}>
+              عرض مستوى واحد فقط، دون قراءة محتويات الملفات أو تعديلها.
+            </p>
+            {Array.isArray(output?.entries) ? (
+              <>
+                <div style={{ fontSize: 12, marginBottom: 8 }}>
+                  العناصر المعروضة: {output.entries.length}
+                </div>
+                {output.truncated === true && <p style={{ color: "#92400e", fontSize: 12 }}>القائمة غير مكتملة بسبب حدود العرض أو GitHub.</p>}
+                {output.entries.length === 0 && <p style={{ fontSize: 12 }}>لم يرجع المحرك عناصر مسموحة للعرض.</p>}
+                <div style={{ maxHeight: 400, overflowY: "auto" }}>
+                  {output.entries.map((entry, index) => (
+                    <div key={index} style={{ padding: "8px 0", borderBottom: "1px solid #e5e7eb", fontSize: 13, overflowWrap: "anywhere" }}>
+                      <span>{entry?.type === "dir" ? "📁 مجلد" : entry?.type === "file" ? "📄 ملف" : "عنصر"}</span>
+                      <div dir="ltr" style={{ textAlign: "left", fontFamily: "monospace" }}>{typeof entry?.path === "string" ? entry.path : typeof entry?.name === "string" ? entry.name : "—"}</div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            ) : <p style={{ fontSize: 12, color: "#92400e" }}>لم تصل قائمة عناصر قابلة للعرض. راجع تفاصيل نتيجة التنفيذ.</p>}
           </div>
         )}
 
@@ -2220,14 +2249,14 @@ export default function WalmChatPage() {
           </span>
         </div>
 
-        {inputData.path && (
+        {(inputData.path || commandType === "list_project_files") && (
           <div style={proposalRow}>
             <strong>
               المسار
             </strong>
 
             <code dir="ltr">
-              {inputData.path}
+              {inputData.path || "جذر المشروع"}
             </code>
           </div>
         )}
