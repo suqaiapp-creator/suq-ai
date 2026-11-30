@@ -1728,6 +1728,11 @@ export async function POST(
         throw new Error("تحليل التبعيات يحتاج موافقة Super Admin.");
       }
       const path = normalizeDirectoryPath(inputData.path);
+      const rawTarget = inputData.target_path;
+      const targetPath = rawTarget == null ? null : normalizeDirectoryPath(rawTarget);
+      if (rawTarget != null && (!targetPath || !/\.(js|jsx|ts|tsx|mjs|cjs)$/.test(targetPath))) {
+        throw new Error("ملف التأثير المستهدف غير صالح.");
+      }
       const base = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}`;
       const head = await githubRequest(`${base}/commits/${encodeURIComponent(GITHUB_BRANCH)}`, {
         method: "GET", redirect: "error", signal: AbortSignal.timeout(5000),
@@ -1745,6 +1750,12 @@ export async function POST(
       const scoped = mapProjectTree({ treeResponse, path, maxEntries: 500 });
       const known = new Set(map.entries.filter(e => e.type === "file").map(e => e.path));
       const paths = scoped.entries.filter(e => e.type === "file" && known.has(e.path) && /\.(js|jsx|ts|tsx|mjs|cjs)$/.test(e.path)).map(e => e.path);
+      if (targetPath !== null) {
+        const targetIndex = paths.indexOf(targetPath);
+        if (targetIndex < 0) throw new Error("ملف التأثير غير موجود ضمن نطاق التحليل المسموح.");
+        paths.splice(targetIndex, 1);
+        paths.unshift(targetPath);
+      }
       if (!paths.length) throw new Error("لا توجد ملفات مصدر قابلة للتحليل في النطاق.");
       const blobs = new Map(treeResponse.tree.filter(e => e?.type === "blob" && ["100644", "100755"].includes(e.mode) && known.has(e.path)).map(e => [e.path, e]));
       const permitted = new Set(paths);
@@ -1752,7 +1763,7 @@ export async function POST(
       let blobRequests = 0;
       const analysis = await analyzeProjectDependencies({
         entries: map.entries, paths, maxFiles: 10, maxBytes: 100000,
-        commitSha: commit, mapCommitSha: commit, rootAlias: false,
+        commitSha: commit, mapCommitSha: commit, rootAlias: false, targetPath,
         readFile: async (filePath, { maxBytes, commitSha }) => {
           const item = blobs.get(filePath);
           if (commitSha !== commit || !permitted.has(filePath) || normalizeDirectoryPath(filePath) !== filePath || !item || !/^[a-f0-9]{40}$/i.test(item.sha || "") || !Number.isSafeInteger(item.size) || item.size < 0 || item.size > maxBytes) throw new Error("قراءة غير مسموحة.");
@@ -1769,14 +1780,18 @@ export async function POST(
         },
       });
       if (!analysis.scanned.length) throw new Error("لم يتم تحليل أي ملف بنجاح.");
+      if (targetPath !== null && (analysis.target_path !== targetPath || !analysis.target_impact || !analysis.scanned.includes(targetPath))) {
+        throw new Error("تعذر تأكيد تحليل الملف المستهدف.");
+      }
       const outputData = {
         ...analysis, path, mode: "dependency_analysis", repository: `${GITHUB_OWNER}/${GITHUB_REPO}`,
         branch: GITHUB_BRANCH, commit_sha: commit, tree_sha: treeSha, snapshot_pinned: true,
+        impact_analysis: targetPath !== null,
         map_complete: map.complete, scope_map_complete: scoped.complete, requests: 2 + blobRequests,
         github_read: true, github_write_used: false, files_modified: false, files_created: false,
         openai_used: false, runway_used: false, points_charged: 0, dependencies_analyzed: true,
       };
-      const resultMessage = `تم تحليل تبعيات ${analysis.scanned.length} من ${analysis.candidate_count} ملف. النتائج تقريبية وليست خريطة تبعيات كاملة.`;
+      const resultMessage = `${targetPath ? `تحليل التأثير المحتمل للملف ${targetPath}. ` : ""}تم تحليل تبعيات ${analysis.scanned.length} من ${analysis.candidate_count} ملف. النتائج تقريبية وليست خريطة تبعيات كاملة.`;
       const { data: completionResult, error: completeError } = await serviceClient.rpc(
         "complete_ai_employee_command_secure", {
           p_execution_token: executionToken, p_user_id: executionUserId,
