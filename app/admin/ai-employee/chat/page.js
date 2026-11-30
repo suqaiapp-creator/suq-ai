@@ -1,3 +1,4 @@
+
 "use client";
 
 import {
@@ -24,6 +25,7 @@ const ANALYSIS_API = "/api/admin/ai-employee/analyze-result";
 
 const suggestions = [
   "استكشف ملفات المشروع",
+  "ابنِ خريطة المشروع",
   "كيف نطور مشروع سوق AI؟",
   "اقترح خطة لتطوير المشروع",
   "كيف نراجع أمان المشروع؟",
@@ -32,6 +34,7 @@ const suggestions = [
 
 const commandLabels = {
   list_project_files: "استكشاف ملفات المشروع",
+  map_project: "بناء خريطة المشروع",
   read_project_files:
     "قراءة ملفات المشروع",
 
@@ -81,7 +84,7 @@ const analysisTypes = [
   "run_build",
 ];
 
-const executableTypes = [...analysisTypes, "list_project_files"];
+const executableTypes = [...analysisTypes, "list_project_files", "map_project"];
 
 const terminalStatuses = [
   "completed",
@@ -1730,6 +1733,60 @@ export default function WalmChatPage() {
     );
   }
 
+  function renderProjectMap(output) {
+    const map = output?.project_map;
+    if (!map?.tree) return <p style={{ color: "#92400e" }}>لم تصل خريطة قابلة للعرض. راجع تفاصيل التنفيذ.</p>;
+    const coverageLabels = {
+      listed: "تم عرض المجلد", not_scanned: "لم يُستكشف", depth_limit: "حد العمق",
+      entry_limit: "حد العناصر", listing_failed: "تعذر الاستكشاف",
+      truncated_or_unknown: "عرض جزئي أو غير مؤكد",
+    };
+    const limitLabels = {
+      request_limit: "حد الطلبات", entry_limit: "حد العناصر", time_budget: "حد الوقت",
+      depth_limit: "حد العمق", directory_truncated_or_unknown: "قائمة مجلد جزئية أو غير مؤكدة",
+    };
+    function renderNode(node, depth = 0) {
+      if (!node || typeof node.path !== "string" || depth > 6) return null;
+      const name = typeof node.name === "string" ? node.name : node.path;
+      if (node.type === "dir") return (
+        <details key={node.path} open={depth === 0} style={{ margin: "5px 0", paddingInlineStart: 8 }}>
+          <summary style={{ cursor: "pointer", overflowWrap: "anywhere" }}>📁 {name} · {coverageLabels[node.coverage] || "تغطية غير مؤكدة"}</summary>
+          {Array.isArray(node.children) && node.children.map(child => renderNode(child, depth + 1))}
+        </details>
+      );
+      return <div key={node.path} style={{ paddingInlineStart: 16, overflowWrap: "anywhere" }}>📄 {name}</div>;
+    }
+    function renderRoutes(title, routes) {
+      if (!Array.isArray(routes)) return null;
+      return <details style={{ marginTop: 10 }}><summary style={{ cursor: "pointer" }}>{title} ({routes.length})</summary>
+        {routes.map((route, index) => <div key={index} style={{ padding: "6px 0", overflowWrap: "anywhere" }}>
+          <div dir="ltr">{route?.route}</div><div dir="ltr" style={{ color: "#6b7280", fontSize: 11 }}>{route?.path}</div>
+        </div>)}
+      </details>;
+    }
+    return (
+      <div style={{ marginTop: 14, padding: 12, background: "#ffffff", border: "1px solid #bbf7d0", borderRadius: 10, fontSize: 12, lineHeight: 1.8 }}>
+        <strong style={{ color: GREEN, fontSize: 15 }}>خريطة المشروع</strong>
+        <p style={{ color: output.complete === true ? GREEN : "#92400e" }}>{output.complete === true ? "اكتمل الاستكشاف ضمن النطاق المسموح" : "الخريطة جزئية أو اكتمالها غير مؤكد"}</p>
+        <div>الملفات: {output.files ?? "—"} · المجلدات: {output.directories ?? "—"} · الطلبات: {output.requests ?? "—"}</div>
+        {typeof output.commit_sha === "string" && <div style={{ overflowWrap: "anywhere" }}>Commit: <code dir="ltr">{output.commit_sha}</code></div>}
+        {Array.isArray(output.limits) && output.limits.length > 0 && <p>حدود الاستكشاف: {output.limits.map(value => limitLabels[value] || value).join("، ")}</p>}
+        <p>الخريطة مبنية على أسماء ومسارات الملفات فقط. المسارات المعروضة مرشحة وليست اختباراً للتوجيه الفعلي. لم يُحلل محتوى الملفات أو التبعيات في هذه المرحلة.</p>
+        <div dir="ltr" style={{ maxHeight: 400, overflow: "auto", textAlign: "left", background: "#f9fafb", padding: 8 }}>{renderNode(map.tree)}</div>
+        {map.sections && typeof map.sections === "object" && <details style={{ marginTop: 10 }}><summary>تصنيف الأقسام</summary>
+          {Object.entries(map.sections).map(([area, counts]) => <div key={area}>{area}: {counts?.files ?? "—"} ملف، {counts?.directories ?? "—"} مجلد</div>)}
+        </details>}
+        {renderRoutes("صفحات التطبيق", map.pages)}
+        {renderRoutes("مسارات API", map.api_routes)}
+        {renderRoutes("معالجات المسارات", map.route_handlers)}
+        {Array.isArray(map.unresolved_routes) && <div>مسارات تحتاج تحققاً إضافياً: {map.unresolved_routes.length}</div>}
+        {Array.isArray(map.incomplete_directories) && map.incomplete_directories.length > 0 && <details style={{ marginTop: 10 }}><summary>مجلدات غير مكتملة ({map.incomplete_directories.length})</summary>
+          {map.incomplete_directories.map((entry, index) => <div key={index} style={{ overflowWrap: "anywhere" }}>{entry.path || "جذر المشروع"}: {coverageLabels[entry.reason] || entry.reason}</div>)}
+        </details>}
+      </div>
+    );
+  }
+
   function renderExecutionResult(item) {
     const status =
       item.command_status;
@@ -1852,10 +1909,10 @@ export default function WalmChatPage() {
           </div>
         )}
 
-        {(output?.path || (completed && item.proposal?.command_type === "list_project_files" && output?.path === "")) && (
+        {(output?.path || (completed && ["list_project_files", "map_project"].includes(item.proposal?.command_type) && output?.path === "")) && (
           <div style={proposalRow}>
             <strong>
-              {item.proposal?.command_type === "list_project_files" ? "المجلد" : "الملف"}
+              {["list_project_files", "map_project"].includes(item.proposal?.command_type) ? "المجلد" : "الملف"}
             </strong>
 
             <code dir="ltr">
@@ -1889,6 +1946,8 @@ export default function WalmChatPage() {
             ) : <p style={{ fontSize: 12, color: "#92400e" }}>لم تصل قائمة عناصر قابلة للعرض. راجع تفاصيل نتيجة التنفيذ.</p>}
           </div>
         )}
+
+        {completed && item.command_data?.command_type === "map_project" && renderProjectMap(output)}
 
         {output?.size != null && (
           <div style={proposalRow}>
@@ -2249,7 +2308,7 @@ export default function WalmChatPage() {
           </span>
         </div>
 
-        {(inputData.path || commandType === "list_project_files") && (
+        {(inputData.path || ["list_project_files", "map_project"].includes(commandType)) && (
           <div style={proposalRow}>
             <strong>
               المسار
