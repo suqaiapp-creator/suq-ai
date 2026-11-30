@@ -3,7 +3,7 @@ import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { randomUUID } from "node:crypto";
-import { exploreProject } from "../../../../../lib/ai-employee/project-map";
+import { mapProjectTree } from "../../../../../lib/ai-employee/project-map";
 
 export const runtime = "nodejs";
 
@@ -1680,20 +1680,22 @@ export async function POST(
         throw new Error("تعذر تثبيت نسخة المشروع.");
       }
       const commit = head.sha;
-      const deadline = Date.now() + 18000;
-      const map = await exploreProject({
-        path, maxDepth: 5, maxEntries: 500, maxRequests: 12,
-        listDirectory: async (directory) => {
-          if (Date.now() >= deadline) throw new Error("انتهت مهلة الاستكشاف.");
-          return githubListDirectory(normalizeDirectoryPath(directory), commit);
-        },
-      });
-      if (map.project_map.tree.coverage === "listing_failed") {
-        throw new Error("تعذر استكشاف المجلد المطلوب.");
+      const treeSha = head?.commit?.tree?.sha;
+      if (!/^[a-f0-9]{40}$/i.test(treeSha || "")) {
+        throw new Error("تعذر تثبيت شجرة المشروع.");
       }
+      const treeResponse = await githubRequest(
+        `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/git/trees/${encodeURIComponent(treeSha)}?recursive=1`,
+        { method: "GET", redirect: "error", signal: AbortSignal.timeout(15000) }
+      );
+      if (treeResponse?.sha !== treeSha) {
+        throw new Error("تعذر التحقق من معرف شجرة المشروع.");
+      }
+      const map = mapProjectTree({ treeResponse, path, maxEntries: 500 });
       const outputData = {
         ...map, mode: "project_map", repository: `${GITHUB_OWNER}/${GITHUB_REPO}`,
         branch: GITHUB_BRANCH, commit_sha: commit, snapshot_pinned: true,
+        tree_sha: treeSha, requests: 2,
         github_read: true, github_write_used: false, files_modified: false,
         files_created: false, openai_used: false, runway_used: false,
         points_charged: 0, dependencies_analyzed: false,
