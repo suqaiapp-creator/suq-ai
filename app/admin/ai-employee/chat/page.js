@@ -12,6 +12,9 @@ import {
   createClient,
 } from "../../../../lib/supabase/client";
 
+const COMMAND_LINKING_READY = false;
+const MEMORY_API = "/api/admin/ai-employee/memory";
+
 const GREEN = "#16a34a";
 
 const API =
@@ -214,6 +217,14 @@ async function loadCommand(
 }
 
 export default function WalmChatPage() {
+  const [conversations, setConversations] = useState([]);
+  const [conversationId, setConversationId] = useState("");
+  const [memoryBusy, setMemoryBusy] = useState(false);
+  const [memoryReady, setMemoryReady] = useState(false);
+  const [pendingRequests, setPendingRequests] = useState([]);
+  const [unconfirmed, setUnconfirmed] = useState(null);
+  const [nextBefore, setNextBefore] = useState(null);
+  const [nextOffset, setNextOffset] = useState(null);
   const [messages, setMessages] =
     useState([]);
 
@@ -296,6 +307,7 @@ export default function WalmChatPage() {
     useRef(new Set());
 
   const actionBusy =
+    memoryBusy ||
     sending ||
     creatingCommand ||
     Boolean(executingCommandId) ||
@@ -451,6 +463,84 @@ export default function WalmChatPage() {
     };
   }, [brain?.configured]);
 
+  async function memoryCall(action, params = {}, write = false) {
+    const response = await fetch(write ? MEMORY_API : `${MEMORY_API}?${new URLSearchParams({ action, ...params })}`, {
+      method: write ? "POST" : "GET", credentials: "same-origin", cache: "no-store",
+      ...(write ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...params }) } : {}),
+    });
+    const data = await response.json();
+    if (!response.ok || data.success !== true) throw new Error(data.error || "تعذر الوصول إلى الذاكرة.");
+    return data;
+  }
+
+  async function restoreRows(rows, selectedEmployee) {
+    return Promise.all(rows.map(async row => {
+      const item = { ...row, proposal_id: row.id, model: row.metadata?.model,
+        usage: row.metadata?.usage, duration_ms: row.metadata?.duration_ms };
+      if (row.command_id) {
+        try {
+          const command = await loadCommand(row.command_id);
+          if (command.ai_employee_id !== selectedEmployee) throw new Error("Employee mismatch");
+          Object.assign(item, { command_data: command, command_status: command.status,
+            command_requires_approval: command.requires_approval, command_approval_status: command.approval_status,
+            command_risk_level: command.risk_level, command_result: command.result, command_output: command.output_data,
+            command_execution_error: command.error_message, command_duration: command.duration_seconds });
+        } catch { item.command_error = "تعذر تحميل الأمر المرتبط. استخدم تحديث الحالة."; }
+      }
+      return item;
+    }));
+  }
+
+  async function readConversation(id, selectedEmployee) {
+    await memoryCall("recover", { conversation_id: id }, true);
+    const data = await memoryCall("get", { conversation_id: id });
+    if (data.conversation?.ai_employee_id !== selectedEmployee) throw new Error("المحادثة لا تخص الموظف المحدد.");
+    const pending = await memoryCall("pending", { conversation_id: id });
+    const restored = await restoreRows(data.messages, selectedEmployee);
+    setConversationId(id); setMessages(restored); setNextBefore(data.next_before);
+    setPendingRequests(pending.requests); setMemoryReady(true);
+  }
+
+  useEffect(() => {
+    if (!employeeId) { setMemoryReady(false); return; }
+    let cancelled = false;
+    setMemoryBusy(true); setMemoryReady(false); setConversationId(""); setMessages([]); setPendingRequests([]); setUnconfirmed(null);
+    (async () => {
+      try {
+        const data = await memoryCall("list", { employee_id: employeeId });
+        if (cancelled) return;
+        setConversations(data.conversations); setNextOffset(data.next_offset);
+        if (data.conversations.length) await readConversation(data.conversations[0].id, employeeId);
+        else setMemoryReady(true);
+      } catch (err) { if (!cancelled) setError(err.message); }
+      finally { if (!cancelled) setMemoryBusy(false); }
+    })();
+    return () => { cancelled = true; };
+  }, [employeeId]);
+
+  async function memoryAction(task) {
+    if (busyRef.current || commandBusyRef.current || memoryBusy) return;
+    commandBusyRef.current = true; setMemoryBusy(true); setError("");
+    try { await task(); } catch (err) { setError(err.message); }
+    finally { commandBusyRef.current = false; setMemoryBusy(false); }
+  }
+
+  async function newConversation() {
+    const data = await memoryCall("create", { employee_id: employeeId }, true);
+    setConversations(previous => [data.conversation, ...previous]);
+    await readConversation(data.conversation.id, employeeId);
+    return data.conversation.id;
+  }
+
+  async function checkMemory() {
+    if (!conversationId) return;
+    await readConversation(conversationId, employeeId);
+    if (unconfirmed) {
+      const data = await memoryCall("request", { conversation_id: conversationId, request_id: unconfirmed });
+      if (["completed", "failed"].includes(data.request.status)) setUnconfirmed(null);
+    }
+  }
+
   /*
    * AUTO SCROLL
    */
@@ -551,6 +641,7 @@ export default function WalmChatPage() {
       busyRef.current ||
       !employeeId ||
       !item?.proposal ||
+      !COMMAND_LINKING_READY ||
       !item?.proposal_id ||
       item.command_id ||
       submittedProposalsRef.current.has(
@@ -1400,235 +1491,36 @@ export default function WalmChatPage() {
    */
 
   async function sendMessage(text) {
-    const content =
-      String(text || "").trim();
-
-    if (
-      !content ||
-      busyRef.current ||
-      commandBusyRef.current ||
-      checking ||
-      !brain?.configured
-    ) {
-      return;
-    }
-
-    if (content.length > 8000) {
-      setError(
-        "الرسالة طويلة جداً."
-      );
-
-      return;
-    }
-
-    busyRef.current = true;
-
-    setSending(true);
-
-    setError("");
-
-    setMessage("");
-
-    const userMessage = {
-      role: "user",
-
-      content,
-
-      created_at:
-        new Date().toISOString(),
-    };
-
-    /*
-     * Execution output is not
-     * automatically sent to OpenAI.
-     */
-
-    const history = messages
-      .filter(
-        (item) =>
-          !item.recovered
-      )
-      .slice(-12)
-      .map((item) => ({
-        role:
-          item.role,
-
-        content:
-          item.content,
-      }));
-
-    setMessages((previous) => [
-      ...previous,
-      userMessage,
-    ]);
-
-    const controller =
-      new AbortController();
-
-    const timeout = setTimeout(
-      () => controller.abort(),
-      60000
-    );
-
+    const content = String(text || "").trim();
+    if (!content || actionBusy || busyRef.current || commandBusyRef.current || !memoryReady || !employeeId || !brain?.configured || pendingRequests.length || unconfirmed) return;
+    if (content.length > 8000) return setError("الرسالة طويلة جداً.");
+    busyRef.current = true; setSending(true); setError("");
+    let id = conversationId;
+    let requestId = null;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 65000);
     try {
-      const response =
-        await fetch(API, {
-          method: "POST",
-
-          credentials:
-            "same-origin",
-
-          cache:
-            "no-store",
-
-          headers: {
-            "Content-Type":
-              "application/json",
-          },
-
-          body: JSON.stringify({
-            message:
-              content,
-
-            history,
-          }),
-
-          signal:
-            controller.signal,
-        });
-
-      const data =
-        await response.json();
-
-      if (
-        !response.ok ||
-        !data.success ||
-        typeof data.reply !==
-          "string"
-      ) {
-        throw new Error(
-          data.error ||
-          "تعذر الحصول على رد من والم."
-        );
-      }
-
-      const proposal =
-        data.proposal?.success ===
-          true &&
-        data.proposal?.mode ===
-          "command_proposal"
-          ? data.proposal
-          : null;
-
-      setMessages((previous) => [
-        ...previous,
-        {
-          role:
-            "assistant",
-
-          content:
-            data.reply,
-
-          model:
-            data.model,
-
-          usage:
-            data.usage,
-
-          duration_ms:
-            data.duration_ms,
-
-          proposal,
-
-          proposal_id:
-            proposal
-              ? crypto.randomUUID()
-              : null,
-
-          command_id:
-            null,
-
-          command_creating:
-            false,
-
-          command_uncertain:
-            false,
-
-          execution_uncertain:
-            false,
-
-          command_error:
-            "",
-
-          created_at:
-            data.created_at ||
-            new Date().toISOString(),
-        },
-      ]);
-
-      setUsage((previous) => ({
-        input_tokens:
-          previous.input_tokens +
-          (data.usage?.input_tokens ||
-            0),
-
-        output_tokens:
-          previous.output_tokens +
-          (data.usage?.output_tokens ||
-            0),
-
-        total_tokens:
-          previous.total_tokens +
-          (data.usage?.total_tokens ||
-            0),
-      }));
+      if (!id) id = await newConversation();
+      requestId = crypto.randomUUID();
+      setUnconfirmed(requestId);
+      const response = await fetch(API, { method: "POST", credentials: "same-origin", cache: "no-store",
+        headers: { "Content-Type": "application/json" }, signal: controller.signal,
+        body: JSON.stringify({ message: content, conversation_id: id, request_id: requestId }) });
+      const data = await response.json();
+      if (!response.ok || data.success !== true || data.memory?.saved !== true || data.memory.conversation_id !== id || data.memory.request_id !== requestId) throw new Error(data.error || "لم يتم تأكيد حفظ الرد.");
+      setMessage("");
+      setUsage(previous => ({ input_tokens: previous.input_tokens + (Number(data.usage?.input_tokens) || 0), output_tokens: previous.output_tokens + (Number(data.usage?.output_tokens) || 0), total_tokens: previous.total_tokens + (Number(data.usage?.total_tokens) || 0) }));
+      await readConversation(id, employeeId);
+      setUnconfirmed(null);
     } catch (err) {
-      setError(
-        err.name === "AbortError"
-          ? "تأخر رد والم. حاول مرة أخرى."
-          : err.message
-      );
-
-      setMessage(content);
-
-      setMessages((previous) =>
-        previous.slice(0, -1)
-      );
-    } finally {
-      clearTimeout(timeout);
-
-      busyRef.current = false;
-
-      setSending(false);
-    }
+      setError((err.name === "AbortError" ? "انتهت مهلة الاتصال." : err.message) + " تحقق من حالة الطلب قبل إرسال رسالة أخرى؛ لن يعاد تلقائياً.");
+      if (id && requestId) { try { await readConversation(id, employeeId); } catch {} }
+    } finally { clearTimeout(timeout); busyRef.current = false; setSending(false); }
   }
 
-  /*
-   * CLEAR CONVERSATION
-   */
-
   function clearConversation() {
-    if (
-      busyRef.current ||
-      commandBusyRef.current
-    ) {
-      return;
-    }
-
-    setMessages([]);
-
-    setMessage("");
-
-    setError("");
-
-    setRecoveryId("");
-
-    submittedProposalsRef.current.clear();
-
-    /*
-     * Keep execution attempt IDs
-     * during the current page session.
-     */
+    if (!employeeId || !memoryReady || unconfirmed) return;
+    memoryAction(async () => { await newConversation(); setMessage(""); setRecoveryId(""); });
   }
 
   /*
@@ -2321,6 +2213,7 @@ export default function WalmChatPage() {
 
     const disabled =
       actionBusy ||
+      !COMMAND_LINKING_READY ||
       !employeeId ||
       Boolean(item.command_id) ||
       Boolean(item.command_uncertain);
@@ -2590,6 +2483,7 @@ export default function WalmChatPage() {
           </div>
         )}
 
+        {!item.command_id && <p style={{ color: "#92400e", fontSize: 12 }}>المقترح محفوظ. إنشاء الأمر من المحادثة متوقف مؤقتاً حتى اكتمال الربط الذري لمنع تكرار الأوامر.</p>}
         {!item.command_id &&
           !item.command_uncertain && (
             <button
@@ -2877,7 +2771,7 @@ export default function WalmChatPage() {
 
         <button
           type="button"
-          disabled={actionBusy}
+          disabled={actionBusy || !memoryReady || !employeeId || Boolean(unconfirmed)}
           onClick={clearConversation}
           style={{
             ...secondaryButton,
@@ -3039,7 +2933,7 @@ export default function WalmChatPage() {
             <select
               id="walm-employee"
               value={employeeId}
-              disabled={actionBusy}
+              disabled={actionBusy || Boolean(unconfirmed)}
               onChange={(event) =>
                 setEmployeeId(
                   event.target.value
@@ -3181,6 +3075,23 @@ export default function WalmChatPage() {
         )}
       </section>
 
+      <section style={{ padding: 16, border: "1px solid #e5e7eb", borderRadius: 14, marginBottom: 16 }}>
+        <strong style={{ color: GREEN }}>ذاكرة والم — المحادثات المحفوظة</strong>
+        <p style={{ fontSize: 12 }}>يتم حفظ الرسائل في قاعدة البيانات. استرجاعها لا يستدعي OpenAI.</p>
+        <select aria-label="المحادثات المحفوظة" value={conversationId} disabled={actionBusy || Boolean(unconfirmed)} onChange={event => { const id = event.target.value; if (id) memoryAction(() => readConversation(id, employeeId)); }} style={{ width: "100%", padding: 10 }}>
+          <option value="">اختر محادثة</option>
+          {conversations.map(c => <option key={c.id} value={c.id}>{c.title} — {new Date(c.created_at).toLocaleString("ar-AE")}</option>)}
+        </select>
+        {nextOffset != null && <button disabled={actionBusy} style={secondaryButton} onClick={() => memoryAction(async () => { const d = await memoryCall("list", { employee_id: employeeId, offset: nextOffset }); setConversations(p => [...p, ...d.conversations.filter(c => !p.some(x => x.id === c.id))]); setNextOffset(d.next_offset); })}>محادثات أقدم</button>}
+        {conversationId && <button disabled={actionBusy} style={secondaryButton} onClick={() => memoryAction(checkMemory)}>تحديث الذاكرة وحالة الطلب</button>}
+        {nextBefore != null && <button disabled={actionBusy} style={secondaryButton} onClick={() => memoryAction(async () => { const d = await memoryCall("get", { conversation_id: conversationId, before: nextBefore }); const rows = await restoreRows(d.messages, employeeId); setMessages(p => [...rows.filter(r => !p.some(x => x.id === r.id)), ...p]); setNextBefore(d.next_before); })}>رسائل أقدم</button>}
+        {memoryBusy && <p>جاري تحميل الذاكرة...</p>}
+        {unconfirmed && <p role="alert">طلب غير مؤكد: {unconfirmed}. تحقق من الحالة؛ قد تكون هناك تكلفة سابقة.</p>}
+        {pendingRequests.map(r => <div key={r.request_id} style={{ padding: 10, background: "#fffbeb", marginTop: 8 }}>
+          {r.status === "processing" ? "طلب قيد المعالجة" : "طلب غير مؤكد"} · {r.request_id}
+          {r.status === "uncertain" && <button disabled={actionBusy} style={secondaryButton} onClick={() => { if (window.confirm("قد يكون الطلب السابق استهلك تكلفة. هل تؤكد تسويته دون إعادة إرساله؟")) memoryAction(async () => { await memoryCall("resolve", { conversation_id: conversationId, request_id: r.request_id, confirm: true }, true); if (unconfirmed === r.request_id) setUnconfirmed(null); await readConversation(conversationId, employeeId); }); }}>تسوية الطلب يدوياً</button>}
+        </div>)}
+      </section>
       {/* CHAT */}
 
       <section
@@ -3246,6 +3157,7 @@ export default function WalmChatPage() {
                       type="button"
                       disabled={
                         checking ||
+                        !memoryReady || Boolean(unconfirmed) || pendingRequests.length > 0 ||
                         actionBusy ||
                         !brain?.configured
                       }
@@ -3281,7 +3193,7 @@ export default function WalmChatPage() {
               return (
                 <div
                   key={
-                    item.proposal_id ||
+                    item.id || item.proposal_id ||
                     index
                   }
                   style={{
@@ -3439,7 +3351,7 @@ export default function WalmChatPage() {
             maxLength={8000}
             rows={3}
             disabled={
-              actionBusy ||
+              actionBusy || !memoryReady || Boolean(unconfirmed) || pendingRequests.length > 0 ||
               checking ||
               !brain?.configured
             }
@@ -3483,7 +3395,7 @@ export default function WalmChatPage() {
             <button
               type="submit"
               disabled={
-                actionBusy ||
+                actionBusy || !memoryReady || Boolean(unconfirmed) || pendingRequests.length > 0 ||
                 checking ||
                 !message.trim() ||
                 !brain?.configured
