@@ -259,6 +259,48 @@ async function githubGet(
   );
 }
 
+// Directory listing only: never fetch file contents or follow symlinks.
+function normalizeDirectoryPath(value = "") {
+  if (typeof value !== "string") throw new Error("مسار المجلد غير صالح.");
+  const path = value.trim();
+  if (path === "" || path === ".") return "";
+  if (path.length > 500 || path.startsWith("/") || /[\\\x00-\x1f\x7f]/.test(path)) {
+    throw new Error("مسار المجلد غير صالح.");
+  }
+  if (path.split("/").some(segment => {
+    const name = segment.toLowerCase();
+    return !name || name === "." || name === ".." ||
+      [".git", ".vercel", ".next", "node_modules", ".env", ".npmrc", ".netrc"].includes(name) ||
+      name.startsWith(".env.") || /\.(pem|key|p12|pfx)$/.test(name);
+  })) throw new Error("الوصول إلى هذا المسار غير مسموح.");
+  return path;
+}
+
+async function githubListDirectory(path) {
+  const encoded = path.split("/").map(encodeURIComponent).join("/");
+  const url = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/contents/${encoded}?ref=${encodeURIComponent(GITHUB_BRANCH)}`;
+  const data = await githubRequest(url, { method: "GET", redirect: "error", signal: AbortSignal.timeout(10000) });
+  if (!Array.isArray(data)) throw new Error("المسار ليس مجلدًا صالحًا.");
+  const entries = [];
+  for (const item of data) {
+    if (!item || !["file", "dir"].includes(item.type) || item.submodule_git_url || typeof item.path !== "string" || typeof item.name !== "string") continue;
+    if (item.name.includes("/") || item.path !== (path ? `${path}/${item.name}` : item.name)) continue;
+    try { if (!normalizeDirectoryPath(item.path)) continue; } catch { continue; }
+    entries.push({ name: item.name, path: item.path, type: item.type, size: item.type === "file" && Number.isSafeInteger(item.size) ? item.size : null });
+  }
+  entries.sort((a,b) => a.type === b.type ? a.path.localeCompare(b.path) : a.type === "dir" ? -1 : 1);
+  return {
+    path, repository: `${GITHUB_OWNER}/${GITHUB_REPO}`, branch: GITHUB_BRANCH,
+    entries: entries.slice(0, 200), total_visible_entries: entries.length,
+    returned_entries: Math.min(entries.length, 200),
+    truncated: entries.length > 200 || data.length >= 1000,
+    recursive: false, github_read: true, github_write_used: false,
+    files_modified: false, files_created: false, openai_used: false,
+    runway_used: false, points_charged: 0,
+    note: "عرض مستوى واحد فقط؛ قد تكون القائمة غير مكتملة بسبب حدود GitHub أو حد العرض. لا تتضمن محتويات الملفات."
+  };
+}
+
 async function githubWrite(
   path,
   content,
@@ -1368,7 +1410,7 @@ export async function POST(
     }
 
     // Only this endpoint's supported commands may be claimed here.
-    if (!["read_project_files", "analyze_code", "suggest_changes", "edit_files", "run_build"].includes(commandType)) {
+    if (!["read_project_files", "list_project_files", "analyze_code", "suggest_changes", "edit_files", "run_build"].includes(commandType)) {
       return json({ success: false, error: "نوع الأمر غير مدعوم في هذا المسار." }, 400);
     }
 
@@ -1472,6 +1514,9 @@ export async function POST(
     const capabilityMap =
       {
         read_project_files:
+          true,
+
+        list_project_files:
           true,
 
         analyze_code:
@@ -1616,6 +1661,30 @@ export async function POST(
           command.approval_status,
       }
     );
+
+    // LIST PROJECT FILES: same secure claim and capability checks as other commands.
+    if (commandType === "list_project_files") {
+      const path = normalizeDirectoryPath(inputData.path);
+      const outputData = await githubListDirectory(path);
+      const resultMessage = `تم استكشاف ${path || "جذر المشروع"} وعرض ${outputData.returned_entries} عنصرًا.`;
+      const { data: completionResult, error: completeError } = await serviceClient.rpc(
+        "complete_ai_employee_command_secure",
+        {
+          p_execution_token: executionToken,
+          p_user_id: executionUserId,
+          p_command_id: commandId,
+          p_result: resultMessage,
+          p_output_data: outputData,
+        }
+      );
+      if (completeError || completionResult?.success !== true) {
+        throw new Error(completeError?.message || "تعذر إكمال استكشاف المشروع.");
+      }
+      await safeLog(serviceClient, commandId, "execution_completed", {
+        operation: "list_project_files", success: true, returned_entries: outputData.returned_entries,
+      });
+      return json({ success: true, command_id: commandId, command_type: commandType, result: resultMessage, output_data: outputData });
+    }
 
     /*
      * ---------------------------------------------------------
