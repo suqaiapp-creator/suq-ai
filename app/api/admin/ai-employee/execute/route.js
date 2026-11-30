@@ -3,6 +3,7 @@ import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { randomUUID } from "node:crypto";
+import { exploreProject } from "../../../../../lib/ai-employee/project-map";
 
 export const runtime = "nodejs";
 
@@ -276,9 +277,9 @@ function normalizeDirectoryPath(value = "") {
   return path;
 }
 
-async function githubListDirectory(path) {
+async function githubListDirectory(path, ref = GITHUB_BRANCH) {
   const encoded = path.split("/").map(encodeURIComponent).join("/");
-  const url = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/contents/${encoded}?ref=${encodeURIComponent(GITHUB_BRANCH)}`;
+  const url = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/contents/${encoded}?ref=${encodeURIComponent(ref)}`;
   const data = await githubRequest(url, { method: "GET", redirect: "error", signal: AbortSignal.timeout(10000) });
   if (!Array.isArray(data)) throw new Error("المسار ليس مجلدًا صالحًا.");
   const entries = [];
@@ -1410,7 +1411,7 @@ export async function POST(
     }
 
     // Only this endpoint's supported commands may be claimed here.
-    if (!["read_project_files", "list_project_files", "analyze_code", "suggest_changes", "edit_files", "run_build"].includes(commandType)) {
+    if (!["read_project_files", "list_project_files", "map_project", "analyze_code", "suggest_changes", "edit_files", "run_build"].includes(commandType)) {
       return json({ success: false, error: "نوع الأمر غير مدعوم في هذا المسار." }, 400);
     }
 
@@ -1517,6 +1518,9 @@ export async function POST(
           true,
 
         list_project_files:
+          true,
+
+        map_project:
           true,
 
         analyze_code:
@@ -1661,6 +1665,55 @@ export async function POST(
           command.approval_status,
       }
     );
+
+    // PROJECT MAP: metadata only, with a separate capability and pinned commit.
+    if (commandType === "map_project") {
+      const path = normalizeDirectoryPath(inputData.path);
+      if (command.requires_approval === true && command.approval_status !== "approved") {
+        throw new Error("خريطة المشروع تحتاج الموافقة المطلوبة للأمر.");
+      }
+      const head = await githubRequest(
+        `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/commits/${encodeURIComponent(GITHUB_BRANCH)}`,
+        { method: "GET", redirect: "error", signal: AbortSignal.timeout(5000) }
+      );
+      if (!/^[a-f0-9]{40}$/i.test(head?.sha || "")) {
+        throw new Error("تعذر تثبيت نسخة المشروع.");
+      }
+      const commit = head.sha;
+      const deadline = Date.now() + 18000;
+      const map = await exploreProject({
+        path, maxDepth: 5, maxEntries: 500, maxRequests: 12,
+        listDirectory: async (directory) => {
+          if (Date.now() >= deadline) throw new Error("انتهت مهلة الاستكشاف.");
+          return githubListDirectory(normalizeDirectoryPath(directory), commit);
+        },
+      });
+      if (map.project_map.tree.coverage === "listing_failed") {
+        throw new Error("تعذر استكشاف المجلد المطلوب.");
+      }
+      const outputData = {
+        ...map, mode: "project_map", repository: `${GITHUB_OWNER}/${GITHUB_REPO}`,
+        branch: GITHUB_BRANCH, commit_sha: commit, snapshot_pinned: true,
+        github_read: true, github_write_used: false, files_modified: false,
+        files_created: false, openai_used: false, runway_used: false,
+        points_charged: 0, dependencies_analyzed: false,
+        note: "خريطة أسماء ومسارات فقط من Commit ثابت؛ لا تتضمن محتويات الملفات.",
+      };
+      const resultMessage = `تم استكشاف ${path || "جذر المشروع"}: ${map.files} ملف و${map.directories} مجلد. ${map.complete ? "اكتمل الاستكشاف ضمن النطاق." : "الخريطة جزئية."}`;
+      const { data: completionResult, error: completeError } = await serviceClient.rpc(
+        "complete_ai_employee_command_secure", {
+          p_execution_token: executionToken, p_user_id: executionUserId,
+          p_command_id: commandId, p_result: resultMessage, p_output_data: outputData,
+        }
+      );
+      if (completeError || completionResult?.success !== true) {
+        throw new Error(completeError?.message || "تعذر حفظ خريطة المشروع.");
+      }
+      await safeLog(serviceClient, commandId, "execution_completed", {
+        operation: "map_project", success: true, complete: map.complete, commit_sha: commit,
+      });
+      return json({ success: true, command_id: commandId, command_type: commandType, result: resultMessage, output_data: outputData });
+    }
 
     // LIST PROJECT FILES: same secure claim and capability checks as other commands.
     if (commandType === "list_project_files") {
