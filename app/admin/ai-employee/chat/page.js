@@ -26,6 +26,7 @@ const suggestions = [
   "استكشف ملفات المشروع",
   "ابنِ خريطة المشروع",
   "حلل تبعيات مجلد lib/ai-employee",
+  "حلل تأثير تعديل lib/ai-employee/tools.js ضمن مجلد lib/ai-employee",
   "كيف نطور مشروع سوق AI؟",
   "اقترح خطة لتطوير المشروع",
   "كيف نراجع أمان المشروع؟",
@@ -1809,6 +1810,11 @@ export default function WalmChatPage() {
         </div>
       </details>;
     }
+    const target = typeof output.target_path === "string" && output.target_path ? output.target_path : null;
+    const detail = target && output.target_impact?.target === target ? output.target_impact : null;
+    const coverage = output.impact_coverage;
+    const pathRow = value => <code dir="ltr">{text(value)}</code>;
+    const cycleRow = group => Array.isArray(group) ? <div dir="ltr">{group.map((path, i) => <div key={i}>{text(path)}</div>)}</div> : "بيانات مجموعة غير متاحة";
     const impact = output.impact && typeof output.impact === "object" && !Array.isArray(output.impact) ? Object.entries(output.impact) : null;
     return (
       <div style={{ marginTop: 14, padding: 12, background: "#ffffff", border: "1px solid #bbf7d0", borderRadius: 10, fontSize: 12, lineHeight: 1.8 }}>
@@ -1822,6 +1828,35 @@ export default function WalmChatPage() {
         <div>خريطة النطاق: {output.scope_map_complete === true ? "مكتملة ضمن حدود الخريطة" : "جزئية أو غير مؤكدة"}</div>
         {output.root_alias_enabled === false && <p>لم يتم تفعيل حل اختصارات المسارات @/ في هذا الفحص.</p>}
         {typeof output.commit_sha === "string" && <div style={{ overflowWrap: "anywhere" }}>Commit: <code dir="ltr">{output.commit_sha}</code></div>}
+        {target && (
+          <div style={{ marginTop: 12, padding: 12, border: "1px solid #bbf7d0", borderRadius: 10, background: "#f0fdf4" }}>
+            <strong style={{ color: GREEN }}>تحليل تأثير تعديل الملف</strong>
+            <div dir="ltr" style={{ overflowWrap: "anywhere" }}>{target}</div>
+            {detail ? <>
+              <div>قراءة الملف المستهدف: {detail.target_scanned === true ? "تمت" : "غير مؤكدة"}</div>
+              <div>التأثير المباشر: {count(detail.direct)} · غير المباشر: {count(detail.indirect)}</div>
+              {section("الملفات المتأثرة مباشرة", detail.direct, pathRow)}
+              {section("الملفات المتأثرة غير مباشرة", detail.indirect, pathRow)}
+              {section("تبعيات الملف المستهدف", detail.dependencies, pathRow)}
+              {section("المجموعات الدائرية المرتبطة بالملف", detail.circular_groups, cycleRow)}
+              {section("ملفات مرشحة للمراجعة", detail.review_plan?.review_files, pathRow)}
+              {section("ملفات مرشحة للاختبار", detail.review_plan?.test_candidates, pathRow)}
+              <p>هذه ترشيحات مبنية على العلاقات المرصودة، وليست ملفات اختبارات مكتشفة أو نتائج اختبارات منفذة.</p>
+            </> : <p>لم تصل تفاصيل تأثير مطابقة للملف المستهدف.</p>}
+          </div>
+        )}
+        {section("مجموعات التبعيات الدائرية المرصودة", output.circular_dependencies, cycleRow)}
+        {coverage && typeof coverage === "object" && !Array.isArray(coverage) && (
+          <div style={{ marginTop: 12 }}>
+            <strong>تغطية تحليل التأثير</strong>
+            <div>ملفات المصدر المعروفة: {coverage.known_source_files ?? "—"}</div>
+            <div>الملفات المرشحة: {coverage.candidate_files ?? "—"} · المقروءة: {coverage.scanned_files ?? "—"}</div>
+            <div>ملفات مصدر معروفة لم تُقرأ: {coverage.unscanned_known_source_files ?? "—"}</div>
+            <div>علاقات غير محسومة: {coverage.unresolved_count ?? "—"} · أخطاء القراءة: {coverage.read_error_count ?? "—"}</div>
+            {section("قيود تغطية التأثير", coverage.scan_limits, value => text(value))}
+            <p style={{ color: "#92400e" }}>عدم ظهور ملفات متأثرة أو مجموعات دائرية لا يثبت عدم وجودها خارج العلاقات المرصودة.</p>
+          </div>
+        )}
         {section("الملفات المحللة", output.scanned, value => <code dir="ltr">{text(value)}</code>)}
         {section("العلاقات الداخلية (من ← إلى)", output.edges, edge => <><div dir="ltr">{text(edge?.from)} → {text(edge?.to)}</div><div>علاقة مرشحة من المسار</div></>)}
         {section("الاستيرادات الخارجية", output.external, entry => <><div dir="ltr">{text(entry?.from)} → {text(entry?.specifier)}</div><div>{entry?.kind === "node_builtin" ? "وحدة Node.js" : "اسم استيراد غير متحقق من تثبيته"}</div></>)}
@@ -2364,6 +2399,14 @@ export default function WalmChatPage() {
             <code dir="ltr">
               {inputData.path || "جذر المشروع"}
             </code>
+          </div>
+        )}
+
+        {commandType === "analyze_dependencies" && typeof inputData.target_path === "string" && inputData.target_path && (
+          <div style={proposalRow}>
+            <strong>الملف المستهدف لتحليل التأثير</strong>
+            <code dir="ltr">{inputData.target_path}</code>
+            <div style={{ width: "100%", color: "#92400e" }}>تحليل فقط، يحتاج اعتماداً رسمياً ولا يسمح بتعديل الملف.</div>
           </div>
         )}
 
