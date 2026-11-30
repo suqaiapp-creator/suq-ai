@@ -1,4 +1,3 @@
-
 "use client";
 
 import {
@@ -26,6 +25,7 @@ const ANALYSIS_API = "/api/admin/ai-employee/analyze-result";
 const suggestions = [
   "استكشف ملفات المشروع",
   "ابنِ خريطة المشروع",
+  "حلل تبعيات مجلد lib/ai-employee",
   "كيف نطور مشروع سوق AI؟",
   "اقترح خطة لتطوير المشروع",
   "كيف نراجع أمان المشروع؟",
@@ -35,6 +35,7 @@ const suggestions = [
 const commandLabels = {
   list_project_files: "استكشاف ملفات المشروع",
   map_project: "بناء خريطة المشروع",
+  analyze_dependencies: "تحليل تبعيات المشروع",
   read_project_files:
     "قراءة ملفات المشروع",
 
@@ -84,7 +85,7 @@ const analysisTypes = [
   "run_build",
 ];
 
-const executableTypes = [...analysisTypes, "list_project_files", "map_project"];
+const executableTypes = [...analysisTypes, "list_project_files", "map_project", "analyze_dependencies"];
 
 const terminalStatuses = [
   "completed",
@@ -145,6 +146,10 @@ function canExecute(command) {
     )
   ) {
     return false;
+  }
+
+  if (command.command_type === "analyze_dependencies") {
+    return command.requires_approval === true && command.approval_status === "approved";
   }
 
   if (
@@ -1787,6 +1792,47 @@ export default function WalmChatPage() {
     );
   }
 
+  function renderDependencies(output) {
+    if (!Array.isArray(output?.scanned) || !Array.isArray(output?.edges)) {
+      return <p style={{ color: "#92400e" }}>لم تصل بيانات تبعيات قابلة للعرض. راجع تفاصيل التنفيذ.</p>;
+    }
+    const array = value => Array.isArray(value) ? value : null;
+    const text = value => typeof value === "string" ? value : "—";
+    const count = value => array(value)?.length ?? "غير متاح";
+    const rowStyle = { padding: "6px 0", borderBottom: "1px solid #e5e7eb", overflowWrap: "anywhere" };
+    function section(title, values, render) {
+      if (!Array.isArray(values)) return null;
+      return <details style={{ marginTop: 10 }}><summary style={{ cursor: "pointer" }}>{title} ({values.length})</summary>
+        <div style={{ maxHeight: 320, overflow: "auto" }}>
+          {values.length === 0 && <p>لا توجد عناصر في النتيجة المستلمة.</p>}
+          {values.map((value, index) => <div key={index} style={rowStyle}>{render(value)}</div>)}
+        </div>
+      </details>;
+    }
+    const impact = output.impact && typeof output.impact === "object" && !Array.isArray(output.impact) ? Object.entries(output.impact) : null;
+    return (
+      <div style={{ marginTop: 14, padding: 12, background: "#ffffff", border: "1px solid #bbf7d0", borderRadius: 10, fontSize: 12, lineHeight: 1.8 }}>
+        <strong style={{ color: GREEN, fontSize: 15 }}>تحليل تبعيات المشروع</strong>
+        <p style={{ color: "#92400e" }}>النتائج تقريبية ومحدودة بالملفات المقروءة، وليست خريطة كاملة أو اختباراً لتأثير التعديل أثناء التشغيل.</p>
+        <div>الملفات المحللة: {output.scanned.length} من {Number.isInteger(output.candidate_count) ? output.candidate_count : "—"}</div>
+        <div>العلاقات الداخلية: {output.edges.length} · الاستيرادات الخارجية: {count(output.external)} · غير المحسومة: {count(output.unresolved)}</div>
+        <div>طلبات GitHub: {Number.isInteger(output.requests) ? output.requests : "—"}</div>
+        <div>{output.scan_finished === true ? "انتهى فحص الملفات المرشحة ضمن النطاق" : "فحص الملفات المرشحة جزئي أو غير مؤكد"}</div>
+        <div>خريطة المشروع: {output.map_complete === true ? "مكتملة ضمن حدود الخريطة" : "جزئية أو غير مؤكدة"}</div>
+        <div>خريطة النطاق: {output.scope_map_complete === true ? "مكتملة ضمن حدود الخريطة" : "جزئية أو غير مؤكدة"}</div>
+        {output.root_alias_enabled === false && <p>لم يتم تفعيل حل اختصارات المسارات @/ في هذا الفحص.</p>}
+        {typeof output.commit_sha === "string" && <div style={{ overflowWrap: "anywhere" }}>Commit: <code dir="ltr">{output.commit_sha}</code></div>}
+        {section("الملفات المحللة", output.scanned, value => <code dir="ltr">{text(value)}</code>)}
+        {section("العلاقات الداخلية (من ← إلى)", output.edges, edge => <><div dir="ltr">{text(edge?.from)} → {text(edge?.to)}</div><div>علاقة مرشحة من المسار</div></>)}
+        {section("الاستيرادات الخارجية", output.external, entry => <><div dir="ltr">{text(entry?.from)} → {text(entry?.specifier)}</div><div>{entry?.kind === "node_builtin" ? "وحدة Node.js" : "اسم استيراد غير متحقق من تثبيته"}</div></>)}
+        {section("العلاقات غير المحسومة", output.unresolved, entry => <><code dir="ltr">{text(entry?.from)}</code><div>{text(entry?.reason)}</div></>)}
+        {section("الملفات المتأثرة المحتملة حسب العلاقات المرصودة", impact, ([target, value]) => <><strong dir="ltr">{target}</strong><div>مباشرة: {count(value?.direct)}</div>{array(value?.direct)?.map((path, i) => <div key={i} dir="ltr">{text(path)}</div>)}<div>إجمالي التأثير المحتمل (يشمل المباشر): {count(value?.potential)}</div>{array(value?.potential)?.map((path, i) => <div key={i} dir="ltr">{text(path)}</div>)}</>)}
+        {section("حدود الفحص", output.limits, value => text(value))}
+        {section("أخطاء القراءة", output.errors, entry => <><code dir="ltr">{text(entry?.path)}</code><div>{text(entry?.reason)}</div></>)}
+      </div>
+    );
+  }
+
   function renderExecutionResult(item) {
     const status =
       item.command_status;
@@ -1909,10 +1955,10 @@ export default function WalmChatPage() {
           </div>
         )}
 
-        {(output?.path || (completed && ["list_project_files", "map_project"].includes(item.proposal?.command_type) && output?.path === "")) && (
+        {(output?.path || (completed && ["list_project_files", "map_project", "analyze_dependencies"].includes(item.proposal?.command_type) && output?.path === "")) && (
           <div style={proposalRow}>
             <strong>
-              {["list_project_files", "map_project"].includes(item.proposal?.command_type) ? "المجلد" : "الملف"}
+              {["list_project_files", "map_project", "analyze_dependencies"].includes(item.proposal?.command_type) ? "المجلد" : "الملف"}
             </strong>
 
             <code dir="ltr">
@@ -1948,6 +1994,7 @@ export default function WalmChatPage() {
         )}
 
         {completed && item.command_data?.command_type === "map_project" && renderProjectMap(output)}
+        {completed && item.command_data?.command_type === "analyze_dependencies" && renderDependencies(output)}
 
         {output?.size != null && (
           <div style={proposalRow}>
@@ -2308,7 +2355,7 @@ export default function WalmChatPage() {
           </span>
         </div>
 
-        {(inputData.path || ["list_project_files", "map_project"].includes(commandType)) && (
+        {(inputData.path || ["list_project_files", "map_project", "analyze_dependencies"].includes(commandType)) && (
           <div style={proposalRow}>
             <strong>
               المسار
