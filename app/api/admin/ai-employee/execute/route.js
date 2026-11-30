@@ -5,6 +5,8 @@ import { cookies } from "next/headers";
 import { randomUUID } from "node:crypto";
 import { mapProjectTree } from "../../../../../lib/ai-employee/project-map";
 
+import { analyzeProjectDependencies } from "../../../../../lib/ai-employee/project-dependencies";
+
 export const runtime = "nodejs";
 
 const SUPABASE_URL =
@@ -1411,7 +1413,7 @@ export async function POST(
     }
 
     // Only this endpoint's supported commands may be claimed here.
-    if (!["read_project_files", "list_project_files", "map_project", "analyze_code", "suggest_changes", "edit_files", "run_build"].includes(commandType)) {
+    if (!["read_project_files", "list_project_files", "map_project", "analyze_dependencies", "analyze_code", "suggest_changes", "edit_files", "run_build"].includes(commandType)) {
       return json({ success: false, error: "نوع الأمر غير مدعوم في هذا المسار." }, 400);
     }
 
@@ -1521,6 +1523,9 @@ export async function POST(
           true,
 
         map_project:
+          true,
+
+        analyze_dependencies:
           true,
 
         analyze_code:
@@ -1713,6 +1718,74 @@ export async function POST(
       }
       await safeLog(serviceClient, commandId, "execution_completed", {
         operation: "map_project", success: true, complete: map.complete, commit_sha: commit,
+      });
+      return json({ success: true, command_id: commandId, command_type: commandType, result: resultMessage, output_data: outputData });
+    }
+
+    // DEPENDENCIES: approved, bounded reads from immutable Git blobs.
+    if (commandType === "analyze_dependencies") {
+      if (command.approval_status !== "approved") {
+        throw new Error("تحليل التبعيات يحتاج موافقة Super Admin.");
+      }
+      const path = normalizeDirectoryPath(inputData.path);
+      const base = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}`;
+      const head = await githubRequest(`${base}/commits/${encodeURIComponent(GITHUB_BRANCH)}`, {
+        method: "GET", redirect: "error", signal: AbortSignal.timeout(5000),
+      });
+      const commit = head?.sha;
+      const treeSha = head?.commit?.tree?.sha;
+      if (![commit, treeSha].every(value => typeof value === "string" && /^[a-f0-9]{40}$/i.test(value))) {
+        throw new Error("تعذر تثبيت نسخة المشروع.");
+      }
+      const treeResponse = await githubRequest(`${base}/git/trees/${treeSha}?recursive=1`, {
+        method: "GET", redirect: "error", signal: AbortSignal.timeout(10000),
+      });
+      if (treeResponse?.sha !== treeSha) throw new Error("تعذر التحقق من شجرة المشروع.");
+      const map = mapProjectTree({ treeResponse, path: "", maxEntries: 500 });
+      const scoped = mapProjectTree({ treeResponse, path, maxEntries: 500 });
+      const known = new Set(map.entries.filter(e => e.type === "file").map(e => e.path));
+      const paths = scoped.entries.filter(e => e.type === "file" && known.has(e.path) && /\.(js|jsx|ts|tsx|mjs|cjs)$/.test(e.path)).map(e => e.path);
+      if (!paths.length) throw new Error("لا توجد ملفات مصدر قابلة للتحليل في النطاق.");
+      const blobs = new Map(treeResponse.tree.filter(e => e?.type === "blob" && ["100644", "100755"].includes(e.mode) && known.has(e.path)).map(e => [e.path, e]));
+      const permitted = new Set(paths);
+      const deadline = Date.now() + 15000;
+      let blobRequests = 0;
+      const analysis = await analyzeProjectDependencies({
+        entries: map.entries, paths, maxFiles: 10, maxBytes: 100000,
+        commitSha: commit, mapCommitSha: commit, rootAlias: false,
+        readFile: async (filePath, { maxBytes, commitSha }) => {
+          const item = blobs.get(filePath);
+          if (commitSha !== commit || !permitted.has(filePath) || normalizeDirectoryPath(filePath) !== filePath || !item || !/^[a-f0-9]{40}$/i.test(item.sha || "") || !Number.isSafeInteger(item.size) || item.size < 0 || item.size > maxBytes) throw new Error("قراءة غير مسموحة.");
+          const remaining = deadline - Date.now();
+          if (remaining <= 0) throw new Error("انتهت مهلة التحليل.");
+          blobRequests++;
+          const blob = await githubRequest(`${base}/git/blobs/${item.sha}`, {
+            method: "GET", redirect: "error", signal: AbortSignal.timeout(Math.min(5000, remaining)),
+          });
+          if (blob?.sha !== item.sha || blob.encoding !== "base64" || blob.size !== item.size || typeof blob.content !== "string" || blob.content.length > maxBytes * 2 + 100) throw new Error("استجابة ملف غير صالحة.");
+          const bytes = Buffer.from(blob.content, "base64");
+          if (bytes.length !== item.size || bytes.length > maxBytes) throw new Error("حجم الملف غير مطابق.");
+          return { path: filePath, content: new TextDecoder("utf-8", { fatal: true }).decode(bytes), commit_sha: commit };
+        },
+      });
+      if (!analysis.scanned.length) throw new Error("لم يتم تحليل أي ملف بنجاح.");
+      const outputData = {
+        ...analysis, path, mode: "dependency_analysis", repository: `${GITHUB_OWNER}/${GITHUB_REPO}`,
+        branch: GITHUB_BRANCH, commit_sha: commit, tree_sha: treeSha, snapshot_pinned: true,
+        map_complete: map.complete, scope_map_complete: scoped.complete, requests: 2 + blobRequests,
+        github_read: true, github_write_used: false, files_modified: false, files_created: false,
+        openai_used: false, runway_used: false, points_charged: 0, dependencies_analyzed: true,
+      };
+      const resultMessage = `تم تحليل تبعيات ${analysis.scanned.length} من ${analysis.candidate_count} ملف. النتائج تقريبية وليست خريطة تبعيات كاملة.`;
+      const { data: completionResult, error: completeError } = await serviceClient.rpc(
+        "complete_ai_employee_command_secure", {
+          p_execution_token: executionToken, p_user_id: executionUserId,
+          p_command_id: commandId, p_result: resultMessage, p_output_data: outputData,
+        }
+      );
+      if (completeError || completionResult?.success !== true) throw new Error("تعذر حفظ تحليل التبعيات.");
+      await safeLog(serviceClient, commandId, "execution_completed", {
+        operation: "analyze_dependencies", success: true, scanned: analysis.scanned.length, commit_sha: commit,
       });
       return json({ success: true, command_id: commandId, command_type: commandType, result: resultMessage, output_data: outputData });
     }
