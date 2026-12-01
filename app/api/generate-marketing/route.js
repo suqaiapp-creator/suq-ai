@@ -240,6 +240,50 @@ export async function POST(request) {
   let unclear = false;
 
   let operationReferenceId = null;
+  let response = null;
+  let providerAttempted = false;
+  let usageLogged = false;
+
+  // One usage record per provider attempt within this request.
+  async function recordMarketingUsage({ status, metadata = {} }) {
+    if (!providerAttempted || usageLogged) return;
+    usageLogged = true;
+    const usage = response?.usage;
+    const validTokens = (value) =>
+      Number.isInteger(value) && value >= 0 ? value : null;
+    const inputTokens = validTokens(usage?.input_tokens);
+    const outputTokens = validTokens(usage?.output_tokens);
+    const totalTokens = validTokens(usage?.total_tokens) ??
+      (inputTokens !== null && outputTokens !== null
+        ? inputTokens + outputTokens : null);
+    const actualModel = response?.model || "gpt-5-mini";
+    // The cost engine currently recognizes the configured model name.
+    // Only use that rate for its own dated snapshots.
+    const pricingModel = /^gpt-5-mini(?:-\d{4}-\d{2}-\d{2})?$/.test(actualModel)
+      ? "gpt-5-mini" : actualModel;
+    const { calculateAIUsage } = await import("../../../lib/ai-usage");
+    const estimate = calculateAIUsage({ provider: "openai", model: pricingModel,
+      inputTokens, outputTokens, totalTokens });
+    const logged = await logAIUsage({
+      userId, shopId, productId, operation: "marketing_generation",
+      provider: "openai", model: actualModel, status,
+      inputTokens, outputTokens, totalTokens, estimatedCost: estimate.cost,
+      metadata: {
+        ...metadata,
+        source: "generate-marketing",
+        operation_reference_id: operationReferenceId,
+        points_transaction_id: pointsTransactionId,
+        provider_response_id: response?.id || null,
+        provider_response_received: !!response,
+        pricing_model: pricingModel,
+        configured_pricing_source: estimate.metadata.pricing_source,
+        cached_input_tokens: validTokens(usage?.input_tokens_details?.cached_tokens),
+        reasoning_output_tokens: validTokens(usage?.output_tokens_details?.reasoning_tokens),
+        cached_discount_applied: false,
+      },
+    });
+    if (!logged?.success) console.error("Marketing usage record not confirmed");
+  }
 
   try {
     // =====================================================
@@ -954,9 +998,8 @@ ${product.model_number || ""}
     // 15. OpenAI
     // =====================================================
 
-    let response;
-
     try {
+      providerAttempted = true;
       response =
         await openai.responses.create({
           model:
@@ -989,26 +1032,14 @@ ${product.model_number || ""}
         });
 
       try {
-        await logAIUsage({
-          userId,
-          shopId,
-          productId,
-          operation:
-            "marketing_generation",
-          model:
-            "gpt-5-mini",
-          status:
-            "failed",
+        await recordMarketingUsage({
+          status: "failed",
           metadata: {
             source:
               "generate-marketing",
 
             stage:
               "openai_request",
-
-            error:
-              openaiError?.message ||
-              "OpenAI request failed",
 
             points_transaction_id:
               pointsTransactionId,
@@ -1056,26 +1087,6 @@ ${product.model_number || ""}
     // 16. Usage
     // =====================================================
 
-    const usage =
-      response?.usage || {};
-
-    const inputTokens =
-      Number(
-        usage.input_tokens || 0
-      );
-
-    const outputTokens =
-      Number(
-        usage.output_tokens || 0
-      );
-
-    const totalTokens =
-      Number(
-        usage.total_tokens || 0
-      ) ||
-      inputTokens +
-        outputTokens;
-
     const text =
       response?.output_text ||
       "";
@@ -1102,19 +1113,8 @@ ${product.model_number || ""}
         });
 
       try {
-        await logAIUsage({
-          userId,
-          shopId,
-          productId,
-          operation:
-            "marketing_generation",
-          model:
-            "gpt-5-mini",
-          status:
-            "failed",
-          inputTokens,
-          outputTokens,
-          totalTokens,
+        await recordMarketingUsage({
+          status: "failed",
           metadata: {
             source:
               "generate-marketing",
@@ -1194,19 +1194,8 @@ ${product.model_number || ""}
         });
 
       try {
-        await logAIUsage({
-          userId,
-          shopId,
-          productId,
-          operation:
-            "marketing_generation",
-          model:
-            "gpt-5-mini",
-          status:
-            "failed",
-          inputTokens,
-          outputTokens,
-          totalTokens,
+        await recordMarketingUsage({
+          status: "failed",
           metadata: {
             source:
               "generate-marketing",
@@ -1279,19 +1268,8 @@ ${product.model_number || ""}
         });
 
       try {
-        await logAIUsage({
-          userId,
-          shopId,
-          productId,
-          operation:
-            "marketing_generation",
-          model:
-            "gpt-5-mini",
-          status:
-            "failed",
-          inputTokens,
-          outputTokens,
-          totalTokens,
+        await recordMarketingUsage({
+          status: "failed",
           metadata: {
             source:
               "generate-marketing",
@@ -1343,25 +1321,9 @@ ${product.model_number || ""}
     // =====================================================
 
     try {
-      await logAIUsage({
-        userId,
-        shopId,
-        productId,
-
-        operation:
-          "marketing_generation",
-
-        model:
-          "gpt-5-mini",
-
-        status:
-          "success",
-
-        inputTokens,
-        outputTokens,
-        totalTokens,
-
-        metadata: {
+      await recordMarketingUsage({
+          status: "success",
+          metadata: {
           source:
             "generate-marketing",
 
@@ -1382,8 +1344,8 @@ ${product.model_number || ""}
 
           operation_reference_id:
             operationReferenceId,
-        },
-      });
+          },
+        });
     } catch (usageError) {
       console.error(
         "AI USAGE LOG ERROR:",
@@ -1452,30 +1414,14 @@ ${product.model_number || ""}
     // =====================================================
 
     try {
-      await logAIUsage({
-        userId,
-        shopId,
-        productId,
-
-        operation:
-          "marketing_generation",
-
-        model:
-          "gpt-5-mini",
-
-        status:
-          "failed",
-
-        metadata: {
+      await recordMarketingUsage({
+          status: "failed",
+          metadata: {
           source:
             "generate-marketing",
 
           stage:
             "unexpected_error",
-
-          error:
-            error?.message ||
-            "unknown_error",
 
           points_operation:
             MARKETING_OPERATION_KEY,
@@ -1495,8 +1441,8 @@ ${product.model_number || ""}
 
           operation_reference_id:
             operationReferenceId,
-        },
-      });
+          },
+        });
     } catch (usageError) {
       console.error(
         "AI USAGE LOG ERROR:",
