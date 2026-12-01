@@ -7,7 +7,7 @@ import { createConversationStore } from "../../../../../lib/ai-employee/conversa
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
-// SUQ AI - WALM CHAT API v2.0.0
+// SUQ AI - WALM CHAT API v2.1.0
 const MAX_REQUEST_BYTES = 128000;
 const MAX_MESSAGE_LENGTH = 8000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -50,7 +50,7 @@ export async function GET() {
     const auth = await authorizeRequest();
     if (!auth.authorized) return failure(auth.error, auth.status);
     return json({ success: true, brain: getWalmBrainInfo(), access,
-      chat_api_version: "2.0.0", memory: { supported: true, legacy_supported: true, server_history: true } });
+      chat_api_version: "2.1.0", memory: { supported: true, legacy_supported: true, server_history: true } });
   } catch (error) {
     console.error("Walm brain status error:", error?.name || "UnknownError");
     return failure("تعذر التحقق من حالة عقل والم.", 500);
@@ -77,6 +77,9 @@ async function savedReply(store, conversationId, requestId, duplicate) {
     proposal: row.proposal ?? null, tools_used: meta.tools_used === true,
     tool_error: meta.tool_error ?? null, mode: meta.mode || "conversation",
     created_at: row.created_at, command_id: row.command_id ?? null,
+    proposal_consumed_at: row.proposal_consumed_at ?? null,
+    proposal_command_id: row.proposal_command_id ?? null,
+    proposal_consumed: row.proposal_consumed_at != null,
     command_created: false, execution_performed: false, github_write_used: false,
     openai_used: !duplicate, database_write_used: !duplicate, access, safety: safety(!duplicate),
     memory: { saved: true, duplicate, status: "completed", conversation_id: conversationId,
