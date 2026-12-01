@@ -256,6 +256,10 @@ function resolveGeneratedUrl(generated) {
     return generated;
   }
 
+  if (typeof generated.b64_json === "string" && generated.b64_json.length > 0) {
+    return `data:image/png;base64,${generated.b64_json}`;
+  }
+
   return (
     generated.url ||
     generated.image_url ||
@@ -930,6 +934,68 @@ export async function POST(request) {
       }
 
       // ===================================================
+      // Usage log
+      // ===================================================
+
+      try {
+        await logAIUsage({
+          userId:
+            user.id,
+          shopId:
+            shop.id,
+          productId:
+            product.id,
+          operation:
+            "edit_design",
+          model:
+            generated?.model || null,
+          provider: generated?.provider ?? null,
+          inputTokens: generated?.usage?.input_tokens ?? null,
+          outputTokens: generated?.usage?.output_tokens ?? null,
+          totalTokens: generated?.usage?.total_tokens ?? null,
+          status: "completed",
+          metadata: {
+            usage_scope: "provider_generation",
+            provider_request_id: generated?.request_id ?? null,
+            image_size: generated?.size ?? null,
+            requested_quality: generated?.requested_quality ?? null,
+            image_quality: generated?.quality ?? null,
+            input_image_tokens: generated?.usage?.input_tokens_details?.image_tokens ?? null,
+            input_text_tokens: generated?.usage?.input_tokens_details?.text_tokens ?? null,
+            output_image_tokens: generated?.usage?.output_tokens_details?.image_tokens ?? null,
+            output_text_tokens: generated?.usage?.output_tokens_details?.text_tokens ?? null,
+            design_id:
+              design.id,
+            template:
+              template ||
+              template_id ||
+              null,
+            mode:
+              mode || "simple",
+            style:
+              style ||
+              "professional",
+            background:
+              background ||
+              "clean",
+            format:
+              format || "1:1",
+            points_transaction_id:
+              pointsTransactionId,
+            points_charged:
+              pointsResult.data
+                ?.points_charged ||
+              0,
+          },
+        });
+      } catch (usageError) {
+        console.error(
+          "Edit usage logging error:",
+          usageError
+        );
+      }
+
+      // ===================================================
       // Validate result
       // ===================================================
 
@@ -1301,58 +1367,6 @@ export async function POST(request) {
               null,
           },
           { status: 500 }
-        );
-      }
-
-      // ===================================================
-      // Usage log
-      // ===================================================
-
-      try {
-        await logAIUsage({
-          userId:
-            user.id,
-          shopId:
-            shop.id,
-          productId:
-            product.id,
-          operation:
-            "edit_design",
-          model:
-            generated?.model ||
-            generated?.provider ||
-            "design-engine",
-          status:
-            "completed",
-          metadata: {
-            design_id:
-              design.id,
-            template:
-              template ||
-              template_id ||
-              null,
-            mode:
-              mode || "simple",
-            style:
-              style ||
-              "professional",
-            background:
-              background ||
-              "clean",
-            format:
-              format || "1:1",
-            points_transaction_id:
-              pointsTransactionId,
-            points_charged:
-              pointsResult.data
-                ?.points_charged ||
-              0,
-          },
-        });
-      } catch (usageError) {
-        console.error(
-          "Edit usage logging error:",
-          usageError
         );
       }
 
@@ -1916,6 +1930,68 @@ export async function POST(request) {
     }
 
     // =====================================================
+    // Usage log
+    // =====================================================
+
+    try {
+      await logAIUsage({
+        userId:
+          user.id,
+        shopId:
+          shop.id,
+        productId:
+          product.id,
+        operation:
+          "create_design",
+        model:
+          generated?.model || null,
+        provider: generated?.provider ?? null,
+        inputTokens: generated?.usage?.input_tokens ?? null,
+        outputTokens: generated?.usage?.output_tokens ?? null,
+        totalTokens: generated?.usage?.total_tokens ?? null,
+        status: "completed",
+        metadata: {
+          usage_scope: "provider_generation",
+          provider_request_id: generated?.request_id ?? null,
+          image_size: generated?.size ?? null,
+          requested_quality: generated?.requested_quality ?? null,
+          image_quality: generated?.quality ?? null,
+          input_image_tokens: generated?.usage?.input_tokens_details?.image_tokens ?? null,
+          input_text_tokens: generated?.usage?.input_tokens_details?.text_tokens ?? null,
+          output_image_tokens: generated?.usage?.output_tokens_details?.image_tokens ?? null,
+          output_text_tokens: generated?.usage?.output_tokens_details?.text_tokens ?? null,
+          design_id:
+            design.id,
+          template:
+            template ||
+            template_id ||
+            null,
+          mode:
+            mode || "simple",
+          style:
+            style ||
+            "professional",
+          background:
+            background ||
+            "clean",
+          format:
+            format || "1:1",
+          points_transaction_id:
+            pointsTransactionId,
+          points_charged:
+            pointsResult.data
+              ?.points_charged ||
+            0,
+        },
+      });
+    } catch (usageError) {
+      console.error(
+        "AI usage logging error:",
+        usageError
+      );
+    }
+
+    // =====================================================
     // Resolve generated URL
     // =====================================================
 
@@ -2278,58 +2354,6 @@ export async function POST(request) {
             null,
         },
         { status: 500 }
-      );
-    }
-
-    // =====================================================
-    // Usage log
-    // =====================================================
-
-    try {
-      await logAIUsage({
-        userId:
-          user.id,
-        shopId:
-          shop.id,
-        productId:
-          product.id,
-        operation:
-          "create_design",
-        model:
-          generated?.model ||
-          generated?.provider ||
-          "design-engine",
-        status:
-          "completed",
-        metadata: {
-          design_id:
-            design.id,
-          template:
-            template ||
-            template_id ||
-            null,
-          mode:
-            mode || "simple",
-          style:
-            style ||
-            "professional",
-          background:
-            background ||
-            "clean",
-          format:
-            format || "1:1",
-          points_transaction_id:
-            pointsTransactionId,
-          points_charged:
-            pointsResult.data
-              ?.points_charged ||
-            0,
-        },
-      });
-    } catch (usageError) {
-      console.error(
-        "AI usage logging error:",
-        usageError
       );
     }
 
