@@ -78,7 +78,6 @@ function isProductUnclear(product) {
 // =========================================================
 
 async function refundPoints({
-  supabaseAuth,
   transactionId,
   userId,
   shopId,
@@ -88,7 +87,7 @@ async function refundPoints({
   stage,
   errorMessage,
 }) {
-  if (!transactionId) {
+  if (!transactionId || !userId) {
     return {
       success: false,
       refunded: false,
@@ -101,9 +100,11 @@ async function refundPoints({
     const {
       data,
       error,
-    } = await supabaseAuth.rpc(
-      "refund_operation_points",
+    } = await supabaseAdmin.rpc(
+      "refund_operation_points_secure",
       {
+        p_user_id:
+          userId,
         p_transaction_id:
           transactionId,
 
@@ -875,7 +876,6 @@ export async function POST(request) {
 
         const refundResult =
           await refundPoints({
-            supabaseAuth,
             transactionId:
               pointsTransactionId,
             userId,
@@ -1043,7 +1043,6 @@ export async function POST(request) {
 
       const refundResult =
         await refundPoints({
-          supabaseAuth,
           transactionId:
             pointsTransactionId,
           userId,
@@ -1128,7 +1127,6 @@ export async function POST(request) {
 
       const refundResult =
         await refundPoints({
-          supabaseAuth,
           transactionId:
             pointsTransactionId,
           userId,
@@ -1242,7 +1240,6 @@ export async function POST(request) {
     if (!generatedImageUrl) {
       const refundResult =
         await refundPoints({
-          supabaseAuth,
           transactionId:
             pointsTransactionId,
           userId,
@@ -1314,7 +1311,6 @@ export async function POST(request) {
 
       const refundResult =
         await refundPoints({
-          supabaseAuth,
           transactionId:
             pointsTransactionId,
           userId,
@@ -1377,7 +1373,6 @@ export async function POST(request) {
 
       const refundResult =
         await refundPoints({
-          supabaseAuth,
           transactionId:
             pointsTransactionId,
           userId,
@@ -1466,7 +1461,6 @@ export async function POST(request) {
 
       const refundResult =
         await refundPoints({
-          supabaseAuth,
           transactionId:
             pointsTransactionId,
           userId,
@@ -1539,7 +1533,6 @@ export async function POST(request) {
     if (!publicUrl) {
       const refundResult =
         await refundPoints({
-          supabaseAuth,
           transactionId:
             pointsTransactionId,
           userId,
@@ -1643,7 +1636,6 @@ export async function POST(request) {
 
       const refundResult =
         await refundPoints({
-          supabaseAuth,
           transactionId:
             pointsTransactionId,
           userId,
@@ -1816,7 +1808,6 @@ export async function POST(request) {
     ) {
       refundResult =
         await refundPoints({
-          supabaseAuth,
           transactionId:
             pointsTransactionId,
           userId,
