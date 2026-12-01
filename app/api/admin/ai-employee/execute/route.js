@@ -329,6 +329,34 @@ async function githubWrite(
   );
 }
 
+// Local content guard: reject suspected credentials without exposing their values.
+function assertSafeFileContent(content) {
+  if (typeof content !== "string" || content.includes("\u0000")) {
+    throw new Error("محتوى الملف غير صالح للقراءة النصية.");
+  }
+  const knownSecrets = [
+    "OPENAI_API_KEY", "GITHUB_TOKEN", "SUPABASE_SERVICE_ROLE_KEY",
+    "RUNWAYML_API_SECRET", "VERCEL_TOKEN", "DATABASE_URL", "POSTGRES_PASSWORD",
+    "STRIPE_SECRET_KEY", "SUPABASE_SECRET_KEY",
+  ].map(name => process.env[name]).filter(value => typeof value === "string" && value.length >= 8);
+  const patterns = [
+    /\bsk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{20,}\b/,
+    /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/,
+    /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/,
+    /\bsb_secret_[A-Za-z0-9_-]{10,}\b/,
+    /\b(?:sk_live|rk_live)_[A-Za-z0-9]{16,}\b/,
+    /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/,
+    /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{10,}\b/,
+    /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|https?):\/\/[^\s/@:]+:[^\s/@]+@/i,
+    /\bBearer\s+[A-Za-z0-9_.~-]{20,}/i,
+    /\b(?:[A-Za-z0-9_]*(?:API_KEY|API_SECRET|ACCESS_TOKEN|REFRESH_TOKEN|SERVICE_ROLE_KEY|PRIVATE_KEY|CLIENT_SECRET|PASSWORD|SECRET_KEY|AUTH_TOKEN|GITHUB_TOKEN|DATABASE_URL|apiKey|apiSecret|accessToken|clientSecret|privateKey)[A-Za-z0-9_]*)["']?\s*[:=]\s*["'`][^"'`\r\n]{8,}["'`]/i,
+    /^\s*(?:export\s+)?[A-Za-z0-9_]*(?:API_KEY|API_SECRET|TOKEN|PASSWORD|SECRET_KEY|SERVICE_ROLE_KEY)\s*=\s*[A-Za-z0-9_+\/=-]{8,}\s*$/im,
+  ];
+  if (knownSecrets.some(value => content.includes(value)) || patterns.some(pattern => pattern.test(content))) {
+    throw new Error("تم رفض محتوى الملف لوجود بيانات حساسة محتملة.");
+  }
+}
+
 async function githubReadFile(path) {
   if (!path || normalizePath(path) !== path) {
     throw new Error("الوصول إلى هذا المسار غير مسموح.");
@@ -350,6 +378,7 @@ async function githubReadFile(path) {
     throw new Error("حجم الملف غير مطابق.");
   }
   const content = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  assertSafeFileContent(content);
   return { path, sha: data.sha, content, size: bytes.length };
 }
 
@@ -1725,7 +1754,9 @@ export async function POST(
           if (blob?.sha !== item.sha || blob.encoding !== "base64" || blob.size !== item.size || typeof blob.content !== "string" || blob.content.length > maxBytes * 2 + 100) throw new Error("استجابة ملف غير صالحة.");
           const bytes = Buffer.from(blob.content, "base64");
           if (bytes.length !== item.size || bytes.length > maxBytes) throw new Error("حجم الملف غير مطابق.");
-          return { path: filePath, content: new TextDecoder("utf-8", { fatal: true }).decode(bytes), commit_sha: commit };
+          const content = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+          assertSafeFileContent(content);
+          return { path: filePath, content, commit_sha: commit };
         },
       });
       if (!analysis.scanned.length) throw new Error("لم يتم تحليل أي ملف بنجاح.");
@@ -2328,6 +2359,8 @@ export async function POST(
           `الملف الجديد أكبر من الحد المسموح: ${MAX_FILE_SIZE} bytes.`
         );
       }
+
+      assertSafeFileContent(newContent);
 
       const preview =
         buildEditPreview(
