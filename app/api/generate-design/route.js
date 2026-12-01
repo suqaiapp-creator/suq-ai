@@ -52,12 +52,12 @@ async function getAuthenticatedClient() {
 // =========================================================
 
 async function refundDesignPoints(
-  supabaseAuth,
+  userId,
   transactionId,
   reason,
   metadata = {}
 ) {
-  if (!transactionId) {
+  if (!userId || !transactionId) {
     return {
       success: false,
       refunded: false,
@@ -65,9 +65,10 @@ async function refundDesignPoints(
     };
   }
 
-  const { data, error } = await supabaseAuth.rpc(
-    "refund_operation_points",
+  const { data, error } = await supabaseAdmin.rpc(
+    "refund_operation_points_secure",
     {
+      p_user_id: userId,
       p_transaction_id: transactionId,
       p_reason: reason,
       p_metadata: metadata,
@@ -794,7 +795,7 @@ export async function POST(request) {
       if (generatingError) {
         const refundResult =
           await refundDesignPoints(
-            supabaseAuth,
+            user.id,
             pointsTransactionId,
             "استرجاع نقطة بسبب فشل بدء تعديل التصميم",
             {
@@ -881,7 +882,7 @@ export async function POST(request) {
 
         const refundResult =
           await refundDesignPoints(
-            supabaseAuth,
+            user.id,
             pointsTransactionId,
             "استرجاع نقطة بسبب فشل تعديل التصميم",
             {
@@ -1007,7 +1008,7 @@ export async function POST(request) {
       if (!generatedUrl) {
         const refundResult =
           await refundDesignPoints(
-            supabaseAuth,
+            user.id,
             pointsTransactionId,
             "استرجاع نقطة بسبب عدم وجود نتيجة لتعديل التصميم",
             {
@@ -1062,7 +1063,7 @@ export async function POST(request) {
 
         const refundResult =
           await refundDesignPoints(
-            supabaseAuth,
+            user.id,
             pointsTransactionId,
             "استرجاع نقطة بسبب فشل تحميل التصميم المعدل",
             {
@@ -1106,7 +1107,7 @@ export async function POST(request) {
 
         const refundResult =
           await refundDesignPoints(
-            supabaseAuth,
+            user.id,
             pointsTransactionId,
             "استرجاع نقطة بسبب فشل تحميل الصورة المعدلة",
             {
@@ -1179,7 +1180,7 @@ export async function POST(request) {
 
         const refundResult =
           await refundDesignPoints(
-            supabaseAuth,
+            user.id,
             pointsTransactionId,
             "استرجاع نقطة بسبب فشل حفظ التصميم المعدل",
             {
@@ -1236,7 +1237,7 @@ export async function POST(request) {
       if (!publicUrl) {
         const refundResult =
           await refundDesignPoints(
-            supabaseAuth,
+            user.id,
             pointsTransactionId,
             "استرجاع نقطة بسبب فشل إنشاء رابط التصميم المعدل",
             {
@@ -1316,7 +1317,7 @@ export async function POST(request) {
 
         const refundResult =
           await refundDesignPoints(
-            supabaseAuth,
+            user.id,
             pointsTransactionId,
             "استرجاع نقطة بسبب فشل حفظ نتيجة تعديل التصميم",
             {
@@ -1790,7 +1791,7 @@ export async function POST(request) {
     if (generatingError) {
       const refundResult =
         await refundDesignPoints(
-          supabaseAuth,
+          user.id,
           pointsTransactionId,
           "استرجاع نقاط بسبب فشل بدء عملية التصميم",
           {
@@ -1877,7 +1878,7 @@ export async function POST(request) {
 
       const refundResult =
         await refundDesignPoints(
-          supabaseAuth,
+          user.id,
           pointsTransactionId,
           "استرجاع نقاط بسبب فشل إنشاء التصميم",
           {
@@ -2003,7 +2004,7 @@ export async function POST(request) {
     if (!generatedUrl) {
       const refundResult =
         await refundDesignPoints(
-          supabaseAuth,
+          user.id,
           pointsTransactionId,
           "استرجاع نقاط بسبب عدم وجود نتيجة للتصميم",
           {
@@ -2058,7 +2059,7 @@ export async function POST(request) {
 
       const refundResult =
         await refundDesignPoints(
-          supabaseAuth,
+          user.id,
           pointsTransactionId,
           "استرجاع نقاط بسبب فشل تحميل صورة التصميم",
           {
@@ -2102,7 +2103,7 @@ export async function POST(request) {
 
       const refundResult =
         await refundDesignPoints(
-          supabaseAuth,
+          user.id,
           pointsTransactionId,
           "استرجاع نقاط بسبب فشل تحميل الصورة الناتجة",
           {
@@ -2175,7 +2176,7 @@ export async function POST(request) {
 
       const refundResult =
         await refundDesignPoints(
-          supabaseAuth,
+          user.id,
           pointsTransactionId,
           "استرجاع نقاط بسبب فشل حفظ صورة التصميم",
           {
@@ -2232,7 +2233,7 @@ export async function POST(request) {
     if (!publicUrl) {
       const refundResult =
         await refundDesignPoints(
-          supabaseAuth,
+          user.id,
           pointsTransactionId,
           "استرجاع نقاط بسبب فشل إنشاء رابط التصميم",
           {
@@ -2303,7 +2304,7 @@ export async function POST(request) {
     if (completeError) {
       const refundResult =
         await refundDesignPoints(
-          supabaseAuth,
+          user.id,
           pointsTransactionId,
           "استرجاع نقاط بسبب فشل حفظ نتيجة التصميم",
           {
@@ -2333,174 +2334,3 @@ export async function POST(request) {
         shopId:
           shop.id,
         productId:
-          product.id,
-        designId:
-          design.id,
-        errorMessage:
-          completeError.message,
-        stage:
-          "complete_design",
-      });
-
-      return NextResponse.json(
-        {
-          success: false,
-          error:
-            "تعذر حفظ نتيجة التصميم",
-          pointsRefunded:
-            !!refundResult?.refunded,
-          refundTransactionId:
-            refundResult?.refund_transaction_id ||
-            null,
-        },
-        { status: 500 }
-      );
-    }
-
-    // =====================================================
-    // Activity
-    // =====================================================
-
-    try {
-      await supabaseAdmin
-        .from("activity_logs")
-        .insert({
-          user_id:
-            user.id,
-          shop_id:
-            shop.id,
-          action:
-            "design_generated",
-          entity_type:
-            "ad_image",
-          entity_id:
-            design.id,
-          description:
-            "تم إنشاء التصميم بنجاح",
-          metadata: {
-            product_id:
-              product.id,
-            design_id:
-              design.id,
-            points_charged:
-              pointsResult.data
-                ?.points_charged ||
-              0,
-            points_transaction_id:
-              pointsTransactionId,
-          },
-        });
-    } catch (activityError) {
-      console.error(
-        "Activity success log error:",
-        activityError
-      );
-    }
-
-    // =====================================================
-    // Create success
-    // =====================================================
-
-    return NextResponse.json({
-      success: true,
-      operation:
-        "create_design",
-      design:
-        completedDesign,
-      image_url:
-        publicUrl,
-      pointsCharged:
-        pointsResult.data
-          ?.points_charged ||
-        0,
-      pointsBalance:
-        pointsResult.data
-          ?.balance_after ??
-        null,
-      pointsTransactionId,
-      pointsRefunded:
-        false,
-    });
-  } catch (error) {
-    console.error(
-      "Generate/edit design unexpected error:",
-      error
-    );
-
-    // =====================================================
-    // Unexpected refund
-    // =====================================================
-
-    let refundResult = null;
-
-    if (
-      user?.id &&
-      pointsTransactionId
-    ) {
-      try {
-        const supabaseAuth =
-          await getAuthenticatedClient();
-
-        refundResult =
-          await refundDesignPoints(
-            supabaseAuth,
-            pointsTransactionId,
-            operation ===
-              "edit_design"
-              ? "استرجاع نقطة بسبب خطأ غير متوقع أثناء تعديل التصميم"
-              : "استرجاع نقاط بسبب خطأ غير متوقع أثناء إنشاء التصميم",
-            {
-              design_id:
-                design?.id ||
-                null,
-              product_id:
-                product?.id ||
-                null,
-              stage:
-                "unexpected_error",
-              operation,
-              error:
-                error?.message ||
-                "Unexpected design error",
-            }
-          );
-      } catch (refundError) {
-        console.error(
-          "Unexpected refund error:",
-          refundError
-        );
-      }
-    }
-
-    // =====================================================
-    // Mark failed
-    // =====================================================
-
-    if (design?.id) {
-      await markDesignFailed({
-        designId:
-          design.id,
-        errorMessage:
-          error?.message ||
-          "حدث خطأ غير متوقع",
-        errorCode:
-          "UNEXPECTED_ERROR",
-      });
-    }
-
-    return NextResponse.json(
-      {
-        success: false,
-        error:
-          error?.message ||
-          "حدث خطأ غير متوقع أثناء عملية التصميم",
-        pointsRefunded:
-          !!refundResult?.refunded,
-        refundTransactionId:
-          refundResult?.refund_transaction_id ||
-          null,
-      },
-      { status: 500 }
-    );
-  }
-}
