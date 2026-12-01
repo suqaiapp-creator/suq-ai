@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
-import { askWalm, getWalmBrainInfo } from "../../../../../lib/ai-employee/brain";
+import { askWalm, getWalmBrainInfo, protectChatText } from "../../../../../lib/ai-employee/brain";
 import { createConversationStore } from "../../../../../lib/ai-employee/conversations";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
-// SUQ AI - WALM CHAT API v2.2.0
+// SUQ AI - WALM CHAT API v2.3.0
 const MAX_REQUEST_BYTES = 128000;
 const MAX_MESSAGE_LENGTH = 8000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -50,7 +50,7 @@ export async function GET() {
     const auth = await authorizeRequest();
     if (!auth.authorized) return failure(auth.error, auth.status);
     return json({ success: true, brain: getWalmBrainInfo(), access,
-      chat_api_version: "2.2.0", memory: { supported: true, legacy_supported: false, server_history: true } });
+      chat_api_version: "2.3.0", memory: { supported: true, legacy_supported: false, server_history: true, sensitive_message_rejection: true } });
   } catch (error) {
     console.error("Walm brain status error:", error?.name || "UnknownError");
     return failure("تعذر التحقق من حالة عقل والم.", 500);
@@ -157,7 +157,14 @@ export async function POST(request) {
     const message = typeof body.message === "string" ? body.message.trim() : "";
     if (!message) return failure("اكتب رسالتك أولاً.", 400);
     if (message.length > MAX_MESSAGE_LENGTH) return failure("الرسالة طويلة جداً.", 400);
-    return await persistentChat(auth, body, message);
+    // Reject detected secrets before reservation, hashing, model calls or storage.
+    // Do not collapse distinct original messages into the same redacted hash.
+    const protectedMessage = protectChatText(message);
+    if (protectedMessage.redacted_count !== 0 || protectedMessage.content !== message) {
+      return failure("تم رفض الرسالة لوجود بيانات حساسة محتملة. احذف الأسرار وأرسل رسالة جديدة.", 400,
+        { openai_used: false, database_write_used: false, sensitive_content_rejected: true });
+    }
+    return await persistentChat(auth, body, protectedMessage.content);
   } catch (error) {
     console.error("Walm chat error:", { name: error?.name || "UnknownError", status: error?.status || null, code: error?.code || null });
     if (error?.status === 429) return failure("خدمة الذكاء الاصطناعي مشغولة أو بلغ الحساب حد الاستخدام.", 429);
