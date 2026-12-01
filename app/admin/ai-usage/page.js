@@ -6,7 +6,11 @@ import { createClient } from "../../../lib/supabase/client";
 
 export default function AdminAIUsagePage() {
   const router = useRouter();
-  const supabase = createClient();
+  const supabase = useMemo(() => createClient(), []);
+  const [authorized, setAuthorized] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [period, setPeriod] = useState("all");
+  const [recordCount, setRecordCount] = useState(null);
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -23,6 +27,8 @@ export default function AdminAIUsagePage() {
 
   async function loadData(isRefresh = false) {
     try {
+      setAuthorized(false);
+      setLoadError("");
       if (isRefresh) {
         setRefreshing(true);
       } else {
@@ -49,20 +55,21 @@ export default function AdminAIUsagePage() {
 
       if (
         adminError ||
-        !adminProfile?.is_super_admin
+        !adminProfile?.is_super_admin ||
+        adminProfile.account_status !== "active"
       ) {
         router.replace("/dashboard");
         return;
       }
 
       const [
-        { data: usageData, error: usageError },
+        { data: usageData, error: usageError, count },
         { data: profilesData },
         { data: shopsData },
       ] = await Promise.all([
         supabase
           .from("ai_usage")
-          .select("*")
+          .select("*", { count: "exact" })
           .order("created_at", {
             ascending: false,
           })
@@ -84,13 +91,15 @@ export default function AdminAIUsagePage() {
       }
 
       setUsage(usageData || []);
+      setRecordCount(count);
+      setSelectedUsage(null);
+      setAuthorized(true);
       setProfiles(profilesData || []);
       setShops(shopsData || []);
     } catch (error) {
-      console.error(
-        "Admin AI usage error:",
-        error
-      );
+      setLoadError("تعذر تحميل البيانات. حاول التحديث.");
+      setUsage([]);
+      setSelectedUsage(null);
 
       alert(
         error?.message ||
@@ -192,23 +201,25 @@ export default function AdminAIUsagePage() {
   }
 
   function getCost(row) {
-    const value = firstValue(
-      row,
-      [
-        "cost",
-        "estimated_cost",
-        "cost_usd",
-        "amount",
-        "price",
-      ],
-      0
-    );
+    const raw = row.estimated_cost;
+    if (raw == null || raw === "" || typeof raw === "boolean") return null;
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n < 0 || row.metadata?.cost_status === "unknown") return null;
+    // Legacy zero estimates are not evidence of free generation.
+    if (n === 0 && !["estimated", "actual", "verified"].includes(row.metadata?.cost_status)) return null;
+    return n;
+  }
 
-    const number = Number(value);
-
-    return Number.isFinite(number)
-      ? number
-      : 0;
+  function money(n) { return n == null ? "غير معروفة" : `$${n.toFixed(4)}`; }
+  function aed(n) { return n == null ? "غير معروفة" : `${(n * 3.6725).toFixed(4)} د.إ`; }
+  function dayKey(value) {
+    const d = new Date(value);
+    return Number.isFinite(d.getTime()) ? new Intl.DateTimeFormat("en-CA", {timeZone:"Asia/Dubai",year:"numeric",month:"2-digit",day:"2-digit"}).format(d) : "";
+  }
+  function costSummary(rows) {
+    let cost = 0, known = 0, unknown = 0;
+    for (const row of rows) { const n = getCost(row); if (n === null) unknown++; else {cost += n; known++;} }
+    return {cost: known ? cost : null, known, unknown, count: rows.length};
   }
 
   function getTokens(row) {
@@ -487,8 +498,11 @@ export default function AdminAIUsagePage() {
         ).toLowerCase() ===
           statusFilter;
 
+      const today = dayKey(Date.now());
+      const date = dayKey(row.created_at);
+      const matchesPeriod = period === "all" || (period === "today" ? date === today : date.slice(0,7) === today.slice(0,7));
       return (
-        matchesSearch &&
+        matchesPeriod && matchesSearch &&
         matchesProvider &&
         matchesStatus
       );
@@ -498,14 +512,15 @@ export default function AdminAIUsagePage() {
     search,
     providerFilter,
     statusFilter,
+    period,
     profileMap,
     shopMap,
   ]);
 
   const stats = useMemo(() => {
-    const total = usage.length;
+    const total = filteredUsage.length;
 
-    const successful = usage.filter(
+    const successful = filteredUsage.filter(
       (row) => {
         const value =
           String(
@@ -521,7 +536,7 @@ export default function AdminAIUsagePage() {
       }
     ).length;
 
-    const failed = usage.filter(
+    const failed = filteredUsage.filter(
       (row) => {
         const value =
           String(
@@ -535,7 +550,7 @@ export default function AdminAIUsagePage() {
       }
     ).length;
 
-    const processing = usage.filter(
+    const processing = filteredUsage.filter(
       (row) => {
         const value =
           String(
@@ -550,26 +565,26 @@ export default function AdminAIUsagePage() {
       }
     ).length;
 
-    const totalCost = usage.reduce(
+    const totalCost = filteredUsage.reduce(
       (sum, row) =>
-        sum + getCost(row),
+        sum + (getCost(row) ?? 0),
       0
     );
 
-    const totalTokens = usage.reduce(
+    const totalTokens = filteredUsage.reduce(
       (sum, row) =>
         sum + getTokens(row),
       0
     );
 
-    const totalCredits = usage.reduce(
+    const totalCredits = filteredUsage.reduce(
       (sum, row) =>
         sum + getCredits(row),
       0
     );
 
     const runwayCount =
-      usage.filter((row) => {
+      filteredUsage.filter((row) => {
         const provider =
           getProviderKey(row);
 
@@ -579,7 +594,7 @@ export default function AdminAIUsagePage() {
       }).length;
 
     const openaiCount =
-      usage.filter((row) => {
+      filteredUsage.filter((row) => {
         const provider =
           getProviderKey(row);
 
@@ -599,7 +614,26 @@ export default function AdminAIUsagePage() {
       runwayCount,
       openaiCount,
     };
-  }, [usage]);
+  }, [filteredUsage]);
+
+  const financial = useMemo(() => {
+    const today = dayKey(Date.now());
+    const groups = (key) => {
+      const map = new Map();
+      filteredUsage.forEach(row => { const k = key(row); if (!map.has(k)) map.set(k, []); map.get(k).push(row); });
+      return Array.from(map, ([name, rows]) => ({name, ...costSummary(rows)}));
+    };
+    const transactions = new Map();
+    filteredUsage.forEach(row => {
+      const m = row.metadata || {};
+      const id = m.points_transaction_id;
+      const n = Number(m.points_charged);
+      if (id && m.points_charged != null && Number.isFinite(n) && n >= 0) transactions.set(id, Math.max(transactions.get(id) || 0, n));
+    });
+    return { ...costSummary(filteredUsage), today:costSummary(usage.filter(r=>dayKey(r.created_at)===today)), month:costSummary(usage.filter(r=>dayKey(r.created_at).slice(0,7)===today.slice(0,7))), providers:groups(getProviderKey), operations:groups(getOperation), points:Array.from(transactions.values()).reduce((a,b)=>a+b,0), transactions:transactions.size };
+  }, [filteredUsage, usage]);
+
+  if (!loading && !authorized) return <main dir="rtl" style={{padding:24}}><p>{loadError || "جاري التحقق من الصلاحيات..."}</p><button onClick={()=>loadData(true)}>تحديث</button></main>;
 
   if (loading) {
     return (
@@ -793,6 +827,17 @@ export default function AdminAIUsagePage() {
           </div>
         </section>
 
+        <section style={{background:"white",border:"1px solid #dcfce7",borderRadius:20,padding:20,marginBottom:20}}>
+          <h2 style={{color:"#14532d",marginTop:0}}>ملخص التكاليف</h2>
+          <p>السجلات المحملة: {usage.length} من {recordCount ?? "عدد غير معلوم"}. الحد الأقصى 1000 سجل؛ المجاميع ليست فاتورة شاملة.</p>
+          <p>التكاليف تقديرية أو مسجلة، ولا تشمل العمليات غير المسجلة أو المصروفات الأخرى. لا تتوفر مطابقة الفواتير أو الإيرادات أو صافي الأرباح بعد.</p>
+          <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(180px,1fr))",gap:12}}>
+            {[["التكلفة المعروفة للفلاتر",financial],["اليوم (الإمارات)",financial.today],["الشهر (الإمارات)",financial.month]].map(([label,v])=><div key={label} style={{background:"#f0fdf4",padding:14,borderRadius:12}}><strong>{label}</strong><p>{money(v.cost)} · {aed(v.cost)}</p><small>معروفة: {v.known} | مجهولة: {v.unknown}</small></div>)}
+            <div style={{background:"#f0fdf4",padding:14,borderRadius:12}}><strong>النقاط المسجلة (إجمالي الخصم)</strong><p>{financial.transactions ? financial.points : "غير متاحة"}</p><small>حسب معرفات المعاملات الفريدة؛ لا يشمل الاسترجاع ولا يمثل صافي الخصم.</small></div>
+          </div>
+          <label style={{display:"block",marginTop:16}}>الفترة: <select value={period} onChange={e=>setPeriod(e.target.value)}><option value="all">كل السجلات المحملة</option><option value="today">اليوم</option><option value="month">الشهر الحالي</option></select></label>
+          {[ ["حسب المزود",financial.providers],["حسب العملية",financial.operations] ].map(([label,rows])=><div key={label} style={{marginTop:20}}><h3>{label}</h3><div style={{overflowX:"auto"}}><table style={{width:"100%",textAlign:"right",borderCollapse:"collapse"}}><thead><tr>{["الاسم","العمليات","USD","AED","مجهولة"].map(x=><th key={x} style={{padding:8}}>{x}</th>)}</tr></thead><tbody>{rows.map(r=><tr key={r.name}>{[r.name,r.count,money(r.cost),aed(r.cost),r.unknown].map((v,i)=><td key={i} style={{padding:8,borderTop:"1px solid #e5e7eb"}}>{v}</td>)}</tr>)}</tbody></table></div></div>)}
+        </section>
         {/* Main stats */}
         <section
           style={{
@@ -853,9 +898,7 @@ export default function AdminAIUsagePage() {
               title:
                 "التكلفة التقديرية",
               value:
-                `$${stats.totalCost.toFixed(
-                  4
-                )}`,
+                money(financial.cost),
               color:
                 "#1d4ed8",
               background:
@@ -1083,7 +1126,7 @@ export default function AdminAIUsagePage() {
             style={{
               display: "grid",
               gridTemplateColumns:
-                "minmax(220px, 1fr) 220px 220px",
+                "repeat(auto-fit, minmax(180px, 1fr))",
               gap: 12,
             }}
           >
@@ -1542,12 +1585,7 @@ export default function AdminAIUsagePage() {
                               5,
                           }}
                         >
-                          $
-                          {getCost(
-                            row
-                          ).toFixed(
-                            4
-                          )}
+                          {money(getCost(row))}
                         </div>
 
                         <div
@@ -1722,9 +1760,13 @@ export default function AdminAIUsagePage() {
                 ],
                 [
                   "التكلفة",
-                  `$${getCost(
-                    selectedUsage
-                  ).toFixed(4)}`,
+                  money(getCost(selectedUsage)),
+                ],
+                ["التكلفة بالدرهم", aed(getCost(selectedUsage))],
+                ["مصدر التسعير", selectedUsage.metadata?.pricing_source || "غير محدد"],
+                ["حالة التكلفة", getCost(selectedUsage) === null ? "مجهولة" : "مسجلة / تقديرية"],
+                ["معرف مهمة المزود", selectedUsage.metadata?.provider_task_id || "—"],
+                ["معرف العملية", selectedUsage.id,
                 ],
                 [
                   "Tokens",
