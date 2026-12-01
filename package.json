@@ -14,6 +14,8 @@
     "@supabase/supabase-js": "^2.57.0",
     "@supabase/ssr": "^0.7.0",
     "openai": "^6.9.0",
-    "sharp": "^0.34.5"
+    "sharp": "^0.34.5",
+    "@fontsource/noto-sans-arabic": "^5.2.0",
+    "@fontsource/noto-sans": "^5.2.0"
   }
 }
