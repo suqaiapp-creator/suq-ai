@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
 import OpenAI from "openai";
+import { createServerClient } from "@supabase/ssr";
+import { cookies } from "next/headers";
+import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { logAIUsage } from "../../../lib/ai-usage";
 
@@ -18,12 +21,49 @@ const supabaseAdmin = createClient(
   }
 );
 
+export const runtime = "nodejs";
+
 export async function POST(request) {
+  let userId = null, shopId = null, productId = null;
+  let response = null, attempted = false, logged = false;
+  const operationReferenceId = randomUUID();
+  async function recordUsage(status, reason, metadata = {}) {
+    if (!attempted || logged) return;
+    logged = true;
+    const usage = response?.usage;
+    const calls = Array.isArray(response?.output)
+      ? response.output.filter(item => item.type === "web_search_call").length : null;
+    await logAIUsage({
+      userId, shopId, productId, operation: "product_analysis",
+      provider: "openai", model: "gpt-5-mini", status,
+      inputTokens: usage?.input_tokens ?? null,
+      outputTokens: usage?.output_tokens ?? null,
+      totalTokens: usage?.total_tokens ?? null,
+      metadata: {
+        ...metadata, source: "analyze-product", reason,
+        operation_reference_id: operationReferenceId,
+        response_id: response?.id ?? null,
+        response_model: response?.model ?? null,
+        cached_input_tokens: usage?.input_tokens_details?.cached_tokens ?? null,
+        web_search_calls: calls, web_search_cost_usd: null,
+        total_provider_cost_complete: false,
+        cost_scope: "token_estimate_only_excludes_search_fees",
+      },
+    });
+  }
   try {
+    const cookieStore = await cookies();
+    const auth = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL,
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, {
+        cookies: { getAll: () => cookieStore.getAll(), setAll() {} },
+      });
+    const { data: { user }, error: authError } = await auth.auth.getUser();
+    if (authError || !user) return NextResponse.json({ error: "يجب تسجيل الدخول أولاً" }, { status: 401 });
+    userId = user.id;
     const body = await request.json();
 
     const {
-      productId = null,
+      productId: requestedProductId = null,
       name = "",
       brand = "",
       category = "",
@@ -49,30 +89,15 @@ export async function POST(request) {
      * -----------------------------------------
      */
 
-    let shopId = null;
-    let userId = null;
-
-    if (productId) {
-      const { data: product, error: productError } =
-        await supabaseAdmin
-          .from("products")
-          .select(
-            `
-              id,
-              shop_id,
-              shops (
-                id,
-                owner_id
-              )
-            `
-          )
-          .eq("id", productId)
-          .maybeSingle();
-
-      if (!productError && product) {
-        shopId = product.shop_id || null;
-        userId = product.shops?.owner_id || null;
+    if (requestedProductId) {
+      const { data: product, error } = await supabaseAdmin.from("products")
+        .select("id, shop_id, shops(id, owner_id)").eq("id", requestedProductId).maybeSingle();
+      if (error) return NextResponse.json({ error: "تعذر التحقق من المنتج" }, { status: 500 });
+      if (!product || product.shops?.owner_id !== userId) {
+        return NextResponse.json({ error: "غير مصرح بتحليل هذا المنتج" }, { status: 403 });
       }
+      productId = product.id;
+      shopId = product.shop_id;
     }
 
     /*
@@ -125,7 +150,8 @@ ${barcode || "غير موجود"}
      * -----------------------------------------
      */
 
-    const response = await openai.responses.create({
+    attempted = true;
+    response = await openai.responses.create({
       model: "gpt-5-mini",
 
       tools: [
@@ -311,21 +337,7 @@ ${barcode || "غير موجود"}
     const resultText = response.output_text;
 
     if (!resultText) {
-      await logAIUsage({
-        userId,
-        shopId,
-        productId,
-        operation: "product_analysis",
-        model: "gpt-5-mini",
-        status: "failed",
-        inputTokens: response.usage?.input_tokens || 0,
-        outputTokens: response.usage?.output_tokens || 0,
-        totalTokens: response.usage?.total_tokens || 0,
-        metadata: {
-          source: "analyze-product",
-          reason: "empty_output",
-        },
-      });
+      await recordUsage("failed", "empty_output");
 
       return NextResponse.json(
         {
@@ -340,21 +352,7 @@ ${barcode || "غير موجود"}
     try {
       result = JSON.parse(resultText);
     } catch (parseError) {
-      await logAIUsage({
-        userId,
-        shopId,
-        productId,
-        operation: "product_analysis",
-        model: "gpt-5-mini",
-        status: "failed",
-        inputTokens: response.usage?.input_tokens || 0,
-        outputTokens: response.usage?.output_tokens || 0,
-        totalTokens: response.usage?.total_tokens || 0,
-        metadata: {
-          source: "analyze-product",
-          reason: "invalid_json",
-        },
-      });
+      await recordUsage("failed", "invalid_json");
 
       return NextResponse.json(
         {
@@ -370,24 +368,7 @@ ${barcode || "غير موجود"}
      * -----------------------------------------
      */
 
-    await logAIUsage({
-      userId,
-      shopId,
-      productId,
-      operation: "product_analysis",
-      model: "gpt-5-mini",
-      status: "success",
-      inputTokens: response.usage?.input_tokens || 0,
-      outputTokens: response.usage?.output_tokens || 0,
-      totalTokens: response.usage?.total_tokens || 0,
-      estimatedCost: 0,
-      metadata: {
-        source: "analyze-product",
-        barcode: barcode || null,
-        image_used: Boolean(finalImageUrl),
-        confidence: result.confidence || null,
-      },
-    });
+    await recordUsage("success", null, { image_used: Boolean(finalImageUrl), confidence: result.confidence || null });
 
     /*
      * -----------------------------------------
@@ -397,12 +378,12 @@ ${barcode || "غير موجود"}
 
     return NextResponse.json(result);
   } catch (error) {
-    console.error("Analyze product error:", error);
+    console.error("Analyze product error");
+    await recordUsage("failed", "unexpected_error");
 
     return NextResponse.json(
       {
         error:
-          error?.message ||
           "حدث خطأ أثناء تحليل المنتج",
       },
       { status: 500 }
