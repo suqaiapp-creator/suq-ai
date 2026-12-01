@@ -65,7 +65,6 @@ function isProductUnclear(product) {
 // =========================================================
 
 async function refundMarketingPoints({
-  supabaseAuth,
   transactionId,
   userId,
   shopId,
@@ -74,7 +73,7 @@ async function refundMarketingPoints({
   stage,
   errorMessage,
 }) {
-  if (!transactionId) {
+  if (!transactionId || !userId) {
     return {
       success: false,
       refunded: false,
@@ -86,9 +85,10 @@ async function refundMarketingPoints({
     const {
       data: refundResult,
       error: refundError,
-    } = await supabaseAuth.rpc(
-      "refund_operation_points",
+    } = await supabaseAdmin.rpc(
+      "refund_operation_points_secure",
       {
+        p_user_id: userId,
         p_transaction_id: transactionId,
 
         p_reason:
@@ -757,7 +757,6 @@ export async function POST(request) {
 
         const refundResult =
           await refundMarketingPoints({
-            supabaseAuth,
             transactionId:
               pointsTransactionId,
             userId,
@@ -1016,7 +1015,6 @@ ${product.model_number || ""}
 
       const refundResult =
         await refundMarketingPoints({
-          supabaseAuth,
           transactionId:
             pointsTransactionId,
           userId,
@@ -1098,7 +1096,6 @@ ${product.model_number || ""}
     if (!text.trim()) {
       const refundResult =
         await refundMarketingPoints({
-          supabaseAuth,
           transactionId:
             pointsTransactionId,
           userId,
@@ -1178,7 +1175,6 @@ ${product.model_number || ""}
 
       const refundResult =
         await refundMarketingPoints({
-          supabaseAuth,
           transactionId:
             pointsTransactionId,
           userId,
@@ -1253,7 +1249,6 @@ ${product.model_number || ""}
     ) {
       const refundResult =
         await refundMarketingPoints({
-          supabaseAuth,
           transactionId:
             pointsTransactionId,
           userId,
@@ -1393,7 +1388,6 @@ ${product.model_number || ""}
     ) {
       refundResult =
         await refundMarketingPoints({
-          supabaseAuth,
           transactionId:
             pointsTransactionId,
           userId,
