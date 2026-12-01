@@ -87,36 +87,12 @@ function safeLog(
 }
 
 function normalizePath(input) {
-  if (
-    typeof input !== "string"
-  ) {
+  try {
+    const path = normalizeDirectoryPath(input);
+    return path || "";
+  } catch {
     return "";
   }
-
-  let path =
-    input.trim();
-
-  path =
-    path.replace(
-      /^\/+/,
-      ""
-    );
-
-  if (
-    !path ||
-    path.includes("..") ||
-    path.startsWith(".env") ||
-    path.includes("/node_modules/") ||
-    path.startsWith("node_modules/") ||
-    path.includes("/.git/") ||
-    path.startsWith(".git/") ||
-    path.includes("/.vercel/") ||
-    path.startsWith(".vercel/")
-  ) {
-    return "";
-  }
-
-  return path;
 }
 
 function safeLogValue(value) {
@@ -267,14 +243,16 @@ function normalizeDirectoryPath(value = "") {
   if (typeof value !== "string") throw new Error("مسار المجلد غير صالح.");
   const path = value.trim();
   if (path === "" || path === ".") return "";
-  if (path.length > 500 || path.startsWith("/") || /[\\\x00-\x1f\x7f]/.test(path)) {
+  if (path.length > 500 || path.startsWith("/") || path.includes("%") || /[\\\x00-\x1f\x7f]/.test(path)) {
     throw new Error("مسار المجلد غير صالح.");
   }
   if (path.split("/").some(segment => {
     const name = segment.toLowerCase();
     return !name || name === "." || name === ".." ||
       [".git", ".vercel", ".next", "node_modules", ".env", ".npmrc", ".netrc"].includes(name) ||
-      name.startsWith(".env.") || /\.(pem|key|p12|pfx)$/.test(name);
+      name.startsWith(".env.") || name === ".envrc" ||
+      ["id_rsa", "id_ed25519", "credentials.json", "service-account.json"].includes(name) ||
+      /\.(pem|key|p12|pfx|jks|keystore)$/.test(name);
   })) throw new Error("الوصول إلى هذا المسار غير مسموح.");
   return path;
 }
@@ -351,57 +329,28 @@ async function githubWrite(
   );
 }
 
-async function githubReadFile(
-  path
-) {
-  const encodedPath =
-    path
-      .split("/")
-      .map(
-        encodeURIComponent
-      )
-      .join("/");
-
-  const url =
-    `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/contents/${encodedPath}?ref=${encodeURIComponent(
-      GITHUB_BRANCH
-    )}`;
-
-  const data =
-    await githubGet(
-      url
-    );
-
-  if (
-    !data?.content
-  ) {
-    throw new Error(
-      "GitHub لم يرجع محتوى الملف."
-    );
+async function githubReadFile(path) {
+  if (!path || normalizePath(path) !== path) {
+    throw new Error("الوصول إلى هذا المسار غير مسموح.");
   }
-
-  const content =
-    Buffer.from(
-      data.content.replace(
-        /\n/g,
-        ""
-      ),
-      "base64"
-    ).toString(
-      "utf8"
-    );
-
-  return {
-    path,
-    sha:
-      data.sha,
-    content,
-    size:
-      Buffer.byteLength(
-        content,
-        "utf8"
-      ),
-  };
+  const encodedPath = path.split("/").map(encodeURIComponent).join("/");
+  const url = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/contents/${encodedPath}?ref=${encodeURIComponent(GITHUB_BRANCH)}`;
+  const data = await githubRequest(url, {
+    method: "GET", redirect: "error", signal: AbortSignal.timeout(10000),
+  });
+  if (data?.type !== "file" || data.path !== path || data.submodule_git_url ||
+      data.encoding !== "base64" || typeof data.content !== "string" ||
+      !/^[a-f0-9]{40}$/i.test(data.sha || "") ||
+      !Number.isSafeInteger(data.size) || data.size < 0 || data.size > MAX_FILE_SIZE ||
+      data.content.length > MAX_FILE_SIZE * 2 + 100) {
+    throw new Error("استجابة الملف غير صالحة أو حجم الملف غير مسموح.");
+  }
+  const bytes = Buffer.from(data.content.replace(/\n/g, ""), "base64");
+  if (bytes.length !== data.size || bytes.length > MAX_FILE_SIZE) {
+    throw new Error("حجم الملف غير مطابق.");
+  }
+  const content = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  return { path, sha: data.sha, content, size: bytes.length };
 }
 
 /*
@@ -1983,7 +1932,7 @@ export async function POST(
 
     if (!path) {
       throw new Error(
-        "يجب تحديد input_data.path للملف المطلوب."
+        "مسار الملف غير صالح أو غير مسموح."
       );
     }
 
