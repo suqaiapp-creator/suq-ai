@@ -99,7 +99,6 @@ function getVideoPointOperation(duration) {
 // =========================================================
 
 async function refundVideoPoints({
-  supabaseAuth,
   transactionId,
   userId,
   shopId,
@@ -109,7 +108,7 @@ async function refundVideoPoints({
   stage,
   errorMessage,
 }) {
-  if (!transactionId) {
+  if (!transactionId || !userId) {
     return {
       success: false,
       refunded: false,
@@ -123,9 +122,10 @@ async function refundVideoPoints({
       data: refundResult,
       error: refundError,
     } =
-      await supabaseAuth.rpc(
-        "refund_operation_points",
+      await supabaseAdmin.rpc(
+        "refund_operation_points_secure",
         {
+          p_user_id: userId,
           p_transaction_id:
             transactionId,
 
@@ -896,7 +896,6 @@ export async function POST(request) {
 
       const refundResult =
         await refundVideoPoints({
-          supabaseAuth,
 
           transactionId:
             pointsTransactionId,
@@ -970,7 +969,6 @@ export async function POST(request) {
 
       const refundResult =
         await refundVideoPoints({
-          supabaseAuth,
 
           transactionId:
             pointsTransactionId,
@@ -1130,7 +1128,6 @@ export async function POST(request) {
 
       const refundResult =
         await refundVideoPoints({
-          supabaseAuth,
 
           transactionId:
             pointsTransactionId,
@@ -1271,12 +1268,11 @@ export async function POST(request) {
     let refundResult = null;
 
     if (
-      supabaseAuth &&
+      userId &&
       pointsTransactionId
     ) {
       refundResult =
         await refundVideoPoints({
-          supabaseAuth,
 
           transactionId:
             pointsTransactionId,
