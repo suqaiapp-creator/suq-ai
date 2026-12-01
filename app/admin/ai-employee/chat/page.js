@@ -12,7 +12,7 @@ import {
   createClient,
 } from "../../../../lib/supabase/client";
 
-const COMMAND_LINKING_READY = false;
+const COMMAND_LINKING_READY = true;
 const MEMORY_API = "/api/admin/ai-employee/memory";
 
 const GREEN = "#16a34a";
@@ -636,215 +636,55 @@ export default function WalmChatPage() {
    */
 
   async function createCommand(item) {
-    if (
-      commandBusyRef.current ||
-      busyRef.current ||
-      !employeeId ||
-      !item?.proposal ||
-      !COMMAND_LINKING_READY ||
-      !item?.proposal_id ||
-      item.command_id ||
-      submittedProposalsRef.current.has(
-        item.proposal_id
-      )
-    ) {
-      return;
-    }
-
-    const proposal =
-      item.proposal;
-
-    if (
-      !Object.hasOwn(
-        commandLabels,
-        proposal.command_type
-      )
-    ) {
-      updateProposal(
-        item.proposal_id,
-        {
-          command_error:
-            "نوع الأمر غير مدعوم.",
-        }
-      );
-
-      return;
-    }
-
-    if (
-      !proposal.input_data ||
-      typeof proposal.input_data !==
-        "object" ||
-      Array.isArray(
-        proposal.input_data
-      )
-    ) {
-      updateProposal(
-        item.proposal_id,
-        {
-          command_error:
-            "بيانات الأمر غير صالحة.",
-        }
-      );
-
-      return;
-    }
+    if (commandBusyRef.current || busyRef.current || actionBusy ||
+        !COMMAND_LINKING_READY || !memoryReady || !employeeId ||
+        !isUUID(item?.id) || item.role !== "assistant" || item.recovered ||
+        item.conversation_id !== conversationId || !item.proposal ||
+        !executableTypes.includes(item.proposal.command_type) ||
+        item.command_id || item.proposal_consumed_at || item.proposal_command_id ||
+        item.command_uncertain || submittedProposalsRef.current.has(item.id)) return;
 
     commandBusyRef.current = true;
-
-    submittedProposalsRef.current.add(
-      item.proposal_id
-    );
-
+    submittedProposalsRef.current.add(item.id);
     setCreatingCommand(true);
-
-    updateProposal(
-      item.proposal_id,
-      {
-        command_creating: true,
-        command_error: "",
-      }
-    );
-
+    updateProposal(item.proposal_id, { command_creating: true, command_error: "" });
     try {
-      const supabase =
-        createClient();
-
-      const {
-        data,
-        error: rpcError,
-      } = await supabase.rpc(
-        "create_ai_employee_command",
-        {
-          p_ai_employee_id:
-            employeeId,
-
-          p_command:
-            proposal.command ||
-            commandLabels[
-              proposal.command_type
-            ],
-
-          p_command_type:
-            proposal.command_type,
-
-          p_input_data:
-            proposal.input_data,
-        }
+      const supabase = createClient();
+      const { data, error: rpcError } = await supabase.rpc(
+        "create_ai_employee_command_from_message", { p_message_id: item.id }
       );
-
-      if (rpcError) {
-        throw rpcError;
+      if (rpcError) throw rpcError;
+      if (data?.message_id !== item.id) throw new Error("تعذر تأكيد مصدر الأمر.");
+      if (data.success === false && data.command_deleted === true &&
+          data.consumed === true && isUUID(data.original_command_id)) {
+        updateProposal(item.proposal_id, { proposal_command_id: data.original_command_id,
+          command_creating: false, command_uncertain: false });
+        return;
       }
-
-      if (
-        !data?.success ||
-        !data.command_id ||
-        typeof data.requires_approval !==
-          "boolean"
-      ) {
-        throw new Error(
-          data?.error ||
-          "تعذر تأكيد إنشاء الأمر."
-        );
+      if (data.success !== true || data.consumed !== true ||
+          data.conversation_id !== conversationId || !isUUID(data.command_id) ||
+          typeof data.requires_approval !== "boolean" ||
+          typeof data.duplicate !== "boolean" || data.command_created !== !data.duplicate) {
+        throw new Error("تعذر تأكيد ربط الأمر.");
       }
-
-      updateProposal(
-        item.proposal_id,
-        {
-          command_id:
-            data.command_id,
-
-          approval_id:
-            data.approval_id ||
-            null,
-
-          command_status:
-            data.status ||
-            "pending",
-
-          command_requires_approval:
-            data.requires_approval,
-
-          command_approval_status:
-            data.approval_status,
-
-          command_risk_level:
-            data.risk_level,
-
-          command_creating:
-            false,
-
-          command_error: "",
-        }
-      );
-
-      /*
-       * Read the authoritative
-       * command after creation.
-       */
-
+      updateProposal(item.proposal_id, { command_id: data.command_id,
+        proposal_command_id: data.command_id, approval_id: data.approval_id || null,
+        command_status: data.status, command_requires_approval: data.requires_approval,
+        command_approval_status: data.approval_status, command_risk_level: data.risk_level,
+        command_creating: false, command_uncertain: false, command_error: "" });
       try {
-        const command =
-          await loadCommand(
-            data.command_id
-          );
-
-        updateProposal(
-          item.proposal_id,
-          {
-            command_data:
-              command,
-
-            command_status:
-              command.status,
-
-            command_requires_approval:
-              command.requires_approval,
-
-            command_approval_status:
-              command.approval_status,
-
-            command_risk_level:
-              command.risk_level,
-          }
-        );
+        const command = await loadCommand(data.command_id);
+        if (command.ai_employee_id !== employeeId) throw new Error("Employee mismatch");
+        applyCommand(command);
       } catch {
-        updateProposal(
-          item.proposal_id,
-          {
-            command_error:
-              "تم إنشاء الأمر. اضغط تحديث الحالة لتحميل بياناته.",
-          }
-        );
+        updateProposal(item.proposal_id, { command_error: "الأمر مرتبط. استخدم تحديث الذاكرة لتأكيد حالته." });
       }
-    } catch (err) {
-      /*
-       * Never automatically retry
-       * command creation.
-       */
-
-      updateProposal(
-        item.proposal_id,
-        {
-          command_creating:
-            false,
-
-          command_uncertain:
-            true,
-
-          command_error:
-            (
-              err.message ||
-              "تعذر تأكيد إنشاء الأمر."
-            ) +
-            " — راجع سجل الأوامر قبل إعادة المحاولة.",
-        }
-      );
+    } catch {
+      updateProposal(item.proposal_id, { command_creating: false, command_uncertain: true,
+        command_error: "تعذر تأكيد الربط. حدّث الذاكرة للتحقق من الحالة؛ لن يعاد الطلب تلقائياً." });
     } finally {
-      commandBusyRef.current =
-        false;
-
+      submittedProposalsRef.current.delete(item.id);
+      commandBusyRef.current = false;
       setCreatingCommand(false);
     }
   }
@@ -2216,6 +2056,9 @@ export default function WalmChatPage() {
       !COMMAND_LINKING_READY ||
       !employeeId ||
       Boolean(item.command_id) ||
+      Boolean(item.proposal_consumed_at || item.proposal_command_id) ||
+      !isUUID(item.id) || item.recovered || item.conversation_id !== conversationId ||
+      !executableTypes.includes(commandType) || !memoryReady ||
       Boolean(item.command_uncertain);
 
     const executing =
@@ -2483,8 +2326,18 @@ export default function WalmChatPage() {
           </div>
         )}
 
-        {!item.command_id && <p style={{ color: "#92400e", fontSize: 12 }}>المقترح محفوظ. إنشاء الأمر من المحادثة متوقف مؤقتاً حتى اكتمال الربط الذري لمنع تكرار الأوامر.</p>}
-        {!item.command_id &&
+        {!item.command_id && (item.proposal_consumed_at || item.proposal_command_id) && (
+          <p style={{ color: "#92400e", fontSize: 12 }}>سبق إنشاء أمر من هذا المقترح ولم يعد الأمر مرتبطاً. لا يمكن إنشاء أمر آخر منه.</p>
+        )}
+        {!item.command_id && !executableTypes.includes(commandType) && (
+          <p style={{ color: "#92400e", fontSize: 12 }}>هذا النوع يحتاج صفحة الإدارة.</p>
+        )}
+        {!item.command_id && item.command_uncertain && (
+          <button type="button" disabled={actionBusy} style={secondaryButton}
+            onClick={() => memoryAction(checkMemory)}>تحديث الذاكرة للتحقق من الربط</button>
+        )}
+        {!item.command_id && !item.proposal_consumed_at && !item.proposal_command_id &&
+          !item.recovered && executableTypes.includes(commandType) &&
           !item.command_uncertain && (
             <button
               type="button"
