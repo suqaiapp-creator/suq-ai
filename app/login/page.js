@@ -44,6 +44,17 @@ export default function LoginPage() {
   async function continueLogin(user) {
     try {
       await checkAccountStatus(user.id);
+      const { data: bonus, error: bonusError } = await supabase.rpc("claim_welcome_bonus");
+      if (bonusError) {
+        throw new Error("تعذر التحقق من مكافأة التسجيل. حاول مرة أخرى.");
+      }
+      if (bonus?.success !== true) {
+        throw new Error(bonus?.reason === "email_not_verified"
+          ? "يرجى تأكيد البريد الإلكتروني أولاً."
+          : bonus?.reason === "phone_not_verified"
+            ? "يجب التحقق من رقم الهاتف أولاً."
+            : "تعذر التحقق من استحقاق المكافأة.");
+      }
       // Phone verification will be enabled only after server-side enforcement is ready.
       await checkPolicies(user.id);
     } catch (err) {
