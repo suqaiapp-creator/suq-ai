@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { generateVideo } from "../../../lib/video-generator";
+import { calculateAIUsage, logAIUsage } from "../../../lib/ai-usage";
 
 export const runtime = "nodejs";
 
@@ -72,10 +73,11 @@ function calculateRunwayCredits(duration) {
 }
 
 function calculateRunwayCost(credits) {
-  return (
-    Number(credits || 0) *
-    RUNWAY_COST_PER_CREDIT
-  );
+  return calculateAIUsage({
+    provider: "runway",
+    creditsUsed: credits,
+    creditCostUsd: RUNWAY_COST_PER_CREDIT,
+  }).cost;
 }
 
 // =========================================================
@@ -1031,6 +1033,43 @@ export async function POST(request) {
     }
 
     // =====================================================
+    // Record provider task before saving local video status.
+    // Configured estimate, not a confirmed provider invoice.
+    // =====================================================
+    const usageRateKnown =
+      engineResult.model === "grok_imagine_1_5_lite" &&
+      engineResult.ratio === "auto_480p" &&
+      Number(engineResult.duration) === duration;
+    await logAIUsage({
+      userId, shopId, productId,
+      operation: "video_generation",
+      provider: "runway",
+      model: engineResult.model || null,
+      status: "processing",
+      creditsUsed: usageRateKnown ? runwayCredits : null,
+      creditCostUsd: usageRateKnown ? RUNWAY_COST_PER_CREDIT : null,
+      metadata: {
+        video_id: video.id,
+        provider_task_id: engineResult.taskId,
+        duration_seconds: duration,
+        format: video.format || null,
+        ratio: engineResult.ratio || null,
+        video_type: video.video_type || null,
+        style: video.style || null,
+        background: video.background || null,
+        credits_per_second: usageRateKnown ? RUNWAY_CREDITS_PER_SECOND : null,
+        start_frame_credits: usageRateKnown ? RUNWAY_START_FRAME_CREDITS : null,
+        cost_per_credit_usd: usageRateKnown ? RUNWAY_COST_PER_CREDIT : null,
+        points_operation: pointOperation.operation_key,
+        points_charged: pointsCharged,
+        points_balance_after: pointsBalanceAfter,
+        points_transaction_id: pointsTransactionId,
+        operation_reference_id: operationReferenceId,
+        note: "Configured estimate at task creation; final billing not confirmed.",
+      },
+    });
+
+    // =====================================================
     // 17. حفظ حالة المعالجة
     // =====================================================
 
@@ -1154,130 +1193,6 @@ export async function POST(request) {
     }
 
     // =====================================================
-    // 18. تسجيل استخدام Runway
-    // =====================================================
-
-    try {
-      const {
-        error: usageError,
-      } =
-        await supabaseAdmin
-          .from("ai_usage")
-          .insert({
-            user_id:
-              userId,
-
-            shop_id:
-              shopId,
-
-            product_id:
-              productId,
-
-            operation:
-              "video_generation",
-
-            provider:
-              engineResult.engine ||
-              "runway",
-
-            model:
-              engineResult.model ||
-              null,
-
-            status:
-              "processing",
-
-            input_tokens:
-              0,
-
-            output_tokens:
-              0,
-
-            total_tokens:
-              0,
-
-            credits_used:
-              runwayCredits,
-
-            estimated_cost:
-              runwayEstimatedCost,
-
-            metadata: {
-              video_id:
-                video.id,
-
-              provider_task_id:
-                engineResult.taskId,
-
-              duration_seconds:
-                duration,
-
-              format:
-                video.format ||
-                null,
-
-              ratio:
-                engineResult.ratio ||
-                null,
-
-              video_type:
-                video.video_type ||
-                null,
-
-              style:
-                video.style ||
-                null,
-
-              background:
-                video.background ||
-                null,
-
-              credits_per_second:
-                RUNWAY_CREDITS_PER_SECOND,
-
-              start_frame_credits:
-                RUNWAY_START_FRAME_CREDITS,
-
-              cost_per_credit_usd:
-                RUNWAY_COST_PER_CREDIT,
-
-              estimated_cost_usd:
-                runwayEstimatedCost,
-
-              points_operation:
-                pointOperation.operation_key,
-
-              points_charged:
-                pointsCharged,
-
-              points_balance_after:
-                pointsBalanceAfter,
-
-              points_transaction_id:
-                pointsTransactionId,
-
-              operation_reference_id:
-                operationReferenceId,
-
-              note:
-                "Runway usage recorded at task creation. Final status/cost will be updated after task completion.",
-            },
-          });
-
-      if (usageError) {
-        console.error(
-          "AI USAGE LOGGING ERROR:",
-          usageError
-        );
-      }
-    } catch (usageLogError) {
-      console.error(
-        "AI USAGE LOGGING FAILED:",
-        usageLogError
-      );
-    }
-
-    // =====================================================
     // 19. الرد
     // =====================================================
 
@@ -1320,10 +1235,10 @@ export async function POST(request) {
 
       usage: {
         credits:
-          runwayCredits,
+          usageRateKnown ? runwayCredits : null,
 
         estimated_cost_usd:
-          runwayEstimatedCost,
+          usageRateKnown ? runwayEstimatedCost : null,
       },
 
       points: {
