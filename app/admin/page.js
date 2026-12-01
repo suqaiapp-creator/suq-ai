@@ -23,6 +23,7 @@ export default function AdminPage() {
 
   const loadAdminData = async () => {
     setLoading(true);
+    setAuthorized(false);
     setError("");
 
     try {
@@ -46,8 +47,8 @@ export default function AdminPage() {
         throw profileError;
       }
 
-      if (!profile?.is_super_admin) {
-        setError("هذه الصفحة مخصصة لـ Super Admin فقط.");
+      if (!profile?.is_super_admin || profile.account_status !== "active") {
+        setError("هذه الصفحة مخصصة لحساب Super Admin نشط فقط.");
         setLoading(false);
         return;
       }
@@ -379,6 +380,9 @@ export default function AdminPage() {
           </div>
 
           <div style={styles.headerActions}>
+            <Link href="/admin/ai-employee/chat" style={styles.primaryButton}>
+              🧠 محادثة والم
+            </Link>
             <button
               onClick={loadAdminData}
               style={styles.secondaryButton}
@@ -391,6 +395,149 @@ export default function AdminPage() {
             </Link>
           </div>
         </section>
+
+        {/* Control cards */}
+        <section style={styles.section}>
+          <div style={styles.sectionTitleRow}>
+            <div>
+              <h2 style={styles.sectionTitle}>مركز التحكم</h2>
+              <p style={styles.sectionSubtitle}>جميع أقسام الإدارة في مكان واحد.</p>
+            </div>
+          </div>
+          <div style={styles.controlGroup}>
+            <h3 style={styles.groupTitle}>الإدارة العامة</h3>
+            <p style={styles.sectionSubtitle}>إدارة الحسابات والمتاجر وفريق العمل</p>
+            <div style={styles.controlGrid}>
+              <AdminLink
+                href="/admin/users"
+                icon="👥"
+                title="المستخدمون"
+                description="الحسابات والحالات والصلاحيات"
+                count={stats.users}
+              />
+              <AdminLink
+                href="/admin/shops"
+                icon="🏪"
+                title="المتاجر"
+                description="إدارة المتاجر والحالات"
+                count={stats.shops}
+              />
+              <AdminLink
+                href="/admin/products"
+                icon="📦"
+                title="المنتجات"
+                description="المراجعة والقفل والاعتماد"
+                count={stats.products}
+              />
+              <AdminLink
+                href="/admin/team"
+                icon="👔"
+                title="فريق الإدارة"
+                description="الإداريون وتوزيع المسؤوليات"
+              />
+            </div>
+          </div>
+          <div style={styles.controlGroup}>
+            <h3 style={styles.groupTitle}>الذكاء الاصطناعي</h3>
+            <p style={styles.sectionSubtitle}>إدارة والم والموظفين الأذكياء والعمليات</p>
+            <div style={styles.controlGrid}>
+              <AdminLink
+                href="/admin/ai-employee/chat"
+                icon="💬"
+                title="محادثة والم"
+                description="التخطيط والمحادثات المحفوظة"
+              />
+              <AdminLink
+                href="/admin/ai-employee"
+                icon="🧠"
+                title="إدارة والم"
+                description="الأوامر والصلاحيات والاعتمادات"
+              />
+              <AdminLink
+                href="/admin/ai-employees"
+                icon="🤖"
+                title="الموظفون الأذكياء"
+                description="إدارة فريق الذكاء الاصطناعي"
+              />
+              <AdminLink
+                href="/admin/ai-tasks"
+                icon="📋"
+                title="المهام الذكية"
+                description="متابعة المهام"
+              />
+              <AdminLink
+                href="/admin/ai-performance"
+                icon="📈"
+                title="الأداء الذكي"
+                description="متابعة أداء الموظفين"
+              />
+              <AdminLink
+                href="/admin/ai-usage"
+                icon="⚡"
+                title="استخدام AI"
+                description="العمليات والاستهلاك والتكلفة"
+                count={stats.aiUsage}
+              />
+            </div>
+          </div>
+          <div style={styles.controlGroup}>
+            <h3 style={styles.groupTitle}>الإدارة المالية</h3>
+            <p style={styles.sectionSubtitle}>إدارة رصيد النقاط والعمليات</p>
+            <div style={styles.controlGrid}>
+              <AdminLink
+                href="/admin/points"
+                icon="💳"
+                title="النقاط"
+                description="الأرصدة وتكاليف العمليات"
+              />
+            </div>
+          </div>
+          <div style={styles.controlGroup}>
+            <h3 style={styles.groupTitle}>الرقابة والأمان</h3>
+            <p style={styles.sectionSubtitle}>المراجعات والسياسات والتقارير</p>
+            <div style={styles.controlGrid}>
+              <AdminLink
+                href="/admin/moderation"
+                icon="🛡️"
+                title="المراجعة والرقابة"
+                description="المنتجات التي تحتاج تدخل"
+                count={stats.reviewProducts}
+                danger={stats.reviewProducts > 0}
+              />
+              <AdminLink
+                href="/admin/review"
+                icon="🔍"
+                title="مراجعة المنتجات"
+                description="متابعة طلبات المراجعة"
+              />
+              <AdminLink
+                href="/admin/policies"
+                icon="📜"
+                title="السياسات"
+                description="السياسات والضوابط"
+              />
+              <AdminLink
+                href="/admin/reports"
+                icon="📊"
+                title="التقارير"
+                description="تقارير الإدارة"
+              />
+              <AdminLink
+                href="/admin/activity"
+                icon="📝"
+                title="سجل النشاط"
+                description="آخر العمليات داخل النظام"
+                count={stats.activity}
+              />
+            </div>
+          </div>
+        </section>
+
+        {error && (
+          <section role="alert" style={{ ...styles.section, ...styles.dangerCard }}>
+            تعذر تحميل الإحصائيات: {error}
+          </section>
+        )}
 
         {/* Main stats */}
         <section style={styles.statsGrid}>
@@ -451,69 +598,6 @@ export default function AdminPage() {
             subtitle="تحتاج تدخل إداري"
             danger
           />
-        </section>
-
-        {/* Control cards */}
-        <section style={styles.section}>
-          <div style={styles.sectionTitleRow}>
-            <div>
-              <h2 style={styles.sectionTitle}>مركز التحكم</h2>
-              <p style={styles.sectionSubtitle}>
-                الوصول السريع إلى أهم أجزاء الإدارة.
-              </p>
-            </div>
-          </div>
-
-          <div style={styles.controlGrid}>
-            <AdminLink
-              href="/admin/users"
-              icon="👥"
-              title="المستخدمون"
-              description="الحسابات والحالات والصلاحيات"
-              count={stats.users}
-            />
-
-            <AdminLink
-              href="/admin/shops"
-              icon="🏪"
-              title="المتاجر"
-              description="إدارة المتاجر والحالات"
-              count={stats.shops}
-            />
-
-            <AdminLink
-              href="/admin/products"
-              icon="📦"
-              title="المنتجات"
-              description="المراجعة والقفل والاعتماد"
-              count={stats.products}
-            />
-
-            <AdminLink
-              href="/admin/moderation"
-              icon="🛡️"
-              title="المراجعة"
-              description="المنتجات التي تحتاج تدخل"
-              count={stats.reviewProducts}
-              danger={stats.reviewProducts > 0}
-            />
-
-            <AdminLink
-              href="/admin/activity"
-              icon="📝"
-              title="سجل النشاط"
-              description="آخر العمليات داخل النظام"
-              count={stats.activity}
-            />
-
-            <AdminLink
-              href="/admin/ai-usage"
-              icon="🤖"
-              title="استخدام AI"
-              description="العمليات والاستهلاك والتكلفة"
-              count={stats.aiUsage}
-            />
-          </div>
         </section>
 
         {/* System status */}
@@ -917,7 +1001,7 @@ function AdminLink({
         </div>
       </div>
 
-      <div style={styles.adminLinkCount}>{count}</div>
+      <div style={styles.adminLinkCount}>{count ?? "←"}</div>
     </Link>
   );
 }
@@ -1082,7 +1166,7 @@ const styles = {
   statsGrid: {
     display: "grid",
     gridTemplateColumns:
-      "repeat(auto-fit, minmax(210px, 1fr))",
+      "repeat(auto-fit, minmax(min(100%, 210px), 1fr))",
     gap: "14px",
     marginBottom: "30px",
   },
@@ -1181,11 +1265,24 @@ const styles = {
     fontSize: "13px",
   },
 
+  controlGroup: {
+    marginTop: "20px",
+    paddingTop: "16px",
+    borderTop: "1px solid #e2e8f0",
+  },
+
+  groupTitle: {
+    margin: "0 0 6px",
+    fontSize: "17px",
+    color: "#14532d",
+  },
+
   controlGrid: {
     display: "grid",
     gridTemplateColumns:
-      "repeat(auto-fit, minmax(260px, 1fr))",
+      "repeat(auto-fit, minmax(min(100%, 260px), 1fr))",
     gap: "12px",
+    marginTop: "12px",
   },
 
   adminLink: {
@@ -1247,7 +1344,7 @@ const styles = {
   systemGrid: {
     display: "grid",
     gridTemplateColumns:
-      "repeat(auto-fit, minmax(240px, 1fr))",
+      "repeat(auto-fit, minmax(min(100%, 240px), 1fr))",
     gap: "12px",
   },
 
@@ -1359,7 +1456,7 @@ const styles = {
   cardsGrid: {
     display: "grid",
     gridTemplateColumns:
-      "repeat(auto-fit, minmax(300px, 1fr))",
+      "repeat(auto-fit, minmax(min(100%, 300px), 1fr))",
     gap: "10px",
   },
 
