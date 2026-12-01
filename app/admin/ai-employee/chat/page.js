@@ -291,6 +291,8 @@ export default function WalmChatPage() {
   const bottomRef =
     useRef(null);
 
+  const countedChatRequestsRef = useRef(new Set());
+
   const busyRef =
     useRef(false);
 
@@ -532,13 +534,32 @@ export default function WalmChatPage() {
     return data.conversation.id;
   }
 
+  function countChatUsage(requestId, tokens) {
+    if (countedChatRequestsRef.current.has(requestId)) return;
+    countedChatRequestsRef.current.add(requestId);
+    setUsage(previous => ({ input_tokens: previous.input_tokens + (Number(tokens?.input_tokens) || 0), output_tokens: previous.output_tokens + (Number(tokens?.output_tokens) || 0), total_tokens: previous.total_tokens + (Number(tokens?.total_tokens) || 0) }));
+  }
+
+  async function reconcileChatRequest(id, requestId) {
+    const data = await memoryCall("request", { conversation_id: id, request_id: requestId });
+    if (!["completed", "failed"].includes(data.request?.status)) return false;
+    await readConversation(id, employeeId);
+    if (data.request.status === "completed") {
+      const reply = data.messages?.find(row => row.role === "assistant");
+      if (reply) countChatUsage(requestId, reply.metadata?.usage);
+      setMessage(previous => previous === data.messages?.find(row => row.role === "user")?.content ? "" : previous);
+      setError("");
+    } else {
+      setError("تم تأكيد فشل الطلب السابق. يمكنك إرسال رسالة جديدة يدوياً.");
+    }
+    setUnconfirmed(null);
+    return true;
+  }
+
   async function checkMemory() {
     if (!conversationId) return;
+    if (unconfirmed && await reconcileChatRequest(conversationId, unconfirmed)) return;
     await readConversation(conversationId, employeeId);
-    if (unconfirmed) {
-      const data = await memoryCall("request", { conversation_id: conversationId, request_id: unconfirmed });
-      if (["completed", "failed"].includes(data.request.status)) setUnconfirmed(null);
-    }
   }
 
   /*
@@ -1347,14 +1368,24 @@ export default function WalmChatPage() {
         headers: { "Content-Type": "application/json" }, signal: controller.signal,
         body: JSON.stringify({ message: content, conversation_id: id, request_id: requestId }) });
       const data = await response.json();
+      if (response.status === 400 && data.sensitive_content_rejected === true && data.openai_used === false && data.database_write_used === false) {
+        setUnconfirmed(null);
+        setMessage("");
+        setError(data.error || "تم رفض الرسالة لوجود بيانات حساسة محتملة.");
+        return;
+      }
       if (!response.ok || data.success !== true || data.memory?.saved !== true || data.memory.conversation_id !== id || data.memory.request_id !== requestId) throw new Error(data.error || "لم يتم تأكيد حفظ الرد.");
       setMessage("");
-      setUsage(previous => ({ input_tokens: previous.input_tokens + (Number(data.usage?.input_tokens) || 0), output_tokens: previous.output_tokens + (Number(data.usage?.output_tokens) || 0), total_tokens: previous.total_tokens + (Number(data.usage?.total_tokens) || 0) }));
+      countChatUsage(requestId, data.original_usage || data.usage);
       await readConversation(id, employeeId);
       setUnconfirmed(null);
     } catch (err) {
       setError((err.name === "AbortError" ? "انتهت مهلة الاتصال." : err.message) + " تحقق من حالة الطلب قبل إرسال رسالة أخرى؛ لن يعاد تلقائياً.");
-      if (id && requestId) { try { await readConversation(id, employeeId); } catch {} }
+      if (id && requestId) {
+        try {
+          if (!await reconcileChatRequest(id, requestId)) await readConversation(id, employeeId);
+        } catch { /* Keep the request blocked until authoritative confirmation. */ }
+      }
     } finally { clearTimeout(timeout); busyRef.current = false; setSending(false); }
   }
 
@@ -3204,7 +3235,7 @@ export default function WalmChatPage() {
             maxLength={8000}
             rows={3}
             disabled={
-              actionBusy || !memoryReady || Boolean(unconfirmed) || pendingRequests.length > 0 ||
+              actionBusy || !memoryReady ||
               checking ||
               !brain?.configured
             }
