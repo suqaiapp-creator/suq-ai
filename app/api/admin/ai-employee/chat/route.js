@@ -7,7 +7,7 @@ import { createConversationStore } from "../../../../../lib/ai-employee/conversa
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
-// SUQ AI - WALM CHAT API v2.1.0
+// SUQ AI - WALM CHAT API v2.2.0
 const MAX_REQUEST_BYTES = 128000;
 const MAX_MESSAGE_LENGTH = 8000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -50,7 +50,7 @@ export async function GET() {
     const auth = await authorizeRequest();
     if (!auth.authorized) return failure(auth.error, auth.status);
     return json({ success: true, brain: getWalmBrainInfo(), access,
-      chat_api_version: "2.1.0", memory: { supported: true, legacy_supported: true, server_history: true } });
+      chat_api_version: "2.2.0", memory: { supported: true, legacy_supported: false, server_history: true } });
   } catch (error) {
     console.error("Walm brain status error:", error?.name || "UnknownError");
     return failure("تعذر التحقق من حالة عقل والم.", 500);
@@ -143,7 +143,7 @@ async function persistentChat(auth, body, message) {
 export async function POST(request) {
   try {
     const origin = request.headers.get("origin");
-    if (origin && origin !== new URL(request.url).origin) return failure("مصدر الطلب غير مصرح به.", 403);
+    if (origin !== new URL(request.url).origin) return failure("مصدر الطلب غير مصرح به.", 403);
     const auth = await authorizeRequest();
     if (!auth.authorized) return failure(auth.error, auth.status);
     const contentType = (request.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
@@ -157,14 +157,7 @@ export async function POST(request) {
     const message = typeof body.message === "string" ? body.message.trim() : "";
     if (!message) return failure("اكتب رسالتك أولاً.", 400);
     if (message.length > MAX_MESSAGE_LENGTH) return failure("الرسالة طويلة جداً.", 400);
-    if (Object.hasOwn(body, "conversation_id") || Object.hasOwn(body, "request_id")) {
-      if (origin !== new URL(request.url).origin) return failure("مصدر الطلب غير مصرح به.", 403);
-      return await persistentChat(auth, body, message);
-    }
-    // Temporary compatibility with the existing UI. Remove after UI migration.
-    if (!getWalmBrainInfo().configured) return failure("عقل والم غير مهيأ حالياً.", 503);
-    const result = await askWalm({ message, history: Array.isArray(body.history) ? body.history : [] });
-    return json({ ...result, access, safety: safety(false), memory: { saved: false, legacy: true } });
+    return await persistentChat(auth, body, message);
   } catch (error) {
     console.error("Walm chat error:", { name: error?.name || "UnknownError", status: error?.status || null, code: error?.code || null });
     if (error?.status === 429) return failure("خدمة الذكاء الاصطناعي مشغولة أو بلغ الحساب حد الاستخدام.", 429);
