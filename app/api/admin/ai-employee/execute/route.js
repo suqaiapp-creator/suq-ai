@@ -2514,6 +2514,16 @@ export async function POST(
         );
       }
 
+      // Fail closed: only an explicit write mode may mutate GitHub.
+      if (
+        inputData.edit_mode !== "write" ||
+        inputData.dry_run !== false
+      ) {
+        throw new Error(
+          "التعديل الحقيقي يحتاج edit_mode = write و dry_run = false."
+        );
+      }
+
       if (
         inputData.confirm_write !==
         true
