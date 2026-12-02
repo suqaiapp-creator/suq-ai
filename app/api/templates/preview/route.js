@@ -26,7 +26,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const PREVIEW_API_VERSION = "1.0.0";
+const PREVIEW_API_VERSION = "1.1.0";
 
 const MAX_REQUEST_BYTES = 8192;
 
@@ -36,12 +36,41 @@ const ALLOWED_FIELDS = new Set([
   "customization",
 ]);
 
-const ALLOWED_CUSTOMIZATIONS = new Set([
+const TEXT_CUSTOMIZATIONS = new Set([
   "headline",
   "call_to_action",
   "primary_color",
   "background_color",
   "language",
+]);
+
+const BOOLEAN_CUSTOMIZATIONS = new Set([
+  "show_brand",
+  "show_description",
+  "show_features",
+  "show_specifications",
+  "show_manufacturer",
+  "show_model",
+  "show_origin",
+  "show_size",
+  "show_warranty",
+  "show_price",
+  "show_shop_name",
+  "show_shop_logo",
+  "show_phone",
+  "show_whatsapp",
+  "show_email",
+  "show_instagram",
+  "show_tiktok",
+  "show_snapchat",
+  "show_website",
+  "show_address",
+  "show_working_hours",
+]);
+
+const ALLOWED_CUSTOMIZATIONS = new Set([
+  ...TEXT_CUSTOMIZATIONS,
+  ...BOOLEAN_CUSTOMIZATIONS,
 ]);
 
 // =========================================================
@@ -127,6 +156,7 @@ async function readRequestBody(request) {
     request.body.getReader();
 
   const chunks = [];
+
   let totalBytes = 0;
 
   try {
@@ -211,15 +241,48 @@ function validateCustomization(value) {
 
   const customization = {};
 
-  for (const [key, item] of Object.entries(value)) {
-    if (
-      !ALLOWED_CUSTOMIZATIONS.has(key) ||
-      typeof item !== "string"
-    ) {
+  for (
+    const [key, item]
+    of Object.entries(value)
+  ) {
+    if (!ALLOWED_CUSTOMIZATIONS.has(key)) {
       throw new TemplateAccessError(
         "تخصيص غير مسموح",
         400,
         "UNSUPPORTED_CUSTOMIZATION"
+      );
+    }
+
+    // =====================================================
+    // Boolean visibility settings
+    // =====================================================
+
+    if (BOOLEAN_CUSTOMIZATIONS.has(key)) {
+      if (typeof item !== "boolean") {
+        throw new TemplateAccessError(
+          "إعداد ظهور البيانات غير صالح",
+          400,
+          "INVALID_VISIBILITY_SETTING"
+        );
+      }
+
+      customization[key] = item;
+
+      continue;
+    }
+
+    // =====================================================
+    // Text settings
+    // =====================================================
+
+    if (
+      !TEXT_CUSTOMIZATIONS.has(key) ||
+      typeof item !== "string"
+    ) {
+      throw new TemplateAccessError(
+        "قيمة التخصيص غير صالحة",
+        400,
+        "INVALID_CUSTOMIZATION_VALUE"
       );
     }
 
@@ -274,6 +337,44 @@ function validateCustomization(value) {
 }
 
 // =========================================================
+// Validate template customization permissions
+// =========================================================
+
+function validateTemplateCustomization(
+  version,
+  customization
+) {
+  const schema =
+    version.customization_schema ?? {};
+
+  if (!isObject(schema)) {
+    throw new TemplateAccessError(
+      "إعدادات تخصيص القالب غير صالحة",
+      409,
+      "INVALID_TEMPLATE_SCHEMA"
+    );
+  }
+
+  for (
+    const key of Object.keys(customization)
+  ) {
+    if (
+      !Object.prototype.hasOwnProperty.call(
+        schema,
+        key
+      ) ||
+      schema[key] !== true
+    ) {
+      throw new TemplateAccessError(
+        "هذا الخيار غير متاح في القالب المحدد",
+        400,
+        "CUSTOMIZATION_NOT_ALLOWED"
+      );
+    }
+  }
+}
+
+// =========================================================
 // Remove incomplete preview
 // =========================================================
 
@@ -321,7 +422,9 @@ export async function POST(request) {
   const startedAt = Date.now();
 
   let access = null;
+
   let savedPreview = null;
+
   let stage = "request_validation";
 
   try {
@@ -390,6 +493,17 @@ export async function POST(request) {
     }
 
     // =====================================================
+    // Validate customization permissions
+    // =====================================================
+
+    stage = "validate_customization";
+
+    validateTemplateCustomization(
+      access.version,
+      customization
+    );
+
+    // =====================================================
     // Download product image
     // =====================================================
 
@@ -406,13 +520,21 @@ export async function POST(request) {
 
     stage = "load_shop_logo";
 
+    const showShopLogo =
+      customization.show_shop_logo ??
+      access.version.default_values
+        ?.show_shop_logo ??
+      true;
+
     const shopLogo =
-      await loadTemplateShopLogo(
-        access
-      );
+      showShopLogo === false
+        ? null
+        : await loadTemplateShopLogo(
+            access
+          );
 
     // =====================================================
-    // Resolve template layers
+    // Resolve professional template layers
     // =====================================================
 
     stage = "resolve_template";
@@ -427,6 +549,9 @@ export async function POST(request) {
 
         product:
           access.product,
+
+        shop:
+          access.shop,
 
         customization,
 
@@ -495,7 +620,41 @@ export async function POST(request) {
       });
 
     // =====================================================
-    // Success
+    // Advertising metadata
+    // =====================================================
+
+    const renderedTextSources =
+      Array.isArray(
+        resolved.metadata
+          .rendered_text_sources
+      )
+        ? resolved.metadata
+            .rendered_text_sources
+        : [];
+
+    const contactSources = [
+      "shop_phone",
+      "shop_whatsapp",
+      "shop_email",
+      "shop_instagram",
+      "shop_tiktok",
+      "shop_snapchat",
+      "shop_website",
+      "shop_address",
+      "shop_emirate",
+      "shop_country",
+      "shop_working_hours",
+      "contact_display",
+    ];
+
+    const contactDataRendered =
+      renderedTextSources.some(
+        (source) =>
+          contactSources.includes(source)
+      );
+
+    // =====================================================
+    // Success - admin-only response
     // =====================================================
 
     return json({
@@ -541,6 +700,14 @@ export async function POST(request) {
           access.product.name,
       },
 
+      shop: {
+        id:
+          access.shop.id,
+
+        name:
+          access.shop.name,
+      },
+
       image: {
         width:
           rendered.metadata.width,
@@ -580,6 +747,18 @@ export async function POST(request) {
         skipped_layers:
           resolved.metadata.skipped_layers,
 
+        rendered_text_sources:
+          renderedTextSources,
+
+        shop_data_available:
+          Boolean(access.shop.id),
+
+        shop_logo_available:
+          Boolean(shopLogo?.buffer),
+
+        contact_data_rendered:
+          contactDataRendered,
+
         processing_time_ms:
           Date.now() - startedAt,
 
@@ -600,6 +779,9 @@ export async function POST(request) {
 
         responsibility_accepted:
           access.responsibility.accepted,
+
+        // Internal administration information.
+        // This endpoint is restricted to Super Admin.
 
         openai_used:
           false,
