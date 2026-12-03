@@ -1,4 +1,3 @@
-
 /** @type {import('next').NextConfig} */
 
 const nextConfig = {
@@ -23,6 +22,11 @@ const nextConfig = {
       "./node_modules/@napi-rs/canvas-linux-x64-gnu/**/*",
       "./node_modules/@napi-rs/canvas-linux-x64-musl/**/*",
 
+      "./lib/templates/u2netp.onnx",
+      "./node_modules/onnxruntime-node/bin/napi-v3/linux/x64/**/*",
+    ],
+
+    "/api/templates/vision-lab": [
       "./lib/templates/u2netp.onnx",
       "./node_modules/onnxruntime-node/bin/napi-v3/linux/x64/**/*",
     ],
