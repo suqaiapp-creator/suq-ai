@@ -1,0 +1,206 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { createClient } from "../../../lib/supabase/client";
+
+const VERSION = "1.0.0";
+const API = "/api/templates/vision-lab";
+const DRAFTS = [
+  { id: "b11a263b-3b68-42ab-96ab-fdb865df5def", label: "V4 — Professional Studio" },
+  { id: "2fbff819-7ae3-470f-bdd7-a56e7f12ab90", label: "V3 — Modern Premium" },
+];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ENGINES = { sharp: "Sharp — العزل الأساسي", onnx_u2netp: "U2NETP — العزل المتقدم", birefnet: "BiRefNet — لم يُركب بعد" };
+const STATUSES = { visual_review_required: "اجتاز الفحص التقني — يحتاج مراجعة بصرية", technical_rejected: "لم يجتز الفحص التقني", no_result: "لا توجد نتيجة عزل", skipped: "لم يُشغّل" };
+const REASONS = { model_not_installed_or_approved: "النموذج غير مثبت أو غير معتمد", non_white_corners: "الخلفية ليست بيضاء", foreground_touches_border: "المنتج يلامس حواف الصورة", rss_guard_reached: "تم بلوغ حد الذاكرة الاحترازي", candidate_or_validation_failed: "تعذر تنفيذ المعالجة أو التحقق", white_background_candidate: "تمت معالجة الخلفية البيضاء", experimental_background_removed: "تم العزل التجريبي", no_processed_image: "لم تُنتج صورة معالجة" };
+const BACKGROUNDS = {
+  checker: { backgroundColor: "#ffffff", backgroundImage: "conic-gradient(#d9dfe6 25%, #fff 0 50%, #d9dfe6 0 75%, #fff 0)", backgroundSize: "24px 24px" },
+  white: { background: "#ffffff" },
+  dark: { background: "#18212e" },
+};
+const card = { background: "#fff", border: "1px solid #dce4ed", borderRadius: 14, padding: 16, minWidth: 0 };
+const field = { width: "100%", boxSizing: "border-box", border: "1px solid #bfcbd8", borderRadius: 9, padding: 12, background: "#fff", color: "#142338", fontSize: 16 };
+const action = { border: "1px solid #bfcbd8", background: "#fff", color: "#142338", borderRadius: 9, padding: "10px 14px", cursor: "pointer", fontSize: 14 };
+const primary = { ...action, background: "#166534", borderColor: "#166534", color: "#fff", fontWeight: 700, minHeight: 48 };
+const subdued = { color: "#536578", fontSize: 13, lineHeight: 1.8 };
+
+function mb(value) {
+  return typeof value === "number" && Number.isFinite(value) ? `${(value / 1048576).toFixed(1)} MiB` : "—";
+}
+function ms(value) {
+  return typeof value === "number" && Number.isFinite(value) ? `${value.toLocaleString("en-US")} ms` : "—";
+}
+function dims(w, h) {
+  return Number.isInteger(w) && Number.isInteger(h) && w > 0 && h > 0 ? `${w} × ${h}` : "—";
+}
+function imageSrc(image) {
+  if (image?.mime_type !== "image/png" || typeof image.base64 !== "string" ||
+      image.base64.length > 1000000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(image.base64)) return null;
+  return `data:image/png;base64,${image.base64}`;
+}
+function Metric({ label, value }) {
+  return <div style={{ padding: 10, borderRadius: 8, background: "#f3f6f9", minWidth: 0 }}>
+    <div style={subdued}>{label}</div><div style={{ fontWeight: 700, overflowWrap: "anywhere" }} dir="auto">{value}</div>
+  </div>;
+}
+function Preview({ image, label, background, enlarged }) {
+  const src = imageSrc(image);
+  return <>
+    <div style={{ ...BACKGROUNDS[background], border: "1px solid #dce4ed", borderRadius: 10, height: enlarged ? 440 : 280, overflow: "auto", display: "flex" }}>
+      {src ? <img src={src} alt={label} draggable={false} style={enlarged ? { display: "block", margin: "auto", maxWidth: "none", flexShrink: 0, width: image.width, height: image.height } : { display: "block", margin: "auto", width: "100%", height: "100%", objectFit: "contain" }} /> :
+        <div style={{ margin: "auto", padding: 14, background: "#fff", color: "#526477", borderRadius: 8, textAlign: "center" }}>لا توجد صورة معاينة</div>}
+    </div>
+    {src && <div style={{ ...subdued, marginTop: 6 }}>المعاينة: <span dir="ltr">{dims(image.width, image.height)}</span>{image.resized ? " — مصغرة للعرض فقط" : " — بالحجم الناتج"}</div>}
+  </>;
+}
+function Candidate({ candidate, background, enlarged }) {
+  const m = candidate.metadata || {};
+  const q = m.quality;
+  return <article style={card}>
+    <h3 style={{ margin: "0 0 8px", fontSize: 17 }}>{ENGINES[candidate.engine] || candidate.engine}</h3>
+    <div style={{ color: m.status === "technical_rejected" ? "#a12620" : "#536578", fontWeight: 700, fontSize: 13, marginBottom: 10 }}>{STATUSES[m.status] || m.status || "غير معروف"}</div>
+    <Preview image={candidate.display_image} label={ENGINES[candidate.engine] || "نتيجة العزل"} background={background} enlarged={enlarged} />
+    {m.reason && <p style={subdued}>{REASONS[m.reason] || m.reason}</p>}
+    {m.attempted === true && <>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8, marginTop: 10 }}>
+        <Metric label="مدة التنفيذ" value={ms(m.elapsed_ms)} />
+        <Metric label="وقت CPU للعملية" value={ms(m.process_cpu_ms)} />
+        <Metric label="RSS قبل" value={mb(m.memory_before?.rss_bytes)} />
+        <Metric label="RSS بعد" value={mb(m.memory_after?.rss_bytes)} />
+        <Metric label="أبعاد الناتج" value={dims(q?.metrics?.width ?? m.output_width ?? m.width, q?.metrics?.height ?? m.output_height ?? m.height)} />
+        <Metric label="الفحص التقني" value={m.technical_passed === true ? "اجتاز" : "لم يجتز"} />
+      </div>
+      {m.low_resolution === true && <p style={{ color: "#92400e", fontSize: 13 }}>تنبيه: دقة الصورة الأصلية منخفضة.</p>}
+      {q?.warnings?.length > 0 && <p style={subdued}>تحذيرات: {q.warnings.map(String).join("، ")}</p>}
+      {q?.errors?.length > 0 && <p style={{ color: "#a12620", fontSize: 13 }}>أخطاء: {q.errors.map(String).join("، ")}</p>}
+    </>}
+    <details style={{ marginTop: 12 }}><summary style={{ cursor: "pointer", fontSize: 13 }}>البيانات التقنية للمحرك</summary><pre dir="ltr" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 11, background: "#f3f6f9", padding: 10, maxHeight: 360, overflow: "auto" }}>{JSON.stringify(m, null, 2)}</pre></details>
+  </article>;
+}
+
+export default function VisionLabPage() {
+  const [access, setAccess] = useState("loading");
+  const [loadError, setLoadError] = useState("");
+  const [products, setProducts] = useState([]);
+  const [productId, setProductId] = useState("");
+  const [manualId, setManualId] = useState("");
+  const [draftId, setDraftId] = useState(DRAFTS[0].id);
+  const [background, setBackground] = useState("checker");
+  const [enlarged, setEnlarged] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState("");
+  const requestRef = useRef(null);
+  const [reload, setReload] = useState(0);
+
+  useEffect(() => {
+    let live = true;
+    async function load() {
+      setAccess("loading"); setLoadError(""); setProducts([]); setProductId(""); setManualId(""); setResult(null); setError("");
+      try {
+        const supabase = createClient();
+        const { data: auth, error: authError } = await supabase.auth.getUser();
+        if (!live) return;
+        if (authError || !auth?.user) { setAccess("denied"); return; }
+        const { data: profile, error: profileError } = await supabase.from("profiles")
+          .select("is_super_admin,account_status").eq("id", auth.user.id).maybeSingle();
+        if (!live) return;
+        if (profileError) throw new Error("تعذر التحقق من صلاحيات الحساب");
+        if (profile?.is_super_admin !== true || profile.account_status !== "active") { setAccess("denied"); return; }
+        setAccess("allowed");
+        // Query only owned shops, subject to existing RLS. Server re-authorizes all lab requests.
+        const { data: shops, error: shopsError } = await supabase.from("shops").select("id,name").eq("owner_id", auth.user.id).limit(200);
+        if (!live) return;
+        if (shopsError) throw new Error("تعذر تحميل متاجرك؛ يمكنك استخدام معرف المنتج إن كان متاحاً");
+        if (!shops?.length) return;
+        const { data: items, error: itemsError } = await supabase.from("products")
+          .select("id,name,shop_id").in("shop_id", shops.map(s => s.id)).order("name", { ascending: true }).limit(200);
+        if (!live) return;
+        if (itemsError) throw new Error("تعذر تحميل المنتجات؛ يمكنك استخدام معرف المنتج إن كان متاحاً");
+        const names = new Map(shops.map(s => [s.id, s.name]));
+        setProducts((items || []).map(p => ({ ...p, shop_name: names.get(p.shop_id) || "" })));
+      } catch (e) {
+        if (live) { setLoadError(e instanceof Error ? e.message : "تعذر تحميل المختبر"); setAccess(a => a === "allowed" ? a : "error"); }
+      }
+    }
+    load();
+    return () => { live = false; requestRef.current?.abort(); };
+  }, [reload]);
+
+  function clearComparison() { setResult(null); setError(""); }
+  async function run(event) {
+    event.preventDefault();
+    if (busy || requestRef.current || access !== "allowed") return;
+    const id = (manualId.trim() || productId).trim().toLowerCase();
+    if (!UUID.test(id) || !DRAFTS.some(d => d.id === draftId)) { setError("اختر منتجاً أو أدخل معرف UUID صحيحاً"); return; }
+    clearComparison(); setBusy(true);
+    const controller = new AbortController();
+    requestRef.current = controller;
+    const timer = setTimeout(() => controller.abort(), 75000);
+    try {
+      const response = await fetch(API, { method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error",
+        headers: { "Content-Type": "application/json" }, signal: controller.signal,
+        body: JSON.stringify({ product_id: id, template_version_id: draftId }) });
+      let data;
+      try { data = await response.json(); }
+      catch { throw new Error(`تعذر قراءة استجابة المختبر (${response.status})`); }
+      if (!response.ok || data?.success !== true) {
+        throw new Error([data?.error || `فشل الطلب (${response.status})`, data?.code, data?.stage].filter(Boolean).join(" — "));
+      }
+      if (data.product?.id !== id || data.template?.version_id !== draftId || !Array.isArray(data.candidates) || !data.original || !data.metadata) throw new Error("نتيجة المختبر غير متوافقة مع الطلب");
+      if (!controller.signal.aborted) setResult(data);
+    } catch (e) {
+      setError(controller.signal.aborted ? "انتهت مهلة انتظار الواجهة أو أُلغيت. قد يكون تنفيذ الخادم مستمراً؛ لا تكرر الطلب مباشرة." : (e instanceof Error ? e.message : "تعذر تشغيل المختبر"));
+    } finally { clearTimeout(timer); if (requestRef.current === controller) { requestRef.current = null; setBusy(false); } }
+  }
+
+  const report = result ? { api_version: result.api_version, product: result.product, template: result.template,
+    original: { bytes: result.original.bytes, sha256: result.original.sha256, display_available: result.original.display_available },
+    candidates: result.candidates.map(c => ({ engine: c.engine, display_available: c.display_available, metadata: c.metadata })), metadata: result.metadata } : null;
+  return <main dir="rtl" style={{ maxWidth: 1280, margin: "0 auto", padding: "20px 14px 48px", color: "#142338", fontFamily: "inherit", lineHeight: 1.6 }}>
+    <header style={{ marginBottom: 18 }}>
+      <div style={{ color: "#166534", fontSize: 13, fontWeight: 700 }}>ZAHLA VISION LAB · v{VERSION}</div>
+      <h1 style={{ fontSize: 25, margin: "5px 0" }}>مختبر جودة عزل المنتجات</h1>
+      <p style={subdued}>مختبر تجريبي للسوبر أدمن — مقارنة مستقلة، لا ينتج إعلاناً نهائياً ولا يختار محركاً فائزاً تلقائياً.</p>
+    </header>
+    {access === "loading" && <section style={card} role="status">جاري التحقق من صلاحيات الحساب…</section>}
+    {(access === "denied" || access === "error") && <section style={card} role="alert"><p>{loadError || "المختبر متاح لحساب سوبر أدمن نشط فقط. تأكد من تسجيل الدخول."}</p><button style={action} onClick={() => setReload(n => n + 1)}>إعادة التحقق</button></section>}
+    {access === "allowed" && <>
+      <form onSubmit={run} style={{ ...card, display: "grid", gap: 12 }}>
+        <label>المنتج من متاجرك<select style={field} value={productId} disabled={busy} onChange={e => { setProductId(e.target.value); setManualId(""); clearComparison(); }}><option value="">اختر المنتج</option>{products.map(p => <option key={p.id} value={p.id}>{p.name || "منتج بدون اسم"}{p.shop_name ? ` — ${p.shop_name}` : ""}</option>)}</select></label>
+        {loadError && <div style={{ color: "#92400e", fontSize: 13 }} role="status">{loadError}</div>}
+        <details><summary style={{ cursor: "pointer", fontSize: 13 }}>إدخال معرف المنتج يدوياً (اختياري)</summary><input aria-label="معرف المنتج" style={{ ...field, marginTop: 8 }} dir="ltr" value={manualId} disabled={busy} onChange={e => { setManualId(e.target.value); clearComparison(); }} placeholder="Product UUID" /><p style={subdued}>المعرف اليدوي له الأولوية. تعرض القائمة حتى 200 منتج ضمن المتاجر المملوكة لحسابك، ولا يتجاوز الإدخال اليدوي صلاحيات الخادم.</p></details>
+        <label>إصدار القالب التجريبي<select style={field} value={draftId} disabled={busy} onChange={e => { setDraftId(e.target.value); clearComparison(); }}>{DRAFTS.map(d => <option key={d.id} value={d.id}>{d.label}</option>)}</select></label>
+        <button type="submit" disabled={busy || !UUID.test((manualId.trim() || productId).trim())} style={{ ...primary, opacity: busy || !UUID.test((manualId.trim() || productId).trim()) ? .55 : 1 }}>{busy ? "جاري مقارنة محركات العزل…" : "تشغيل مقارنة العزل"}</button>
+        <p style={{ ...subdued, margin: 0 }}>المقارنة تستخدم صورة المنتج المحفوظة. لا يتم رفع صورة جديدة أو تعديل بيانات المنتج. لا تستخدم OpenAI أو Runway ولا تخصم نقاطاً.</p>
+      </form>
+      {busy && <p role="status" style={subdued}>الطلب قيد التنفيذ. لا تغلق الصفحة أو تكرر الطلب.</p>}
+      {error && <div role="alert" style={{ ...card, color: "#a12620", marginTop: 12, overflowWrap: "anywhere" }}>{error}</div>}
+      {result && <section style={{ marginTop: 20 }}>
+        <h2 style={{ fontSize: 20, marginBottom: 5 }}>نتائج المقارنة: {result.product.name || "المنتج"}</h2>
+        <p style={subdued}>المعاينات قد تكون مصغرة؛ اجتياز الفحص التقني لا يعني أن القص سليم بصرياً. راجع حدود المنتج والكتابة والشفافية على كل خلفية.</p>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 14 }}>
+          {[ ["checker", "شبكة الشفافية"], ["white", "خلفية بيضاء"], ["dark", "خلفية داكنة"] ].map(([key, label]) => <button key={key} type="button" aria-pressed={background === key} onClick={() => setBackground(key)} style={{ ...action, background: background === key ? "#e3f3e9" : "#fff", borderColor: background === key ? "#166534" : "#bfcbd8" }}>{label}</button>)}
+          <button type="button" aria-pressed={enlarged} onClick={() => setEnlarged(v => !v)} style={action}>{enlarged ? "احتواء المعاينة" : "فحص بالحجم المتاح"}</button>
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 280px), 1fr))", gap: 12 }}>
+          <article style={card}><h3 style={{ margin: "0 0 8px", fontSize: 17 }}>الصورة الأصلية</h3><p style={{ ...subdued, marginTop: 0 }}>مرجع المقارنة</p><Preview image={result.original.display_image} label="الصورة الأصلية" background={background} enlarged={enlarged} /><p style={subdued}>أبعاد المصدر: <span dir="ltr">{dims(result.original.display_image?.source_width, result.original.display_image?.source_height)}</span></p></article>
+          {result.candidates.map(c => <Candidate key={c.engine} candidate={c} background={background} enlarged={enlarged} />)}
+        </div>
+        <div style={{ ...card, marginTop: 12 }}>
+          <h3 style={{ marginTop: 0 }}>قياسات التجربة</h3>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 8 }}>
+            <Metric label="زمن الطلب الكامل" value={ms(result.metadata.total_request_ms)} />
+            <Metric label="زمن المقارنة" value={ms(result.metadata.total_elapsed_ms)} />
+            <Metric label="RSS قبل المقارنة" value={mb(result.metadata.memory_before?.rss_bytes)} />
+            <Metric label="RSS بعد المقارنة" value={mb(result.metadata.memory_after?.rss_bytes)} />
+            <Metric label="النقاط المخصومة" value={result.metadata.points_charged ?? "—"} />
+            <Metric label="رسوم مزودي AI (USD)" value={result.metadata.ai_provider_cost_usd ?? "—"} />
+          </div>
+          <p style={subdued}>قياسات RSS وCPU تخص عملية الخادم؛ ليست ذروة الذاكرة أو فاتورة الاستضافة. عدم وجود رسوم AI لا يعني انعدام تكاليف المعالجة والاستضافة.</p>
+          <details><summary style={{ cursor: "pointer" }}>التقرير الكامل (بدون بيانات الصور Base64)</summary><pre dir="ltr" style={{ background: "#f3f6f9", padding: 12, fontSize: 11, whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 480, overflow: "auto" }}>{JSON.stringify(report, null, 2)}</pre></details>
+        </div>
+      </section>}
+    </>}
+  </main>;
+}
