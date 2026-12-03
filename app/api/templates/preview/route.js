@@ -9,7 +9,7 @@ import { processProductImage, PRODUCT_IMAGE_PROCESSOR_VERSION } from "../../../.
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
-const PREVIEW_API_VERSION = "1.2.0";
+const PREVIEW_API_VERSION = "1.3.0";
 const MAX_REQUEST_BYTES = 8192;
 const ALLOWED_FIELDS = new Set(["product_id", "template_version_id", "customization"]);
 const TEXT_CUSTOMIZATIONS = new Set(["headline", "call_to_action", "primary_color", "background_color", "language"]);
@@ -103,7 +103,7 @@ async function cleanupPreview(access, savedPreview) {
   } catch { console.error("[Template Preview]", "Cleanup failed"); }
 }
 
-// Restrict automatic experimental processing to the approved V2 draft only.
+// Preserve the existing V2 experiment when no explicit setting is present.
 const PROCESSING_TEST_VERSION = "9ebac401-79af-4a8c-aa3c-d367689662a9";
 async function prepareProductImage(access, buffer) {
   const fallback = (reason) => ({ buffer, metadata: {
@@ -111,7 +111,22 @@ async function prepareProductImage(access, buffer) {
     processed: false, reason, original_preserved: true,
     openai_used: false, runway_used: false,
   }});
-  if (access.version.id !== PROCESSING_TEST_VERSION || access.version.status !== "draft") return fallback("not_enabled_for_template");
+  // Processing is still restricted to authorized Super Admin draft previews.
+  if (access.version.status !== "draft") return fallback("not_enabled_for_template");
+  const settings = access.version.render_settings ?? {};
+  if (!isObject(settings)) return fallback("invalid_processing_settings");
+  const hasSetting = Object.prototype.hasOwnProperty.call(settings, "product_image_processing");
+  const config = settings.product_image_processing;
+  let enabled = false;
+  if (hasSetting) {
+    if (!isObject(config) || typeof config.enabled !== "boolean" || typeof config.remove_white_background !== "boolean") {
+      return fallback("invalid_processing_settings");
+    }
+    enabled = config.enabled && config.remove_white_background;
+  } else {
+    enabled = access.version.id === PROCESSING_TEST_VERSION;
+  }
+  if (!enabled) return fallback("not_enabled_for_template");
   try {
     const result = await processProductImage(buffer, { removeWhiteBackground: true });
     if (!Buffer.isBuffer(result?.buffer) || !result.buffer.length || result.buffer.length > 20 * 1024 * 1024) return fallback("invalid_processed_image");
