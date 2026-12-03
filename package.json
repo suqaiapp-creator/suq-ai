@@ -1,12 +1,12 @@
-
 {
   "name": "suq-ai",
   "version": "0.1.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
-    "start": "next start"
+    "build": "npm run prepare:birefnet && next build",
+    "start": "next start",
+    "prepare:birefnet": "node scripts/prepare-birefnet.mjs"
   },
   "dependencies": {
     "next": "15.5.29",
