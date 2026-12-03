@@ -14,7 +14,7 @@ import { enhanceProductImage, PRODUCT_ENHANCEMENT_ENGINE_VERSION } from "../../.
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
-const PREVIEW_API_VERSION = "1.5.0";
+const PREVIEW_API_VERSION = "1.6.0";
 const MAX_REQUEST_BYTES = 8192;
 const ALLOWED_FIELDS = new Set(["product_id", "template_version_id", "customization"]);
 const TEXT_CUSTOMIZATIONS = new Set(["headline", "call_to_action", "primary_color", "background_color", "language"]);
@@ -110,7 +110,11 @@ async function cleanupPreview(access, savedPreview) {
 
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 const PROCESSING_TEST_VERSION = "9ebac401-79af-4a8c-aa3c-d367689662a9";
-const ADVANCED_PROCESSING_TEST_VERSION = "2fbff819-7ae3-470f-bdd7-a56e7f12ab90";
+// Explicit allowlist of authorized experimental draft versions only.
+const ADVANCED_PROCESSING_TEST_VERSIONS = new Set([
+  "2fbff819-7ae3-470f-bdd7-a56e7f12ab90", // Modern Premium V3
+  "b11a263b-3b68-42ab-96ab-fdb865df5def", // Professional Studio V4
+]);
 const ADVANCED_PROCESSING_REASONS = new Set(["non_white_corners", "foreground_touches_border"]);
 function isValidImageBuffer(buffer) {
   return Buffer.isBuffer(buffer) && buffer.length > 0 && buffer.length <= MAX_IMAGE_BYTES;
@@ -129,7 +133,7 @@ function canUseAdvancedProcessing(access) {
     c.safety.allowRunway === false && c.safety.allowPointsCharge === false &&
     c.safety.allowFinalAdCreation === false && access?.authorized === true &&
     access?.profile?.is_super_admin === true && access?.version?.status === "draft" &&
-    access?.version?.id === ADVANCED_PROCESSING_TEST_VERSION;
+    ADVANCED_PROCESSING_TEST_VERSIONS.has(access?.version?.id);
 }
 async function prepareAdvancedProductImage(access, originalBuffer, basicMetadata) {
   const startedAt = Date.now();
@@ -192,11 +196,11 @@ async function prepareProductImage(access, buffer) {
   const basicMetadata = basicResult.metadata ?? {};
   if (basicMetadata.processed === true) return basicResult;
   if (!ADVANCED_PROCESSING_REASONS.has(basicMetadata.reason)) return basicResult;
-  if (access.version.id !== ADVANCED_PROCESSING_TEST_VERSION) return basicResult;
+  if (!ADVANCED_PROCESSING_TEST_VERSIONS.has(access.version.id)) return basicResult;
   return prepareAdvancedProductImage(access, buffer, basicMetadata);
 }
 
-// Experimental lighting enhancement, restricted to the existing V3 test.
+// Experimental lighting enhancement, restricted to allowlisted V3/V4 drafts.
 // Preserve the already processed image if enhancement or validation fails.
 async function prepareEnhancedProductImage(access, prepared) {
   const report = (metadata, buffer = prepared.buffer) => ({ buffer, metadata: {
