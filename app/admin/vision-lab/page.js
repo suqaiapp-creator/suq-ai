@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { createClient } from "../../../lib/supabase/client";
 import { evaluateSmartVision, SMART_VISION_VERSION } from "../../../lib/templates/smart-vision-engine";
 
-const VERSION = "1.4.0";
+const VERSION = "1.5.0";
 const EDGE_API = "/api/templates/precision-edge-lab";
 const SHA256 = /^[a-f0-9]{64}$/;
 const API = "/api/templates/vision-lab";
@@ -313,6 +313,110 @@ function MicroPanel({ gap, analysis, preview, selected, confirmed, error, busy, 
   </section>;
 }
 
+// The reference must be a verified preview of the current product, never a browser upload.
+function decontamContext(baseline, gapPreview, gapSelected, microPreview, microSelected, stage) {
+  const identity = edgeIdentity(baseline);
+  if (!identity) return null;
+  if (stage === "sharp") return { ...identity, base_stage: stage, edge_base_sha256: identity.isolated_sha256 };
+  const gap = gapContext(baseline, gapPreview, gapSelected);
+  if (!gap) return null;
+  if (stage === "gap") return { ...identity, ...gap, base_stage: stage, edge_base_sha256: gap.gap_output_sha256 };
+  const m = microPreview?.metadata;
+  if (stage !== "micro" || microPreview?.mode !== "micro_preview" ||
+      microPreview.product?.id !== identity.product_id || microPreview.template?.version_id !== identity.template_version_id ||
+      microPreview.source_sha256 !== identity.source_sha256 || microPreview.isolated_sha256 !== identity.isolated_sha256 ||
+      microPreview.gap_output_sha256 !== gap.gap_output_sha256 || !sameIds(microPreview.gap_selected_ids, gap.gap_selected_ids) ||
+      m?.isolated_sha256 !== gap.gap_output_sha256 || m.processed !== true || m.technical_passed !== true ||
+      m.preview_available !== true || !imageSrc(microPreview.after_image) || !SHA256.test(m.output_sha256 || "") ||
+      !sameIds(m.selected_ids, microSelected) || microSelected.length < 1 || microSelected.length > 4 ||
+      !microSelected.every(id => /^speck-[0-9]{1,7}$/.test(id))) return null;
+  return { ...identity, ...gap, base_stage: stage, edge_base_sha256: m.output_sha256,
+    micro_output_sha256: m.output_sha256, micro_selected_ids: [...microSelected], confirm_selected_artifacts: true };
+}
+function validateDecontamResponse(data, ctx, mode) {
+  const m = data?.metadata, before = data?.before_image;
+  if (data?.success !== true || data.api_version !== "1.2.0" || data.mode !== mode || data.engine !== "sharp" ||
+      data.product?.id !== ctx.product_id || data.template?.version_id !== ctx.template_version_id || data.template?.status !== "draft" ||
+      data.source_sha256 !== ctx.source_sha256 || data.isolated_sha256 !== ctx.isolated_sha256 ||
+      data.base_stage !== ctx.base_stage || data.edge_base_sha256 !== ctx.edge_base_sha256 ||
+      m?.source_sha256 !== ctx.source_sha256 || m?.isolated_sha256 !== ctx.edge_base_sha256 ||
+      m.experimental !== true || m.commercial_approved !== false || m.requires_visual_review !== true ||
+      m.approved !== false || m.automatic_approval !== false || m.storage_written !== false ||
+      m.openai_used !== false || m.runway_used !== false || m.ai_provider_cost_usd !== 0 || m.points_charged !== 0 ||
+      m.final_ad_created !== false || m.alpha_adjusted !== false ||
+      !Number.isInteger(m.width) || !Number.isInteger(m.height) || m.width < 1 || m.height < 1 ||
+      m.width > 2048 || m.height > 2048 || m.width*m.height > 2000000 ||
+      !Number.isInteger(m.candidate_pixels) || m.candidate_pixels < 0 || m.candidate_pixels > 12000 ||
+      typeof m.processed !== "boolean" || m.before_available !== true || !imageSrc(before) ||
+      before.source_width !== m.width || before.source_height !== m.height) throw new Error("نتيجة تصحيح الحواف لا تطابق الصورة المرجعية أو ضوابط التجربة");
+  if (m.candidate_pixels > 0) {
+    const b = m.candidate_bounds;
+    if (!b || ![b.left,b.top,b.width,b.height].every(Number.isInteger) || b.left < 0 || b.top < 0 || b.width < 1 || b.height < 1 ||
+        b.left+b.width > m.width || b.top+b.height > m.height || m.candidate_pixels > b.width*b.height)
+      throw new Error("حدود مناطق الحواف غير صالحة");
+  }
+  if (mode === "decontam_analyze" || !m.processed) {
+    if (m.processed !== false || m.rgb_adjusted !== false || m.preview_available !== false || data.after_image != null || m.technical_passed !== null)
+      throw new Error("طلب التحليل أو النتيجة غير المعدلة لا يسمح بإخراج صورة معالجة");
+  } else {
+    if (m.rgb_adjusted !== true || !Number.isInteger(m.adjusted_pixels) || m.adjusted_pixels < 1 || m.adjusted_pixels !== m.candidate_pixels ||
+        !SHA256.test(m.output_sha256 || "") || !Number.isInteger(m.maximum_channel_delta) || m.maximum_channel_delta < 1 || m.maximum_channel_delta > 40)
+      throw new Error("بيانات تعديل ألوان الحواف غير صالحة");
+    if (m.technical_passed === true && m.preview_available === true) {
+      if (!imageSrc(data.after_image) || data.after_image.source_width !== m.width || data.after_image.source_height !== m.height)
+        throw new Error("معاينة الحواف غير صالحة");
+    } else if (data.after_image != null || m.preview_available !== false) throw new Error("نتيجة غير معتمدة تقنياً لا يجوز عرضها");
+  }
+  return data;
+}
+const DECONTAM_REASONS = {
+  edge_candidates_require_manual_review: "تم اكتشاف بكسلات محتملة لتصحيح اللون. راجعها قبل المعاينة.",
+  no_safe_candidates: "لم يجد المحرك بكسلات تحقق شروط التصحيح المحافظة. هذا لا يعني أن الحواف مثالية.",
+  low_resolution_source: "دقة المصدر منخفضة؛ هذه المعالجة غير مناسبة.",
+  source_background_not_uniform_white: "الخلفية الأصلية ليست بيضاء متجانسة؛ تم تجاوز المعالجة.",
+  adjustment_budget_exceeded: "تجاوزت التصحيحات المحتملة الحد الاحترازي؛ لم يتم تعديل الصورة.",
+  mask_not_suitable: "قناع العزل غير مناسب للتصحيح المحافظ.",
+  manual_white_matte_color_preview: "تم تصحيح ألوان الحواف تجريبياً.",
+};
+function DecontamPanel({ contexts, stage, analysis, preview, opaque, confirmed, error, busy, busyEngine, background, enlarged,
+  onStage, onOpaque, onConfirm, onAnalyze, onPreview }) {
+  const ctx = contexts[stage], m = analysis?.metadata, p = preview?.metadata;
+  const ready = ctx && opaque && m?.reason === "edge_candidates_require_manual_review" && m.candidate_pixels > 0 &&
+    analysis.edge_base_sha256 === ctx.edge_base_sha256 && analysis.base_stage === stage && imageSrc(analysis.before_image);
+  const good = p?.processed === true && p.technical_passed === true && p.preview_available === true && imageSrc(preview.after_image);
+  return <section style={{...card,marginTop:14}} aria-label="مختبر معالجة الهالات البيضاء">
+    <div style={{...subdued,color:"#166534",fontWeight:700}}>ZAHLA EDGE DECONTAMINATION · v{m?.engine_version || "1.0.0"}</div>
+    <h3 style={{margin:"6px 0"}}>تصحيح ألوان الحواف والهالات البيضاء — Sharp</h3>
+    <p style={subdued}>تجربة للمنتجات غير الشفافة على خلفية أصلية بيضاء. تصحح ألوان بعض بكسلات الحواف شبه الشفافة فقط؛ لا تغير قيمة الشفافية. لا تستخدم للزجاج، ولا تعتبر بديلاً عن مراجعة الصورة الأصلية.</p>
+    <label>الصورة المرجعية<select style={field} disabled={busy} value={stage} onChange={e=>onStage(e.target.value)}>
+      <option value="sharp" disabled={!contexts.sharp}>بعد عزل Sharp مباشرة</option>
+      <option value="gap" disabled={!contexts.gap}>بعد تنظيف الفراغات</option>
+      <option value="micro" disabled={!contexts.micro}>بعد تنظيف الفراغات والبقايا</option>
+    </select></label>
+    {!ctx && <p style={subdued}>لا توجد نتيجة عزل مرجعية صالحة لهذه المرحلة.</p>}
+    <label style={{display:"flex",alignItems:"flex-start",gap:8,margin:"12px 0"}}><input type="checkbox" checked={opaque} disabled={busy || !ctx} onChange={e=>onOpaque(e.target.checked)} /><span>راجعت الصورة الأصلية وأؤكد أن المنتج غير شفاف وليس زجاجياً.</span></label>
+    <button type="button" style={{...action,fontWeight:700,opacity:busy || !ctx || !opaque ? .55 : 1}} disabled={busy || !ctx || !opaque} onClick={onAnalyze}>{busyEngine === "decontam-analyze" ? "جاري تحليل الهالات…" : "تحليل ألوان الحواف والهالات"}</button>
+    {error && <p role="alert" style={{color:"#a12620",overflowWrap:"anywhere"}}>{error}</p>}
+    {analysis && <>
+      <p role="status" style={{color:"#92400e",fontWeight:700}}>{DECONTAM_REASONS[m.reason] || m.reason}</p>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:8}}><Metric label="البكسلات المحتملة" value={m.candidate_pixels}/><Metric label="أقصى تغيير مقترح لقناة اللون" value={m.maximum_channel_delta ?? 0}/></div>
+      <div style={{marginTop:10}}><Preview image={analysis.before_image} label="مرجع تحليل الحواف" background={background} enlarged={enlarged}/></div>
+      {ready && <>
+        <label style={{display:"flex",alignItems:"flex-start",gap:8,margin:"12px 0"}}><input type="checkbox" checked={confirmed} disabled={busy} onChange={e=>onConfirm(e.target.checked)}/><span>راجعت الصورة المرجعية وأوافق على معاينة تصحيح البكسلات المحتملة فقط، وليس اعتماد الصورة.</span></label>
+        <button type="button" style={{...primary,width:"100%",opacity:busy || !confirmed ? .55 : 1}} disabled={busy || !confirmed} onClick={onPreview}>{busyEngine === "decontam-preview" ? "جاري تصحيح الحواف…" : "معاينة تصحيح ألوان الحواف"}</button>
+      </>}
+      {preview && <div style={{marginTop:14}}><h4>نتيجة التصحيح التجريبي</h4>{good ? <>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,240px),1fr))",gap:10}}>
+          <div><h4>قبل تصحيح اللون</h4><Preview image={preview.before_image} label="قبل تصحيح اللون" background={background} enlarged={enlarged}/></div>
+          <div><h4>بعد تصحيح اللون</h4><Preview image={preview.after_image} label="بعد تصحيح اللون" background={background} enlarged={enlarged}/></div>
+        </div><div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:8}}><Metric label="بكسلات تغير لونها" value={p.adjusted_pixels}/><Metric label="تغيير الشفافية" value="لم تتغير"/></div>
+        <p style={subdued}>اجتاز التحقق التقني. افحص الحواف على الخلفية الداكنة والبيضاء. لم تُحفظ أو تُعتمد النتيجة.</p>
+      </> : <p role="alert" style={{color:"#a12620"}}>لم تتوفر معاينة معالجة اجتازت الفحص: {DECONTAM_REASONS[p?.reason] || p?.reason || "راجع التقرير"}</p>}</div>}
+      <details style={{marginTop:12}}><summary>التقرير التقني للهالات (بدون الصور)</summary><pre dir="ltr" style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",fontSize:11,background:"#f3f6f9",padding:10,maxHeight:380,overflow:"auto"}}>{JSON.stringify({analysis:m,preview:p ?? null},null,2)}</pre></details>
+    </>}
+  </section>;
+}
+
 export default function VisionLabPage() {
   const [access, setAccess] = useState("loading");
   const [loadError, setLoadError] = useState("");
@@ -336,6 +440,12 @@ export default function VisionLabPage() {
   const [microSelected, setMicroSelected] = useState([]);
   const [microConfirmed, setMicroConfirmed] = useState(false);
   const [microError, setMicroError] = useState("");
+  const [decontamStage, setDecontamStage] = useState("sharp");
+  const [decontamAnalysis, setDecontamAnalysis] = useState(null);
+  const [decontamPreview, setDecontamPreview] = useState(null);
+  const [decontamOpaque, setDecontamOpaque] = useState(false);
+  const [decontamConfirmed, setDecontamConfirmed] = useState(false);
+  const [decontamError, setDecontamError] = useState("");
   const [busyEngine, setBusyEngine] = useState(null);
   const [error, setError] = useState("");
   const requestRef = useRef(null);
@@ -375,7 +485,9 @@ export default function VisionLabPage() {
     return () => { live = false; requestRef.current?.abort(); };
   }, [reload]);
 
-  function clearMicro() { setMicroAnalysis(null); setMicroPreview(null); setMicroSelected([]); setMicroConfirmed(false); setMicroError(""); }
+  function clearDecontam() { setDecontamAnalysis(null); setDecontamPreview(null); setDecontamOpaque(false); setDecontamConfirmed(false); setDecontamError(""); }
+  function resetDecontam() { clearDecontam(); setDecontamStage("sharp"); }
+  function clearMicro() { resetDecontam(); setMicroAnalysis(null); setMicroPreview(null); setMicroSelected([]); setMicroConfirmed(false); setMicroError(""); }
   function clearEdge() { clearMicro(); setEdgeAnalysis(null); setEdgePreview(null); setEdgeSelected([]); setEdgeConfirmed(false); setEdgeError(""); }
   function clearComparison() { setResult(null); setError(""); setBiRefNetResult(null); setBiRefNetError(""); clearEdge(); }
   function toggleEdge(id) {
@@ -428,7 +540,7 @@ export default function VisionLabPage() {
   function toggleMicro(id) {
     if (busy || requestRef.current) return;
     setMicroSelected(old => old.includes(id) ? old.filter(x => x !== id) : old.length < 4 ? [...old,id] : old);
-    setMicroConfirmed(false); setMicroPreview(null); setMicroError("");
+    setMicroConfirmed(false); setMicroPreview(null); setMicroError(""); resetDecontam();
   }
   async function runMicro(mode) {
     if (busy || requestRef.current || access !== "allowed" || !result) return;
@@ -442,7 +554,7 @@ export default function VisionLabPage() {
       setMicroError("راجع البقايا المختارة وأكد أنها ليست أجزاء من المنتج"); return;
     }
     if (mode === "micro_analyze") clearMicro();
-    else { setMicroPreview(null); setMicroError(""); }
+    else { setMicroPreview(null); setMicroError(""); resetDecontam(); }
     setBusy(true); setBusyEngine(mode === "micro_analyze" ? "micro-analyze" : "micro-preview");
     const controller = new AbortController(); requestRef.current = controller;
     const timer = setTimeout(() => controller.abort(), 75000);
@@ -460,6 +572,41 @@ export default function VisionLabPage() {
       }
     } catch (e) {
       if (requestRef.current === controller) setMicroError(controller.signal.aborted ? "انتهت مهلة الواجهة أو ألغي الطلب. قد يكون الخادم مستمراً؛ لا تكرر الطلب مباشرة." : (e instanceof Error ? e.message : "تعذر تشغيل مختبر البقايا"));
+    } finally {
+      clearTimeout(timer);
+      if (requestRef.current === controller) { requestRef.current = null; setBusy(false); setBusyEngine(null); }
+    }
+  }
+  async function runDecontam(mode) {
+    if (busy || requestRef.current || access !== "allowed" || !result) return;
+    const ctx = decontamContext(result, edgePreview, edgeSelected, microPreview, microSelected, decontamStage);
+    const id = (manualId.trim() || productId).trim().toLowerCase();
+    if (!ctx || ctx.product_id !== id || ctx.template_version_id !== draftId || !decontamOpaque) {
+      setDecontamError("حدد الصورة المرجعية وأكد أن المنتج غير شفاف"); return;
+    }
+    if (mode === "decontam_preview" && (!decontamConfirmed || decontamAnalysis?.base_stage !== ctx.base_stage ||
+        decontamAnalysis?.edge_base_sha256 !== ctx.edge_base_sha256 || decontamAnalysis?.metadata?.reason !== "edge_candidates_require_manual_review" ||
+        !(decontamAnalysis.metadata.candidate_pixels > 0))) {
+      setDecontamError("أعد تحليل الحواف وراجع التصحيح المحتمل أولاً"); return;
+    }
+    setDecontamPreview(null); setDecontamError("");
+    if (mode === "decontam_analyze") { setDecontamAnalysis(null); setDecontamConfirmed(false); }
+    setBusy(true); setBusyEngine(mode === "decontam_analyze" ? "decontam-analyze" : "decontam-preview");
+    const controller = new AbortController(); requestRef.current = controller;
+    const timer = setTimeout(() => controller.abort(), 75000);
+    try {
+      const body = {...ctx,mode,confirm_opaque_product:true,...(mode === "decontam_preview" ? {confirm_edge_color_preview:true} : {})};
+      const response = await fetch(EDGE_API,{method:"POST",credentials:"same-origin",cache:"no-store",redirect:"error",
+        headers:{"Content-Type":"application/json"},signal:controller.signal,body:JSON.stringify(body)});
+      let data;
+      try { data = await response.json(); } catch { throw new Error(`تعذر قراءة استجابة مختبر الهالات (${response.status})`); }
+      if (!response.ok || data?.success !== true) throw new Error([data?.error || `فشل الطلب (${response.status})`,data?.code,data?.stage].filter(Boolean).join(" — "));
+      validateDecontamResponse(data,ctx,mode);
+      if (!controller.signal.aborted && requestRef.current === controller) {
+        if (mode === "decontam_analyze") setDecontamAnalysis(data); else setDecontamPreview(data);
+      }
+    } catch(e) {
+      if (requestRef.current === controller) setDecontamError(controller.signal.aborted ? "انتهت مهلة الواجهة أو ألغي الطلب. قد يكون الخادم مستمراً؛ لا تكرر الطلب مباشرة." : (e instanceof Error ? e.message : "تعذر تشغيل مختبر الهالات"));
     } finally {
       clearTimeout(timer);
       if (requestRef.current === controller) { requestRef.current = null; setBusy(false); setBusyEngine(null); }
@@ -524,6 +671,8 @@ export default function VisionLabPage() {
     }
   }
 
+  const decontamContexts = Object.fromEntries(["sharp","gap","micro"].map(stage => [stage,
+    decontamContext(result,edgePreview,edgeSelected,microPreview,microSelected,stage)]));
   const candidates = result ? result.candidates.map(c => c.engine === "birefnet" && birefnetResult ? birefnetResult.candidates[0] : c) : [];
   if (result && birefnetResult && !result.candidates.some(c => c.engine === "birefnet")) candidates.push(birefnetResult.candidates[0]);
   const smartVision = result ? evaluateSmartVision({ baseline: result, birefnet: birefnetResult }) : null;
@@ -576,7 +725,14 @@ export default function VisionLabPage() {
           selected={microSelected} confirmed={microConfirmed} error={microError} busy={busy} busyEngine={busyEngine}
           background={background} enlarged={enlarged} onAnalyze={() => runMicro("micro_analyze")}
           onPreview={() => runMicro("micro_preview")} onToggle={toggleMicro}
-          onConfirm={value => { if (!busy && !requestRef.current) { setMicroConfirmed(value); setMicroPreview(null); setMicroError(""); } }} />
+          onConfirm={value => { if (!busy && !requestRef.current) { setMicroConfirmed(value); setMicroPreview(null); setMicroError(""); resetDecontam(); } }} />
+        <DecontamPanel contexts={decontamContexts} stage={decontamStage} analysis={decontamAnalysis} preview={decontamPreview}
+          opaque={decontamOpaque} confirmed={decontamConfirmed} error={decontamError} busy={busy} busyEngine={busyEngine}
+          background={background} enlarged={enlarged}
+          onStage={value=>{if(!busy&&!requestRef.current){clearDecontam();setDecontamStage(value);}}}
+          onOpaque={value=>{if(!busy&&!requestRef.current){clearDecontam();setDecontamOpaque(value);}}}
+          onConfirm={value=>{if(!busy&&!requestRef.current){setDecontamConfirmed(value);setDecontamPreview(null);setDecontamError("");}}}
+          onAnalyze={()=>runDecontam("decontam_analyze")} onPreview={()=>runDecontam("decontam_preview")} />
         <div style={{ ...card, marginTop: 12 }}>
           <h3 style={{ marginTop: 0 }}>قياسات Sharp وU2NETP</h3>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 8 }}>
