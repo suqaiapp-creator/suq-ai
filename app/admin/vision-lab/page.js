@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { createClient } from "../../../lib/supabase/client";
 import { evaluateSmartVision, SMART_VISION_VERSION } from "../../../lib/templates/smart-vision-engine";
 
-const VERSION = "1.3.0";
+const VERSION = "1.4.0";
 const EDGE_API = "/api/templates/precision-edge-lab";
 const SHA256 = /^[a-f0-9]{64}$/;
 const API = "/api/templates/vision-lab";
@@ -142,13 +142,16 @@ function edgeIdentity(baseline) {
   return { product_id: baseline.product.id, template_version_id: baseline.template.version_id,
     source_sha256: source, isolated_sha256: isolated };
 }
-function validateEdgeResponse(data, identity, mode, selected) {
+function validateEdgeResponse(data, identity, mode, selected, gap = null) {
+  const micro = mode.startsWith("micro_");
+  const expectedIsolated = micro ? gap?.gap_output_sha256 : identity.isolated_sha256;
+  if (micro && (!gap || data?.gap_output_sha256 !== expectedIsolated || !sameIds(data?.gap_selected_ids, gap.gap_selected_ids))) throw new Error("نتيجة البقايا لا تطابق معاينة الفراغات");
   const m = data?.metadata;
   if (data?.success !== true || data.engine !== "sharp" || data.mode !== mode ||
       data.product?.id !== identity.product_id || data.template?.version_id !== identity.template_version_id ||
       data.template?.status !== "draft" || data.source_sha256 !== identity.source_sha256 ||
       data.isolated_sha256 !== identity.isolated_sha256 || m?.source_sha256 !== identity.source_sha256 ||
-      m?.isolated_sha256 !== identity.isolated_sha256 || m?.approved !== false ||
+      m?.isolated_sha256 !== expectedIsolated || m?.approved !== false ||
       m?.automatic_approval !== false || m?.storage_written !== false ||
       m?.openai_used !== false || m?.runway_used !== false || m?.points_charged !== 0 ||
       m?.final_ad_created !== false || !Array.isArray(m.candidates) || m.candidates.length > 12 ||
@@ -159,7 +162,7 @@ function validateEdgeResponse(data, identity, mode, selected) {
   const ids = new Set();
   for (const c of m.candidates) {
     const b = c?.bounds;
-    if (!/^gap-[0-9]{1,7}$/.test(c?.id || "") || ids.has(c.id) || !b ||
+    if (!(micro ? /^speck-[0-9]{1,7}$/ : /^gap-[0-9]{1,7}$/).test(c?.id || "") || ids.has(c.id) || !b ||
         ![b.left,b.top,b.width,b.height,c.pixels].every(Number.isInteger) ||
         b.left < 0 || b.top < 0 || b.width < 1 || b.height < 1 || c.pixels < 1 ||
         c.pixels > b.width*b.height || b.left+b.width > m.width || b.top+b.height > m.height) {
@@ -167,8 +170,8 @@ function validateEdgeResponse(data, identity, mode, selected) {
     }
     ids.add(c.id);
   }
-  if (mode === "analyze" && (m.processed !== false || data.after_image != null)) throw new Error("طلب التحليل لا يسمح بالتعديل");
-  if (mode === "preview" && m.processed === true && (!Array.isArray(m.selected_ids) ||
+  if ((mode === "analyze" || mode === "micro_analyze") && (m.processed !== false || data.after_image != null)) throw new Error("طلب التحليل لا يسمح بالتعديل");
+  if ((mode === "preview" || mode === "micro_preview") && m.processed === true && (!Array.isArray(m.selected_ids) ||
       m.selected_ids.length !== selected.length || !selected.every(id => m.selected_ids.includes(id)))) throw new Error("المناطق المعالجة لا تطابق الاختيار");
   return data;
 }
@@ -196,7 +199,7 @@ function EdgePanel({ baseline, analysis, preview, selected, confirmed, error, bu
   const budget = Math.floor((m?.foreground_pixels || 0)*.02);
   const canPreview = identity && mapped && confirmed && selected.length > 0 && selected.length <= 4 && count <= budget && budget > 0;
   return <section style={{ ...card, marginTop: 14 }} aria-label="مختبر الحواف الدقيقة">
-    <div style={{ ...subdued, color: "#166534", fontWeight: 700 }}>ZAHLA PRECISION EDGE LAB · v1.0.0</div>
+    <div style={{ ...subdued, color: "#166534", fontWeight: 700 }}>ZAHLA PRECISION EDGE LAB · v{analysis?.api_version || "1.1.0"}</div>
     <h3 style={{ margin: "6px 0" }}>تنظيف الفراغات البيضاء — Sharp فقط</h3>
     <p style={subdued}>تجربة مستقلة، لا تصلح كل الحواف ولا تُستخدم للإنتاج. قد تكون المنطقة البيضاء جزءاً حقيقياً من المنتج. راجع الصورة الأصلية ولا تختَر إلا الخلفية الواضحة داخل منتج غير شفاف.</p>
     <button type="button" style={{ ...action, fontWeight: 700, opacity: busy || !identity ? .55 : 1 }} disabled={busy || !identity} onClick={onAnalyze}>{busyEngine === "edge-analyze" ? "جاري تحليل الفراغات…" : "تحليل الفراغات الداخلية"}</button>
@@ -235,6 +238,81 @@ function EdgePanel({ baseline, analysis, preview, selected, confirmed, error, bu
   </section>;
 }
 
+function sameIds(a, b) {
+  return Array.isArray(a) && Array.isArray(b) && a.length === b.length &&
+    new Set(a).size === a.length && new Set(b).size === b.length && a.every(id => b.includes(id));
+}
+function gapContext(baseline, preview, selected) {
+  const identity = edgeIdentity(baseline), m = preview?.metadata;
+  if (!identity || preview?.mode !== "preview" || preview.product?.id !== identity.product_id ||
+      preview.template?.version_id !== identity.template_version_id || preview.source_sha256 !== identity.source_sha256 ||
+      preview.isolated_sha256 !== identity.isolated_sha256 || m?.processed !== true || m.technical_passed !== true ||
+      m.preview_available !== true || !imageSrc(preview.after_image) || !SHA256.test(m.output_sha256 || "") ||
+      !sameIds(m.selected_ids, selected) || selected.length < 1 || selected.length > 4 ||
+      !selected.every(id => /^gap-[0-9]{1,7}$/.test(id))) return null;
+  return { gap_output_sha256: m.output_sha256, gap_selected_ids: [...selected] };
+}
+function microSelectionValid(analysis, selected, confirmed, gap) {
+  const m = analysis?.metadata, before = analysis?.before_image;
+  return Boolean(gap && analysis?.gap_output_sha256 === gap.gap_output_sha256 &&
+    sameIds(analysis.gap_selected_ids, gap.gap_selected_ids) && m?.isolated_sha256 === gap.gap_output_sha256 &&
+    imageSrc(before) && before.source_width === m.width && before.source_height === m.height && confirmed &&
+    selected.length >= 1 && selected.length <= 4 && new Set(selected).size === selected.length &&
+    selected.every(id => m.candidates.some(c => c.id === id)) &&
+    m.candidates.filter(c => selected.includes(c.id)).reduce((n,c) => n+c.pixels,0) <= Math.min(512, Math.floor((m.foreground_pixels || 0)*.001)));
+}
+const MICRO_REASONS = {
+  micro_artifacts_require_manual_review: "تم اكتشاف بقايا محتملة. راجع كل منطقة قبل الاختيار.",
+  manual_micro_artifact_cleanup_preview: "تم تنظيف المناطق المحددة تجريبياً.",
+  ...EDGE_REASONS,
+};
+function MicroPanel({ gap, analysis, preview, selected, confirmed, error, busy, busyEngine, background, enlarged,
+  onAnalyze, onPreview, onToggle, onConfirm }) {
+  const m = analysis?.metadata, regions = m?.candidates || [], before = analysis?.before_image;
+  const src = imageSrc(before);
+  const mapped = Boolean(src && before.source_width === m?.width && before.source_height === m?.height);
+  const count = regions.filter(c => selected.includes(c.id)).reduce((n,c) => n+c.pixels,0);
+  const budget = Math.min(512, Math.floor((m?.foreground_pixels || 0)*.001));
+  const canPreview = microSelectionValid(analysis, selected, confirmed, gap);
+  const goodPreview = preview?.metadata?.processed === true && preview.metadata.technical_passed === true &&
+    preview.metadata.preview_available === true && imageSrc(preview.after_image);
+  return <section style={{ ...card, marginTop: 14 }} aria-label="مختبر تنظيف البقايا الصغيرة">
+    <div style={{ ...subdued, color: "#166534", fontWeight: 700 }}>ZAHLA MICRO ARTIFACT CLEANER · v{m?.engine_version || "1.0.0"}</div>
+    <h3 style={{ margin: "6px 0" }}>تنظيف النقاط والبقايا الصغيرة — Sharp</h3>
+    <p style={subdued}>يستخدم نتيجة تنظيف الفراغات السابقة. راجعها أولاً، ثم اكتشف البقايا المنفصلة. قد تكون البقعة الصغيرة جزءاً حقيقياً من المنتج؛ لا تخترها إلا بعد التأكد من الصورة الأصلية. لا اعتماد أو تخزين تلقائي.</p>
+    <button type="button" style={{ ...action, fontWeight: 700, opacity: busy || !gap ? .55 : 1 }} disabled={busy || !gap} onClick={onAnalyze}>{busyEngine === "micro-analyze" ? "جاري تحليل البقايا…" : "تحليل النقاط والبقايا الصغيرة"}</button>
+    {!gap && <p style={subdued}>أكمل معاينة تنظيف الفراغات واجتياز الفحص التقني أولاً.</p>}
+    {error && <p role="alert" style={{ color: "#a12620", overflowWrap: "anywhere" }}>{error}</p>}
+    {analysis && <>
+      <p role="status" style={{ color: "#92400e", fontWeight: 700 }}>{MICRO_REASONS[m.reason] || m.reason || "راجع التقرير"}</p>
+      <Metric label="البقايا المحتملة" value={regions.length} />
+      {mapped ? <div style={{ ...BACKGROUNDS[background], border: "1px solid #dce4ed", borderRadius: 10, padding: 8, overflow: "auto", marginTop: 10 }}>
+        <div dir="ltr" style={{ position: "relative", margin: "0 auto", width: enlarged ? before.width : "100%", maxWidth: enlarged ? "none" : before.width }}>
+          <img src={src} alt="المنتج بعد تنظيف الفراغات مع تحديد البقايا المحتملة" draggable={false} style={{ display: "block", width: "100%", height: "auto" }} />
+          {regions.map((c,i) => <div key={c.id} aria-hidden="true" style={{ position: "absolute", pointerEvents: "none", left: `${100*(c.bounds.left+c.bounds.width/2)/m.width}%`, top: `${100*(c.bounds.top+c.bounds.height/2)/m.height}%`, width: 18, height: 18, transform: "translate(-50%, -50%)", border: `2px solid ${selected.includes(c.id) ? "#16a34a" : "#dc2626"}`, borderRadius: "50%", boxSizing: "border-box" }}><span style={{ position: "absolute", left: 16, top: -9, color: "#fff", background: selected.includes(c.id) ? "#166534" : "#b91c1c", fontSize: 11, padding: "1px 4px" }}>{i+1}</span></div>)}
+        </div>
+      </div> : <p style={subdued}>تعذر عرض مواضع البقايا؛ الاختيار معطل.</p>}
+      {regions.length > 0 && <>
+        <div style={{ display: "grid", gap: 8, marginTop: 12 }}>{regions.map((c,i) => <label key={c.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: 10, border: "1px solid #dce4ed", borderRadius: 8 }}>
+          <input type="checkbox" checked={selected.includes(c.id)} disabled={busy || !gap || !mapped || (!selected.includes(c.id) && selected.length >= 4)} onChange={() => onToggle(c.id)} />
+          <span>البقايا {i+1} — {c.pixels} بكسل <span dir="ltr" style={subdued}>({c.bounds.width} × {c.bounds.height})</span></span>
+        </label>)}</div>
+        <p style={subdued}>المحدد: {selected.length}/4 — مساحة التنظيف: {count} بكسل — الحد: {budget} بكسل.</p>
+        {count > budget && <p role="alert" style={{ color: "#a12620" }}>تجاوزت مساحة التنظيف المسموحة.</p>}
+        <label style={{ display: "flex", alignItems: "flex-start", gap: 8, margin: "12px 0" }}><input type="checkbox" checked={confirmed} disabled={busy || !gap || !mapped || selected.length === 0} onChange={e => onConfirm(e.target.checked)} /><span>راجعت الصورة الأصلية وأؤكد أن البقايا المختارة ليست أجزاء حقيقية أو ملحقات للمنتج.</span></label>
+        <button type="button" style={{ ...primary, width: "100%", opacity: busy || !canPreview ? .55 : 1 }} disabled={busy || !canPreview} onClick={onPreview}>{busyEngine === "micro-preview" ? "جاري تنظيف البقايا…" : "معاينة تنظيف البقايا المحددة"}</button>
+      </>}
+      {preview && <div style={{ marginTop: 14 }}><h4>نتيجة التنظيف المتكامل</h4>
+        {goodPreview ? <><div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: 10 }}>
+          <div><h4>بعد تنظيف الفراغات وقبل تنظيف البقايا</h4><Preview image={preview.before_image} label="قبل تنظيف البقايا" background={background} enlarged={enlarged} /></div>
+          <div><h4>بعد تنظيف الفراغات والبقايا</h4><Preview image={preview.after_image} label="بعد تنظيف البقايا" background={background} enlarged={enlarged} /></div>
+        </div><Metric label="البكسلات التي تغيرت شفافيتها في هذه المرحلة" value={preview.metadata.removed_pixels ?? "—"}/><p style={subdued}>اجتاز الفحص التقني؛ راجع الحواف والتفاصيل بصرياً. لم تُعتمد أو تُحفظ النتيجة.</p></> : <p role="alert" style={{color:"#a12620"}}>لم تتوفر نتيجة صالحة: {MICRO_REASONS[preview.metadata.reason] || preview.metadata.reason}</p>}
+      </div>}
+      <details style={{marginTop:12}}><summary>التقرير التقني للبقايا (بدون الصور)</summary><pre dir="ltr" style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",fontSize:11,background:"#f3f6f9",padding:10,maxHeight:380,overflow:"auto"}}>{JSON.stringify({analysis:m,preview:preview?.metadata ?? null},null,2)}</pre></details>
+    </>}
+  </section>;
+}
+
 export default function VisionLabPage() {
   const [access, setAccess] = useState("loading");
   const [loadError, setLoadError] = useState("");
@@ -253,6 +331,11 @@ export default function VisionLabPage() {
   const [edgeSelected, setEdgeSelected] = useState([]);
   const [edgeConfirmed, setEdgeConfirmed] = useState(false);
   const [edgeError, setEdgeError] = useState("");
+  const [microAnalysis, setMicroAnalysis] = useState(null);
+  const [microPreview, setMicroPreview] = useState(null);
+  const [microSelected, setMicroSelected] = useState([]);
+  const [microConfirmed, setMicroConfirmed] = useState(false);
+  const [microError, setMicroError] = useState("");
   const [busyEngine, setBusyEngine] = useState(null);
   const [error, setError] = useState("");
   const requestRef = useRef(null);
@@ -292,12 +375,13 @@ export default function VisionLabPage() {
     return () => { live = false; requestRef.current?.abort(); };
   }, [reload]);
 
-  function clearEdge() { setEdgeAnalysis(null); setEdgePreview(null); setEdgeSelected([]); setEdgeConfirmed(false); setEdgeError(""); }
+  function clearMicro() { setMicroAnalysis(null); setMicroPreview(null); setMicroSelected([]); setMicroConfirmed(false); setMicroError(""); }
+  function clearEdge() { clearMicro(); setEdgeAnalysis(null); setEdgePreview(null); setEdgeSelected([]); setEdgeConfirmed(false); setEdgeError(""); }
   function clearComparison() { setResult(null); setError(""); setBiRefNetResult(null); setBiRefNetError(""); clearEdge(); }
   function toggleEdge(id) {
     if (busy || requestRef.current) return;
     setEdgeSelected(old => old.includes(id) ? old.filter(x => x !== id) : old.length < 4 ? [...old, id] : old);
-    setEdgeConfirmed(false); setEdgePreview(null); setEdgeError("");
+    setEdgeConfirmed(false); setEdgePreview(null); setEdgeError(""); clearMicro();
   }
   async function runEdge(mode) {
     if (busy || requestRef.current || access !== "allowed" || !result) return;
@@ -319,7 +403,7 @@ export default function VisionLabPage() {
       }
     }
     if (mode === "analyze") clearEdge();
-    else { setEdgePreview(null); setEdgeError(""); }
+    else { setEdgePreview(null); setEdgeError(""); clearMicro(); }
     setBusy(true); setBusyEngine(`edge-${mode}`);
     const controller = new AbortController(); requestRef.current = controller;
     const timer = setTimeout(() => controller.abort(), 75000);
@@ -336,6 +420,46 @@ export default function VisionLabPage() {
       }
     } catch (e) {
       if (requestRef.current === controller) setEdgeError(controller.signal.aborted ? "انتهت مهلة الواجهة أو ألغي الطلب. قد يكون الخادم مستمراً؛ لا تكرر الطلب مباشرة." : (e instanceof Error ? e.message : "تعذر تشغيل مختبر الحواف"));
+    } finally {
+      clearTimeout(timer);
+      if (requestRef.current === controller) { requestRef.current = null; setBusy(false); setBusyEngine(null); }
+    }
+  }
+  function toggleMicro(id) {
+    if (busy || requestRef.current) return;
+    setMicroSelected(old => old.includes(id) ? old.filter(x => x !== id) : old.length < 4 ? [...old,id] : old);
+    setMicroConfirmed(false); setMicroPreview(null); setMicroError("");
+  }
+  async function runMicro(mode) {
+    if (busy || requestRef.current || access !== "allowed" || !result) return;
+    const identity = edgeIdentity(result), gap = gapContext(result, edgePreview, edgeSelected);
+    const id = (manualId.trim() || productId).trim().toLowerCase();
+    const selected = [...microSelected];
+    if (!identity || !gap || !edgeConfirmed || identity.product_id !== id || identity.template_version_id !== draftId) {
+      setMicroError("راجع نتيجة تنظيف الفراغات أولاً"); return;
+    }
+    if (mode === "micro_preview" && !microSelectionValid(microAnalysis, selected, microConfirmed, gap)) {
+      setMicroError("راجع البقايا المختارة وأكد أنها ليست أجزاء من المنتج"); return;
+    }
+    if (mode === "micro_analyze") clearMicro();
+    else { setMicroPreview(null); setMicroError(""); }
+    setBusy(true); setBusyEngine(mode === "micro_analyze" ? "micro-analyze" : "micro-preview");
+    const controller = new AbortController(); requestRef.current = controller;
+    const timer = setTimeout(() => controller.abort(), 75000);
+    try {
+      const body = { ...identity, ...gap, mode, confirm_opaque_product: true,
+        ...(mode === "micro_preview" ? {selected_ids:selected, confirm_selected_artifacts:true} : {}) };
+      const response = await fetch(EDGE_API, { method:"POST", credentials:"same-origin", cache:"no-store", redirect:"error",
+        headers:{"Content-Type":"application/json"}, signal:controller.signal, body:JSON.stringify(body) });
+      let data;
+      try { data = await response.json(); } catch { throw new Error(`تعذر قراءة استجابة مختبر البقايا (${response.status})`); }
+      if (!response.ok || data?.success !== true) throw new Error([data?.error || `فشل الطلب (${response.status})`,data?.code,data?.stage].filter(Boolean).join(" — "));
+      validateEdgeResponse(data, identity, mode, selected, gap);
+      if (!controller.signal.aborted && requestRef.current === controller) {
+        if (mode === "micro_analyze") setMicroAnalysis(data); else setMicroPreview(data);
+      }
+    } catch (e) {
+      if (requestRef.current === controller) setMicroError(controller.signal.aborted ? "انتهت مهلة الواجهة أو ألغي الطلب. قد يكون الخادم مستمراً؛ لا تكرر الطلب مباشرة." : (e instanceof Error ? e.message : "تعذر تشغيل مختبر البقايا"));
     } finally {
       clearTimeout(timer);
       if (requestRef.current === controller) { requestRef.current = null; setBusy(false); setBusyEngine(null); }
@@ -447,7 +571,12 @@ export default function VisionLabPage() {
         <EdgePanel baseline={result} analysis={edgeAnalysis} preview={edgePreview} selected={edgeSelected} confirmed={edgeConfirmed}
           error={edgeError} busy={busy} busyEngine={busyEngine} background={background} enlarged={enlarged}
           onAnalyze={() => runEdge("analyze")} onPreview={() => runEdge("preview")} onToggle={toggleEdge}
-          onConfirm={value => { if (!busy && !requestRef.current) { setEdgeConfirmed(value); setEdgePreview(null); setEdgeError(""); } }} />
+          onConfirm={value => { if (!busy && !requestRef.current) { setEdgeConfirmed(value); setEdgePreview(null); setEdgeError(""); clearMicro(); } }} />
+        <MicroPanel gap={gapContext(result, edgePreview, edgeSelected)} analysis={microAnalysis} preview={microPreview}
+          selected={microSelected} confirmed={microConfirmed} error={microError} busy={busy} busyEngine={busyEngine}
+          background={background} enlarged={enlarged} onAnalyze={() => runMicro("micro_analyze")}
+          onPreview={() => runMicro("micro_preview")} onToggle={toggleMicro}
+          onConfirm={value => { if (!busy && !requestRef.current) { setMicroConfirmed(value); setMicroPreview(null); setMicroError(""); } }} />
         <div style={{ ...card, marginTop: 12 }}>
           <h3 style={{ marginTop: 0 }}>قياسات Sharp وU2NETP</h3>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 8 }}>
