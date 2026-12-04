@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createClient } from "../../../lib/supabase/client";
+import { evaluateSmartVision, SMART_VISION_VERSION } from "../../../lib/templates/smart-vision-engine";
 
-const VERSION = "1.1.0";
+const VERSION = "1.2.0";
 const API = "/api/templates/vision-lab";
 const BIREFNET_API = "/api/templates/birefnet-lab";
 const DRAFTS = [
@@ -77,6 +78,44 @@ function Candidate({ candidate, background, enlarged }) {
     </>}
     <details style={{ marginTop: 12 }}><summary style={{ cursor: "pointer", fontSize: 13 }}>البيانات التقنية للمحرك</summary><pre dir="ltr" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 11, background: "#f3f6f9", padding: 10, maxHeight: 360, overflow: "auto" }}>{JSON.stringify(m, null, 2)}</pre></details>
   </article>;
+}
+
+const SMART_ACTIONS = {
+  repeat_comparison: "أعد المقارنة؛ تعذر التحقق من توافق البيانات.",
+  request_higher_resolution_source: "يفضل استخدام صورة أصلية أوضح قبل اعتماد إعلان احترافي.",
+  inspect_source_before_review: "تحقق من أبعاد الصورة الأصلية قبل مراجعة النتائج.",
+  run_independent_birefnet: "جرّب BiRefNet بشكل مستقل للحصول على نتيجة إضافية للمراجعة.",
+  retry_or_request_better_source: "أعد المحاولة أو استخدم صورة أفضل؛ لا توجد نتيجة قابلة للمراجعة.",
+  compare_edges_details_and_internal_gaps: "قارن حدود المنتج والكتابة والفراغات الداخلية على خلفيات مختلفة.",
+};
+const SMART_STATES = { not_run: "لم يُشغّل", review_required: "متاح للمراجعة البصرية", technical_rejected: "لم يقدم نتيجة صالحة للمراجعة", preview_unavailable: "المعاينة غير متاحة" };
+const SMART_FLAGS = { TECHNICAL_CHECK_NOT_PASSED: "لم يجتز الفحص التقني", PREVIEW_UNAVAILABLE: "المعاينة غير متاحة", LOW_RESOLUTION_IMAGE: "دقة منخفضة", VALIDATOR_WARNINGS: "تحذيرات فاحص الجودة", SOURCE_BORDER_TOUCHED: "ملامسة حافة المصدر", SMALL_CANDIDATE: "أبعاد الناتج صغيرة", OUTPUT_DIMENSIONS_UNKNOWN: "أبعاد الناتج غير معروفة", SMALL_PRODUCT_BOUNDS: "مساحة المنتج صغيرة" };
+const SMART_BACKGROUNDS = { non_white_corners: "زوايا غير بيضاء — قد تكون الخلفية معقدة", white_background_candidate: "مرشح لخلفية بيضاء", unknown: "غير محدد" };
+function SmartVisionPanel({ advice }) {
+  if (!advice) return null;
+  const warning = advice.status !== "visual_review_required";
+  return <section aria-label="توصيات Smart Vision" style={{ ...card, marginBottom: 14 }}>
+    <div style={{ ...subdued, color: "#166534", fontWeight: 700 }}>ZAHLA SMART VISION · v{SMART_VISION_VERSION}</div>
+    <h3 style={{ margin: "6px 0" }}>توصيات اختيار محرك العزل</h3>
+    <p role="status" style={{ color: warning ? "#92400e" : "#142338", fontWeight: 700 }}>{SMART_ACTIONS[advice.recommended_action] || "راجع نتائج المختبر يدوياً."}</p>
+    <p style={subdued}>ترتيب استرشادي مبني على البيانات التقنية ونوع الخلفية، وليس تقييماً بصرياً أو اختياراً نهائياً. لا يعتمد أي إعلان ولا يحفظ أي نتيجة.</p>
+    {advice.source && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 8 }}>
+      <Metric label="أبعاد المصدر" value={dims(advice.source.dimensions?.width, advice.source.dimensions?.height)} />
+      <Metric label="مؤشر الخلفية" value={SMART_BACKGROUNDS[advice.background_hint] || "غير محدد"} />
+      <Metric label="مطابقة تجربة BiRefNet" value={advice.source.independent_report_matched ? "متطابقة" : "لم تُقارن بعد"} />
+    </div>}
+    {advice.source?.low_resolution && <p style={{ color: "#92400e", fontSize: 13 }}>دقة المصدر أقل من الحد التجريبي ({advice.policy_limits.min_source_side} بكسل للضلع الأقصر). تحسين العزل لا يعيد التفاصيل المفقودة.</p>}
+    {advice.review_order.length > 0 && <><h4 style={{ marginBottom: 4 }}>أولوية المراجعة اليدوية</h4><ol style={{ paddingInlineStart: 24, marginTop: 4 }}>{advice.review_order.map(engine => <li key={engine}>{ENGINES[engine] || engine}</li>)}</ol></>}
+    {advice.candidates.length > 0 && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 200px), 1fr))", gap: 8 }}>
+      {advice.candidates.map(c => <div key={c.engine} style={{ background: "#f3f6f9", padding: 12, borderRadius: 8, minWidth: 0 }}>
+        <strong>{ENGINES[c.engine] || c.engine}</strong>
+        <div style={subdued}>{SMART_STATES[c.state] || c.state}</div>
+        {c.flags.length > 0 && <div style={{ color: "#92400e", fontSize: 13 }}>{c.flags.map(f => SMART_FLAGS[f] || f).join("، ")}</div>}
+      </div>)}
+    </div>}
+    {advice.next_engine_to_test === "birefnet" && <p style={subdued}>استخدم زر اختبار BiRefNet أعلاه؛ لا يتم تشغيله تلقائياً.</p>}
+    <p style={{ ...subdued, marginBottom: 0 }}>راجع القص على خلفية داكنة وبيضاء وشبكة الشفافية. لا توجد نتيجة معتمدة تجارياً من هذا التقرير.</p>
+  </section>;
 }
 
 function validateBiRefNetComparison(data, baseline, id, draftId) {
@@ -206,7 +245,8 @@ export default function VisionLabPage() {
 
   const candidates = result ? result.candidates.map(c => c.engine === "birefnet" && birefnetResult ? birefnetResult.candidates[0] : c) : [];
   if (result && birefnetResult && !result.candidates.some(c => c.engine === "birefnet")) candidates.push(birefnetResult.candidates[0]);
-  const report = result ? { api_version: result.api_version, product: result.product, template: result.template,
+  const smartVision = result ? evaluateSmartVision({ baseline: result, birefnet: birefnetResult }) : null;
+  const report = result ? { smart_vision: smartVision, api_version: result.api_version, product: result.product, template: result.template,
     original: { bytes: result.original.bytes, sha256: result.original.sha256, display_available: result.original.display_available },
     candidates: result.candidates.map(c => ({ engine: c.engine, display_available: c.display_available, metadata: c.metadata })), metadata: result.metadata,
     birefnet_experiment: birefnetResult ? { api_version: birefnetResult.api_version, product: birefnetResult.product, template: birefnetResult.template,
@@ -238,6 +278,7 @@ export default function VisionLabPage() {
       {result && <section style={{ marginTop: 20 }}>
         <h2 style={{ fontSize: 20, marginBottom: 5 }}>نتائج المقارنة: {result.product.name || "المنتج"}</h2>
         <p style={subdued}>المعاينات قد تكون مصغرة؛ اجتياز الفحص التقني لا يعني أن القص سليم بصرياً. راجع حدود المنتج والكتابة والشفافية على كل خلفية.</p>
+        <SmartVisionPanel advice={smartVision} />
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 14 }}>
           {[ ["checker", "شبكة الشفافية"], ["white", "خلفية بيضاء"], ["dark", "خلفية داكنة"] ].map(([key, label]) => <button key={key} type="button" aria-pressed={background === key} onClick={() => setBackground(key)} style={{ ...action, background: background === key ? "#e3f3e9" : "#fff", borderColor: background === key ? "#166534" : "#bfcbd8" }}>{label}</button>)}
           <button type="button" aria-pressed={enlarged} onClick={() => setEnlarged(v => !v)} style={action}>{enlarged ? "احتواء المعاينة" : "فحص بالحجم المتاح"}</button>
