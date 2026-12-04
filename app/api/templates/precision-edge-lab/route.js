@@ -3,6 +3,7 @@ import sharp from "sharp";
 import { authorizeImageTemplate, TemplateAccessError } from "../../../../lib/templates/template-access";
 import { loadTemplateProductImage, TemplateStorageError } from "../../../../lib/templates/template-storage";
 import { processProductImage } from "../../../../lib/templates/product-image-processor";
+import { inspectMicroArtifacts } from "../../../../lib/templates/micro-artifact-cleaner";
 import { inspectPrecisionEdges } from "../../../../lib/templates/precision-edge-engine";
 import { selectValidatedProductImage } from "../../../../lib/templates/image-quality-validator";
 import { createHash } from "node:crypto";
@@ -11,7 +12,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const API_VERSION = "1.0.0";
+const API_VERSION = "1.1.0";
 const MAX_REQUEST_BYTES = 2048;
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 const MAX_IMAGE_PIXELS = 25000000;
@@ -23,7 +24,8 @@ const DRAFT_IDS = new Set([
   "b11a263b-3b68-42ab-96ab-fdb865df5def",
 ]);
 const FIELDS = new Set(["product_id", "template_version_id", "mode", "source_sha256",
-  "isolated_sha256", "selected_ids", "confirm_opaque_product"]);
+  "isolated_sha256", "selected_ids", "confirm_opaque_product",
+  "gap_selected_ids", "gap_output_sha256", "confirm_selected_artifacts"]);
 const HASH = /^[a-f0-9]{64}$/;
 const sha = buffer => createHash("sha256").update(buffer).digest("hex");
 class EdgeLabError extends Error {
@@ -90,19 +92,36 @@ async function readBody(request) {
   if (!DRAFT_IDS.has(body.template_version_id)) {
     reject("VISION_LAB_DRAFT_REQUIRED", 403, "المختبر متاح للإصدارات التجريبية V3 وV4 فقط");
   }
-  if (!["analyze", "preview"].includes(body.mode) ||
+  if (!["analyze", "preview", "micro_analyze", "micro_preview"].includes(body.mode) ||
       typeof body.source_sha256 !== "string" || !HASH.test(body.source_sha256) ||
       typeof body.isolated_sha256 !== "string" || !HASH.test(body.isolated_sha256)) {
     reject("INVALID_REVIEW_IDENTITY", 400, "بيانات وضع التجربة أو بصمة الصور غير صالحة");
   }
-  if (body.mode === "analyze") {
-    if ("selected_ids" in body || "confirm_opaque_product" in body)
-      reject("INVALID_ANALYZE_FIELDS", 400, "لا تُرسل خيارات الحذف أثناء التحليل");
-  } else if (body.confirm_opaque_product !== true || !Array.isArray(body.selected_ids) ||
-      body.selected_ids.length < 1 || body.selected_ids.length > 4 ||
-      new Set(body.selected_ids).size !== body.selected_ids.length ||
-      body.selected_ids.some(id => typeof id !== "string" || !/^gap-[0-9]{1,7}$/.test(id))) {
-    reject("INVALID_REVIEW_SELECTION", 400, "أكد أن المنتج غير شفاف واختر من منطقة إلى أربع مناطق للمراجعة");
+  const micro = body.mode.startsWith("micro_");
+  const validIds = (ids, pattern) => Array.isArray(ids) && ids.length >= 1 &&
+    ids.length <= 4 && new Set(ids).size === ids.length &&
+    ids.every(id => typeof id === "string" && pattern.test(id));
+  const gapPattern = /^gap-[0-9]{1,7}$/;
+  if (micro) {
+    // Only reconstruct a previously reviewed gap preview, never accept client image bytes.
+    if (body.confirm_opaque_product !== true || !validIds(body.gap_selected_ids, gapPattern) ||
+        typeof body.gap_output_sha256 !== "string" || !HASH.test(body.gap_output_sha256))
+      reject("GAP_REVIEW_REQUIRED", 400, "راجع نتيجة تنظيف الفراغات أولاً وأكد تطابقها");
+    if (body.mode === "micro_analyze") {
+      if ("selected_ids" in body || "confirm_selected_artifacts" in body)
+        reject("INVALID_ANALYZE_FIELDS", 400, "لا تُرسل خيارات حذف البقايا أثناء التحليل");
+    } else if (body.confirm_selected_artifacts !== true || !validIds(body.selected_ids, /^speck-[0-9]{1,7}$/)) {
+      reject("INVALID_MICRO_SELECTION", 400, "اختر البقايا وأكد أنها ليست جزءاً حقيقياً من المنتج");
+    }
+  } else {
+    if (["gap_selected_ids", "gap_output_sha256", "confirm_selected_artifacts"].some(key => key in body))
+      reject("INVALID_REQUEST", 400, "حقول تنظيف البقايا غير مسموحة في هذا الوضع");
+    if (body.mode === "analyze") {
+      if ("selected_ids" in body || "confirm_opaque_product" in body)
+        reject("INVALID_ANALYZE_FIELDS", 400, "لا تُرسل خيارات الحذف أثناء التحليل");
+    } else if (body.confirm_opaque_product !== true || !validIds(body.selected_ids, gapPattern)) {
+      reject("INVALID_REVIEW_SELECTION", 400, "أكد أن المنتج غير شفاف واختر من منطقة إلى أربع مناطق للمراجعة");
+    }
   }
   return body;
 }
@@ -154,6 +173,57 @@ async function validateCandidate(original, isolated) {
     Buffer.isBuffer(validation.buffer) && validation.buffer.equals(isolated);
 }
 
+// Run the micro cleaner on the full-resolution gap-cleaned PNG, not its display thumbnail.
+async function runMicroLab(body, access, original, isolated, start) {
+  const gap = await inspectPrecisionEdges(original, isolated, {
+    access, mode: "preview", confirmOpaqueProduct: true,
+    expectedSourceSha256: body.source_sha256, expectedIsolatedSha256: body.isolated_sha256,
+    selectedIds: body.gap_selected_ids,
+  });
+  if (gap?.metadata?.processed !== true || !Buffer.isBuffer(gap.buffer))
+    reject("GAP_RECONSTRUCTION_FAILED", 422, "تعذر إعادة إنتاج تنظيف الفراغات؛ أعد المعاينة");
+  const base = gap.buffer;
+  if (sha(base) !== body.gap_output_sha256 || gap.metadata.output_sha256 !== body.gap_output_sha256)
+    reject("GAP_PREVIEW_CHANGED", 409, "تغيرت نتيجة تنظيف الفراغات؛ أعد المعاينة قبل تنظيف البقايا");
+  if (!await validateCandidate(original, base))
+    reject("GAP_QUALITY_REJECTED", 422, "نتيجة تنظيف الفراغات لم تجتز الفحص التقني");
+  const result = await inspectMicroArtifacts(original, base, {
+    access, mode: body.mode === "micro_analyze" ? "analyze" : "preview",
+    confirmOpaqueProduct: body.confirm_opaque_product,
+    confirmSelectedArtifacts: body.confirm_selected_artifacts,
+    expectedSourceSha256: body.source_sha256, expectedIsolatedSha256: body.gap_output_sha256,
+    selectedIds: body.selected_ids,
+  });
+  const report = result?.metadata;
+  if (!report || report.source_sha256 !== body.source_sha256 ||
+      report.isolated_sha256 !== body.gap_output_sha256)
+    reject("MICRO_ANALYSIS_REJECTED", 422, "تعذر تحليل البقايا أو تحقق شروط المعالجة");
+  let cleaned = null, technicalPassed = null;
+  if (body.mode === "micro_preview" && report.processed === true && Buffer.isBuffer(result.buffer)) {
+    technicalPassed = await validateCandidate(original, result.buffer);
+    if (technicalPassed) cleaned = result.buffer;
+  }
+  if (sha(original) !== body.source_sha256 || sha(isolated) !== body.isolated_sha256 ||
+      sha(base) !== body.gap_output_sha256)
+    reject("SOURCE_INTEGRITY_FAILED", 500, "تعذر التحقق من سلامة الصور المرجعية");
+  const beforeDisplay = await displayImage(base);
+  const afterDisplay = cleaned ? await displayImage(cleaned) : null;
+  const response = {
+    success: true, api_version: API_VERSION, mode: body.mode, engine: "sharp",
+    product: { id: access.product.id, name: access.product.name },
+    template: { version_id: access.version.id, version_number: access.version.version_number, status: "draft" },
+    source_sha256: body.source_sha256, isolated_sha256: body.isolated_sha256,
+    gap_output_sha256: body.gap_output_sha256, gap_selected_ids: body.gap_selected_ids,
+    before_image: beforeDisplay, after_image: afterDisplay,
+    metadata: { ...report, ...SAFETY, technical_passed: technicalPassed,
+      preview_available: afterDisplay !== null, before_available: beforeDisplay !== null,
+      approved: false, total_request_ms: Date.now() - start },
+  };
+  if (Buffer.byteLength(JSON.stringify(response), "utf8") > MAX_RESPONSE_BYTES)
+    reject("EDGE_RESPONSE_TOO_LARGE", 413, "حجم معاينات البقايا أكبر من الحد المسموح");
+  return json(response);
+}
+
 export async function POST(request) {
   let stage = "request_validation", ownsLock = false;
   const start = Date.now();
@@ -188,6 +258,10 @@ export async function POST(request) {
       reject("ISOLATION_CHANGED", 409, "تغيرت نتيجة العزل؛ أعد المقارنة الأساسية");
     if (!await validateCandidate(original, isolated))
       reject("ISOLATION_REJECTED", 422, "نتيجة العزل الأساسية لم تجتز الفحص التقني");
+    if (body.mode.startsWith("micro_")) {
+      stage = "micro_artifact_lab";
+      return await runMicroLab(body, access, original, isolated, start);
+    }
     stage = "inspect_edges";
     const result = await inspectPrecisionEdges(original, isolated, {
       access, mode: body.mode, confirmOpaqueProduct: body.confirm_opaque_product,
