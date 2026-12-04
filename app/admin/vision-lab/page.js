@@ -3,16 +3,17 @@
 import { useEffect, useRef, useState } from "react";
 import { createClient } from "../../../lib/supabase/client";
 
-const VERSION = "1.0.0";
+const VERSION = "1.1.0";
 const API = "/api/templates/vision-lab";
+const BIREFNET_API = "/api/templates/birefnet-lab";
 const DRAFTS = [
   { id: "b11a263b-3b68-42ab-96ab-fdb865df5def", label: "V4 — Professional Studio" },
   { id: "2fbff819-7ae3-470f-bdd7-a56e7f12ab90", label: "V3 — Modern Premium" },
 ];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const ENGINES = { sharp: "Sharp — العزل الأساسي", onnx_u2netp: "U2NETP — العزل المتقدم", birefnet: "BiRefNet — لم يُركب بعد" };
+const ENGINES = { sharp: "Sharp — العزل الأساسي", onnx_u2netp: "U2NETP — العزل المتقدم", birefnet: "BiRefNet Lite 512 — تجريبي" };
 const STATUSES = { visual_review_required: "اجتاز الفحص التقني — يحتاج مراجعة بصرية", technical_rejected: "لم يجتز الفحص التقني", no_result: "لا توجد نتيجة عزل", skipped: "لم يُشغّل" };
-const REASONS = { model_not_installed_or_approved: "النموذج غير مثبت أو غير معتمد", non_white_corners: "الخلفية ليست بيضاء", foreground_touches_border: "المنتج يلامس حواف الصورة", rss_guard_reached: "تم بلوغ حد الذاكرة الاحترازي", candidate_or_validation_failed: "تعذر تنفيذ المعالجة أو التحقق", white_background_candidate: "تمت معالجة الخلفية البيضاء", experimental_background_removed: "تم العزل التجريبي", no_processed_image: "لم تُنتج صورة معالجة" };
+const REASONS = { model_not_installed_or_approved: "لم يتم تشغيل BiRefNet في هذه المقارنة؛ استخدم زر الاختبار المستقل", model_disabled: "النموذج غير مفعّل", candidate_validation_failed: "تعذر التحقق من نتيجة العزل", non_white_corners: "الخلفية ليست بيضاء", foreground_touches_border: "المنتج يلامس حواف الصورة", rss_guard_reached: "تم بلوغ حد الذاكرة الاحترازي", candidate_or_validation_failed: "تعذر تنفيذ المعالجة أو التحقق", white_background_candidate: "تمت معالجة الخلفية البيضاء", experimental_background_removed: "تم العزل التجريبي", no_processed_image: "لم تُنتج صورة معالجة" };
 const BACKGROUNDS = {
   checker: { backgroundColor: "#ffffff", backgroundImage: "conic-gradient(#d9dfe6 25%, #fff 0 50%, #d9dfe6 0 75%, #fff 0)", backgroundSize: "24px 24px" },
   white: { background: "#ffffff" },
@@ -78,6 +79,19 @@ function Candidate({ candidate, background, enlarged }) {
   </article>;
 }
 
+function validateBiRefNetComparison(data, baseline, id, draftId) {
+  if (data?.product?.id !== id || data?.template?.version_id !== draftId ||
+      data?.template?.status !== "draft" || !data.original || !data.metadata ||
+      !Array.isArray(data.candidates) || data.candidates.length !== 1 ||
+      data.candidates[0]?.engine !== "birefnet" || !data.candidates[0]?.metadata ||
+      data.metadata.isolated_engine !== "birefnet" || data.metadata.u2netp_used !== false) {
+    throw new Error("نتيجة BiRefNet غير متوافقة مع الطلب المستقل");
+  }
+  if (data.original.sha256 !== baseline.original.sha256 || data.original.bytes !== baseline.original.bytes) {
+    throw new Error("تغيرت صورة المنتج بين التجربتين. أعد تشغيل المقارنة الأساسية قبل المقارنة مع BiRefNet.");
+  }
+}
+
 export default function VisionLabPage() {
   const [access, setAccess] = useState("loading");
   const [loadError, setLoadError] = useState("");
@@ -89,6 +103,9 @@ export default function VisionLabPage() {
   const [enlarged, setEnlarged] = useState(false);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
+  const [birefnetResult, setBiRefNetResult] = useState(null);
+  const [birefnetError, setBiRefNetError] = useState("");
+  const [busyEngine, setBusyEngine] = useState(null);
   const [error, setError] = useState("");
   const requestRef = useRef(null);
   const [reload, setReload] = useState(0);
@@ -96,7 +113,7 @@ export default function VisionLabPage() {
   useEffect(() => {
     let live = true;
     async function load() {
-      setAccess("loading"); setLoadError(""); setProducts([]); setProductId(""); setManualId(""); setResult(null); setError("");
+      setAccess("loading"); setLoadError(""); setProducts([]); setProductId(""); setManualId(""); setResult(null); setError(""); setBiRefNetResult(null); setBiRefNetError("");
       try {
         const supabase = createClient();
         const { data: auth, error: authError } = await supabase.auth.getUser();
@@ -127,13 +144,13 @@ export default function VisionLabPage() {
     return () => { live = false; requestRef.current?.abort(); };
   }, [reload]);
 
-  function clearComparison() { setResult(null); setError(""); }
+  function clearComparison() { setResult(null); setError(""); setBiRefNetResult(null); setBiRefNetError(""); }
   async function run(event) {
     event.preventDefault();
     if (busy || requestRef.current || access !== "allowed") return;
     const id = (manualId.trim() || productId).trim().toLowerCase();
     if (!UUID.test(id) || !DRAFTS.some(d => d.id === draftId)) { setError("اختر منتجاً أو أدخل معرف UUID صحيحاً"); return; }
-    clearComparison(); setBusy(true);
+    clearComparison(); setBusy(true); setBusyEngine("baseline");
     const controller = new AbortController();
     requestRef.current = controller;
     const timer = setTimeout(() => controller.abort(), 75000);
@@ -151,12 +168,51 @@ export default function VisionLabPage() {
       if (!controller.signal.aborted) setResult(data);
     } catch (e) {
       setError(controller.signal.aborted ? "انتهت مهلة انتظار الواجهة أو أُلغيت. قد يكون تنفيذ الخادم مستمراً؛ لا تكرر الطلب مباشرة." : (e instanceof Error ? e.message : "تعذر تشغيل المختبر"));
-    } finally { clearTimeout(timer); if (requestRef.current === controller) { requestRef.current = null; setBusy(false); } }
+    } finally { clearTimeout(timer); if (requestRef.current === controller) { requestRef.current = null; setBusy(false); setBusyEngine(null); } }
   }
 
+  // Run in a separate HTTP request. Preserve the baseline even if BiRefNet fails.
+  async function runBiRefNet() {
+    if (busy || requestRef.current || access !== "allowed" || !result) return;
+    const id = (manualId.trim() || productId).trim().toLowerCase();
+    if (!UUID.test(id) || !DRAFTS.some(d => d.id === draftId) ||
+        result.product?.id !== id || result.template?.version_id !== draftId ||
+        !/^[a-f0-9]{64}$/.test(result.original?.sha256 || "")) {
+      setBiRefNetError("أعد تشغيل مقارنة Sharp وU2NETP أولاً للتحقق من الصورة الأصلية."); return;
+    }
+    setBiRefNetResult(null); setBiRefNetError(""); setBusy(true); setBusyEngine("birefnet");
+    const controller = new AbortController();
+    requestRef.current = controller;
+    const timer = setTimeout(() => controller.abort(), 75000);
+    try {
+      const response = await fetch(BIREFNET_API, { method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error",
+        headers: { "Content-Type": "application/json" }, signal: controller.signal,
+        body: JSON.stringify({ product_id: id, template_version_id: draftId }) });
+      let data;
+      try { data = await response.json(); }
+      catch { throw new Error(`تعذر قراءة استجابة BiRefNet (${response.status})`); }
+      if (!response.ok || data?.success !== true) {
+        throw new Error([data?.error || `فشل طلب BiRefNet (${response.status})`, data?.code, data?.stage].filter(Boolean).join(" — "));
+      }
+      validateBiRefNetComparison(data, result, id, draftId);
+      if (!controller.signal.aborted) setBiRefNetResult(data);
+    } catch (e) {
+      if (requestRef.current === controller) setBiRefNetError(controller.signal.aborted ? "انتهت مهلة انتظار BiRefNet أو أُلغي الطلب. قد يكون الخادم مستمراً؛ لا تكرر الطلب مباشرة." : (e instanceof Error ? e.message : "تعذر تشغيل BiRefNet"));
+    } finally {
+      clearTimeout(timer);
+      if (requestRef.current === controller) { requestRef.current = null; setBusy(false); setBusyEngine(null); }
+    }
+  }
+
+  const candidates = result ? result.candidates.map(c => c.engine === "birefnet" && birefnetResult ? birefnetResult.candidates[0] : c) : [];
+  if (result && birefnetResult && !result.candidates.some(c => c.engine === "birefnet")) candidates.push(birefnetResult.candidates[0]);
   const report = result ? { api_version: result.api_version, product: result.product, template: result.template,
     original: { bytes: result.original.bytes, sha256: result.original.sha256, display_available: result.original.display_available },
-    candidates: result.candidates.map(c => ({ engine: c.engine, display_available: c.display_available, metadata: c.metadata })), metadata: result.metadata } : null;
+    candidates: result.candidates.map(c => ({ engine: c.engine, display_available: c.display_available, metadata: c.metadata })), metadata: result.metadata,
+    birefnet_experiment: birefnetResult ? { api_version: birefnetResult.api_version, product: birefnetResult.product, template: birefnetResult.template,
+      original: { bytes: birefnetResult.original.bytes, sha256: birefnetResult.original.sha256, display_available: birefnetResult.original.display_available },
+      candidates: birefnetResult.candidates.map(c => ({ engine: c.engine, display_available: c.display_available, metadata: c.metadata })), metadata: birefnetResult.metadata,
+      same_original_sha256: true } : null } : null;
   return <main dir="rtl" style={{ maxWidth: 1280, margin: "0 auto", padding: "20px 14px 48px", color: "#142338", fontFamily: "inherit", lineHeight: 1.6 }}>
     <header style={{ marginBottom: 18 }}>
       <div style={{ color: "#166534", fontSize: 13, fontWeight: 700 }}>ZAHLA VISION LAB · v{VERSION}</div>
@@ -171,11 +227,14 @@ export default function VisionLabPage() {
         {loadError && <div style={{ color: "#92400e", fontSize: 13 }} role="status">{loadError}</div>}
         <details><summary style={{ cursor: "pointer", fontSize: 13 }}>إدخال معرف المنتج يدوياً (اختياري)</summary><input aria-label="معرف المنتج" style={{ ...field, marginTop: 8 }} dir="ltr" value={manualId} disabled={busy} onChange={e => { setManualId(e.target.value); clearComparison(); }} placeholder="Product UUID" /><p style={subdued}>المعرف اليدوي له الأولوية. تعرض القائمة حتى 200 منتج ضمن المتاجر المملوكة لحسابك، ولا يتجاوز الإدخال اليدوي صلاحيات الخادم.</p></details>
         <label>إصدار القالب التجريبي<select style={field} value={draftId} disabled={busy} onChange={e => { setDraftId(e.target.value); clearComparison(); }}>{DRAFTS.map(d => <option key={d.id} value={d.id}>{d.label}</option>)}</select></label>
-        <button type="submit" disabled={busy || !UUID.test((manualId.trim() || productId).trim())} style={{ ...primary, opacity: busy || !UUID.test((manualId.trim() || productId).trim()) ? .55 : 1 }}>{busy ? "جاري مقارنة محركات العزل…" : "تشغيل مقارنة العزل"}</button>
+        <button type="submit" disabled={busy || !UUID.test((manualId.trim() || productId).trim())} style={{ ...primary, opacity: busy || !UUID.test((manualId.trim() || productId).trim()) ? .55 : 1 }}>{busyEngine === "baseline" ? "جاري مقارنة محركات العزل…" : "تشغيل مقارنة Sharp وU2NETP"}</button>
+        <button type="button" onClick={runBiRefNet} disabled={busy || !result} style={{ ...action, minHeight: 48, fontWeight: 700, opacity: busy || !result ? .55 : 1 }}>{busyEngine === "birefnet" ? "جاري اختبار BiRefNet…" : "اختبار BiRefNet 512 بشكل مستقل"}</button>
+        <p style={{ ...subdued, margin: 0 }}>شغّل المقارنة الأساسية أولاً، ثم BiRefNet. يتحقق المختبر من تطابق بصمة الصورة الأصلية بين الطلبين. لا تُشغّل المحركات في طلب واحد.</p>
         <p style={{ ...subdued, margin: 0 }}>المقارنة تستخدم صورة المنتج المحفوظة. لا يتم رفع صورة جديدة أو تعديل بيانات المنتج. لا تستخدم OpenAI أو Runway ولا تخصم نقاطاً.</p>
       </form>
       {busy && <p role="status" style={subdued}>الطلب قيد التنفيذ. لا تغلق الصفحة أو تكرر الطلب.</p>}
       {error && <div role="alert" style={{ ...card, color: "#a12620", marginTop: 12, overflowWrap: "anywhere" }}>{error}</div>}
+      {birefnetError && <div role="alert" style={{ ...card, color: "#a12620", marginTop: 12, overflowWrap: "anywhere" }}>BiRefNet: {birefnetError}</div>}
       {result && <section style={{ marginTop: 20 }}>
         <h2 style={{ fontSize: 20, marginBottom: 5 }}>نتائج المقارنة: {result.product.name || "المنتج"}</h2>
         <p style={subdued}>المعاينات قد تكون مصغرة؛ اجتياز الفحص التقني لا يعني أن القص سليم بصرياً. راجع حدود المنتج والكتابة والشفافية على كل خلفية.</p>
@@ -185,10 +244,10 @@ export default function VisionLabPage() {
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 280px), 1fr))", gap: 12 }}>
           <article style={card}><h3 style={{ margin: "0 0 8px", fontSize: 17 }}>الصورة الأصلية</h3><p style={{ ...subdued, marginTop: 0 }}>مرجع المقارنة</p><Preview image={result.original.display_image} label="الصورة الأصلية" background={background} enlarged={enlarged} /><p style={subdued}>أبعاد المصدر: <span dir="ltr">{dims(result.original.display_image?.source_width, result.original.display_image?.source_height)}</span></p></article>
-          {result.candidates.map(c => <Candidate key={c.engine} candidate={c} background={background} enlarged={enlarged} />)}
+          {candidates.map(c => <Candidate key={c.engine} candidate={c} background={background} enlarged={enlarged} />)}
         </div>
         <div style={{ ...card, marginTop: 12 }}>
-          <h3 style={{ marginTop: 0 }}>قياسات التجربة</h3>
+          <h3 style={{ marginTop: 0 }}>قياسات Sharp وU2NETP</h3>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 8 }}>
             <Metric label="زمن الطلب الكامل" value={ms(result.metadata.total_request_ms)} />
             <Metric label="زمن المقارنة" value={ms(result.metadata.total_elapsed_ms)} />
@@ -197,6 +256,18 @@ export default function VisionLabPage() {
             <Metric label="النقاط المخصومة" value={result.metadata.points_charged ?? "—"} />
             <Metric label="رسوم مزودي AI (USD)" value={result.metadata.ai_provider_cost_usd ?? "—"} />
           </div>
+          {birefnetResult && <>
+            <h3>قياسات BiRefNet المستقلة</h3>
+            <p style={{ ...subdued, color: "#166534" }}>بصمة SHA-256 للصورة الأصلية وحجمها متطابقان مع المقارنة الأساسية.</p>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 8 }}>
+              <Metric label="زمن الطلب الكامل" value={ms(birefnetResult.metadata.total_request_ms)} />
+              <Metric label="زمن المعالجة والفحص" value={ms(birefnetResult.metadata.total_elapsed_ms)} />
+              <Metric label="RSS قبل" value={mb(birefnetResult.metadata.memory_before?.rss_bytes)} />
+              <Metric label="RSS بعد" value={mb(birefnetResult.metadata.memory_after?.rss_bytes)} />
+              <Metric label="النقاط المخصومة" value={birefnetResult.metadata.points_charged ?? "—"} />
+              <Metric label="رسوم مزودي AI (USD)" value={birefnetResult.metadata.ai_provider_cost_usd ?? "—"} />
+            </div>
+          </>}
           <p style={subdued}>قياسات RSS وCPU تخص عملية الخادم؛ ليست ذروة الذاكرة أو فاتورة الاستضافة. عدم وجود رسوم AI لا يعني انعدام تكاليف المعالجة والاستضافة.</p>
           <details><summary style={{ cursor: "pointer" }}>التقرير الكامل (بدون بيانات الصور Base64)</summary><pre dir="ltr" style={{ background: "#f3f6f9", padding: 12, fontSize: 11, whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 480, overflow: "auto" }}>{JSON.stringify(report, null, 2)}</pre></details>
         </div>
