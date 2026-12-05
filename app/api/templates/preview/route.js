@@ -136,9 +136,9 @@ async function prepareUnifiedPreview(access, original, options) {
     product_enhancement: { attempted: false, processed: false, reason: "legacy_lighting_skipped_for_unified_preview" },
   } };
 }
-// Creative Director PRO v1.0.0 — isolated, in-memory draft experiment.
+// Creative Director PRO v1.1.0 — Visual Effects PRO, in-memory draft experiment.
 // Keep the API response contract at 1.7.0 for the deployed Vision Lab v1.8.0.
-const CREATIVE_DIRECTOR_VERSION = "1.0.0";
+const CREATIVE_DIRECTOR_VERSION = "1.1.0";
 const CREATIVE_PROFILES = Object.freeze({
   tech:    { bg:"#0B192C", accent:"#75E4F5", ink:"#F3F9FF", muted:"#C0D5E8", light:"#D4F6FF", composition:"hero" },
   luxury:  { bg:"#F3E9DA", accent:"#704B29", ink:"#30241D", muted:"#665346", light:"#FFFFFF", composition:"editorial" },
@@ -184,25 +184,37 @@ function prepareCreativeVersion(access, customization, imageMetadata) {
     rect("price_panel",x,y,w,h,p.accent,{radius:22,visible_when:"price_display"});
     text("price","price_display",x+12,y+8,w-24,h-16,48,"#FFFFFF",{fontWeight:"bold",align:"centre",contrast_background:p.accent});
   };
-  // The background behind text is flat and known; effects stay in the product zone.
-  layer("shop_logo","image",48,32,138,82,{source:"shop_logo",fit:"contain",required:false});
-  text("shop_name","shop_name",208,37,824,72,39,p.ink,{align:"right",fontWeight:"bold"});
+  // Each glow is centred and fades to zero before the rectangular layer boundary.
+  // Keep all lighting behind the product, outside the text and logo zones.
+  const glow = (key,x,y,w,h,color,strength) => layer(key,"studio_light",x,y,w,h,{color,color_source:"fixed",studio:{strength,cx:0.5,cy:0.5,radius:0.48}});
+  const orbit = (key,x,y,w,h,opacity,strokeWidth) => layer(key,"ellipse",x,y,w,h,{color:p.accent,color_source:"fixed",strokeColor:p.accent,strokeWidth,gradient:{type:"radial",stops:[{offset:0,color:p.accent,opacity:0},{offset:1,color:p.accent,opacity:0}]},opacity});
+  layer("shop_logo","image",48,24,180,104,{source:"shop_logo",fit:"contain",required:false});
+  text("shop_name","shop_name",244,37,788,72,39,p.ink,{align:"right",fontWeight:"bold"});
   rect("header_rule",48,128,984,3,p.accent,{opacity:0.6});
   if (composition === "hero") {
-    text("brand","product_brand",48,147,984,46,34,p.muted);
-    text("name","product_name",48,194,984,105,82,p.ink,{fontWeight:"bold",required:true});
-    layer("product_glow","studio_light",65,310,950,490,{color:p.light,color_source:"fixed",studio:{strength:0.82,cx:0.5,cy:0.48,radius:0.64}});
-    layer("product_ring","ellipse",158,322,764,460,{color:p.accent,color_source:"fixed",strokeColor:p.accent,strokeWidth:2,gradient:{type:"radial",stops:[{offset:0,color:p.light,opacity:0},{offset:1,color:p.light,opacity:0}]},opacity:0.38});
-    photo(115,307,850,490);
-    text("headline","headline",48,818,640,55,36,p.ink,{fontWeight:"bold"});
-    text("feature","feature_1",48,873,640,54,29,p.muted);
-    text("description","product_description",48,928,640,56,25,p.muted);
-    price(720,831,312,104);
-    text("cta","call_to_action",720,939,312,45,27,p.ink,{fontWeight:"bold",align:"centre"});
+    text("brand","product_brand",48,144,984,42,32,p.muted);
+    text("name","product_name",48,187,984,90,82,p.ink,{fontWeight:"bold",required:true});
+    // Two bounded light fields form a broad atmospheric glow and a tighter focal light.
+    glow("product_glow",20,277,1040,570,p.accent,style==="tech"?0.30:0.17);
+    glow("product_focus",170,282,740,555,p.light,style==="tech"?0.44:0.32);
+    if(style==="tech") {
+      orbit("product_ring",118,308,844,515,0.26,2);
+      orbit("product_orbit_inner",183,337,714,455,0.14,1.5);
+    }
+    // Decorative ambient shadow, not a reconstructed physical reflection.
+    layer("product_ambient_shadow","contact_shadow",208,756,664,96,{color:"#000000",color_source:"fixed",studio:{ambientOpacity:0.20,contactOpacity:0.24,spread:0.95,contactWidth:0.62,contactHeight:0.36}});
+    photo(75,270,930,584);
+    text("headline","headline",48,858,640,44,35,p.ink,{fontWeight:"bold"});
+    text("feature","feature_1",48,903,640,44,29,p.muted);
+    text("description","product_description",48,948,640,40,25,p.muted);
+    price(710,864,322,86);
+    text("cta","call_to_action",710,952,322,36,26,p.ink,{fontWeight:"bold",align:"centre"});
   } else {
     if (isolated) {
-      layer("product_glow","studio_light",42,157,574,740,{color:p.light,color_source:"fixed",studio:{strength:0.65,cx:0.5,cy:0.48,radius:0.72}});
-      photo(48,169,560,716);
+      glow("product_glow",18,156,602,744,p.accent,0.13);
+      glow("product_focus",38,174,562,700,p.light,0.52);
+      layer("product_ambient_shadow","contact_shadow",86,798,456,84,{color:"#000000",color_source:"fixed",studio:{ambientOpacity:0.13,contactOpacity:0.15,spread:0.90}});
+      photo(38,159,584,728);
     } else {
       // No pretend cutout, shadows or color changes on a glass/low-quality original.
       rect("original_photo_stage",48,171,554,715,"#FFFFFF",{radius:28});
@@ -222,7 +234,7 @@ function prepareCreativeVersion(access, customization, imageMetadata) {
   text("contact","contact_display",48,1000,984,57,27,p.ink,{align:"centre"});
   return {
     version:{...v, elements:layers, layout_config:{...v.layout_config,background_color:p.bg}, default_values:{...v.default_values,background_color:p.bg,primary_color:p.accent}},
-    metadata:{version:CREATIVE_DIRECTOR_VERSION,applied:true,style,composition,classification_source:category?"product_category":nameCategory?"product_name":"general_fallback",original_photo_layout:!isolated,layer_count:layers.length,experimental:true,commercial_approved:false,requires_visual_review:true,generated_claims:false,database_updated:false},
+    metadata:{version:CREATIVE_DIRECTOR_VERSION,applied:true,style,composition,classification_source:category?"product_category":nameCategory?"product_name":"general_fallback",original_photo_layout:!isolated,layer_count:layers.length,visual_effects_version:"1.0.0",seamless_glow:isolated,product_relighting_applied:false,physical_reflection_generated:false,experimental:true,commercial_approved:false,requires_visual_review:true,generated_claims:false,database_updated:false},
   };
 }
 
