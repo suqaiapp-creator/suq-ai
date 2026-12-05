@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { createClient } from "../../../lib/supabase/client";
 import { evaluateSmartVision, SMART_VISION_VERSION } from "../../../lib/templates/smart-vision-engine";
 
-const VERSION = "1.8.0";
+const VERSION = "1.9.0";
 const UNIFIED_PREVIEW_API = "/api/templates/preview";
 const UNIFIED_DRAFT_ID = "b11a263b-3b68-42ab-96ab-fdb865df5def";
 const ENHANCE_API = "/api/templates/image-enhancement-lab";
@@ -638,6 +638,18 @@ function validateUnifiedPreview(data, identity, material) {
   }
   return data;
 }
+function selectionSummary(processing) {
+  const steps = Array.isArray(processing?.steps) ? processing.steps : [];
+  const decision = steps.find(step => step?.engine === "candidate_selection");
+  const descriptions = {
+    keep_sharp_inconclusive: "تم تقييم البديل، ولم تثبت المقارنة تحسناً كافياً؛ تم الاحتفاظ بـ Sharp.",
+    prefer_alternative_review_candidate: "اختير U2NETP وفق المقارنة التقنية؛ النتيجة تحتاج مراجعة بصرية.",
+    alternative_unavailable: "تعذر استخدام البديل ضمن الضوابط الحالية؛ تم الاحتفاظ بـ Sharp.",
+  };
+  if (decision && Object.hasOwn(descriptions, decision.reason)) return descriptions[decision.reason];
+  if (processing?.output_kind !== "isolated_candidate") return "تم استخدام مسار الصورة الأصلية بدلاً من العزل.";
+  return "لا يتضمن التقرير قرار مفاضلة إضافياً مسجلاً؛ لا يعني ذلك أن المحرك الآخر أسوأ.";
+}
 function UnifiedPreviewPanel({baseline,material,review,error,busy,busyEngine,onMaterial,onReview}) {
   const identity = unifiedIdentity(baseline);
   const m = review?.metadata, u = m?.unified_vision, p = m?.product_image_processing;
@@ -653,9 +665,9 @@ function UnifiedPreviewPanel({baseline,material,review,error,busy,busyEngine,onM
   const allowed = Boolean(identity && Object.hasOwn(ENHANCE_MATERIALS,material));
   const url = review && !expired && Date.now() < review.local_expires_at ? safePreviewUrl(review.preview_url) : null;
   return <section style={{...card,marginTop:14}} aria-label="معاينة الإعلان بالمعالجة الموحدة">
-    <div style={{...subdued,color:"#166534",fontWeight:700}}>ZAHLA UNIFIED VISION · v1.0.0</div>
-    <h3 style={{margin:"6px 0"}}>معاينة إعلان V4 بالمعالجة الموحدة</h3>
-    <p style={subdued}>اختبار للسوبر أدمن باستخدام إعدادات V4 الافتراضية. يختار الخادم مسار المعالجة، وقد يحتفظ بالصورة الأصلية أو يكبرها بدلاً من العزل. لا يتم تنظيف المناطق يدوياً أو اعتماد المنتج تلقائياً من هذا الزر.</p>
+    <div style={{...subdued,color:"#166534",fontWeight:700}}>ZAHLA UNIFIED VISION{p?.engine_version ? ` · v${p.engine_version}` : ""}</div>
+    <h3 style={{margin:"6px 0"}}>٢. إنتاج معاينة الإعلان</h3>
+    <p style={subdued}>حدد مادة المنتج ثم أنشئ معاينة V4 بإعداداته الافتراضية. يختار الخادم العزل أو الصورة الأصلية حسب الحالة. النتيجة تجريبية وتحتاج مراجعة بصرية.</p>
     <label style={{display:"block",margin:"10px 0"}}>نوع مادة المنتج<select style={field} value={material} disabled={busy||!identity} onChange={e=>onMaterial(e.target.value)}><option value="">حدد نوع المادة</option>{Object.entries(ENHANCE_MATERIALS).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
     <button type="button" style={{...primary,width:"100%",opacity:busy||!allowed ? .55 : 1}} disabled={busy||!allowed} onClick={onReview}>{busyEngine==="unified-preview"?"جاري تجهيز الإعلان…":"إنتاج معاينة بالمعالجة الموحدة"}</button>
     {!identity&&<p style={subdued}>اختر V4 وشغّل المقارنة الأساسية للتحقق من بصمة الصورة.</p>}
@@ -670,6 +682,8 @@ function UnifiedPreviewPanel({baseline,material,review,error,busy,busyEngine,onM
         <Metric label="أبعاد الإعلان" value={dims(review.image.width,review.image.height)}/><Metric label="رسوم مزودي AI (USD)" value={m.ai_provider_cost_usd}/>
         <Metric label="النقاط المخصومة" value={m.points_charged}/><Metric label="التنظيف التلقائي" value="لم يتم"/>
       </div>
+      {m.creative_director?.applied === true && <div style={{...subdued,marginTop:10}}>النمط الإبداعي: <strong dir="auto">{String(m.creative_director.style || "—")}</strong>{m.creative_director.version ? ` · v${m.creative_director.version}` : ""}</div>}
+      <div role="status" style={{background:"#f3f6f9",borderRadius:8,padding:12,marginTop:10}}><strong>سبب اختيار مسار المعالجة</strong><p style={{...subdued,margin:"5px 0 0"}}>{selectionSummary(p)}</p></div>
       {u.output_kind!=="isolated_candidate"&&<p style={{...subdued,color:"#92400e"}}>تمت معاينة الصورة بخلفيتها الأصلية؛ هذا ليس عزلاً ناجحاً ولا استعادة لتفاصيل مفقودة.</p>}
       {p.warnings.map((w,i)=><p key={`${w}-${i}`} style={{...subdued,color:"#92400e"}}>{w}</p>)}
       <details><summary style={{cursor:"pointer"}}>التقرير التقني للمعالجة الموحدة (بدون رابط المعاينة)</summary><pre dir="ltr" style={{background:"#f3f6f9",padding:12,fontSize:11,whiteSpace:"pre-wrap",overflowWrap:"anywhere",maxHeight:480,overflow:"auto"}}>{JSON.stringify({api_version:review.api_version,product:review.product,template:review.template,image:review.image,metadata:m},null,2)}</pre></details>
@@ -1041,31 +1055,36 @@ export default function VisionLabPage() {
   return <main dir="rtl" style={{ maxWidth: 1280, margin: "0 auto", padding: "20px 14px 48px", color: "#142338", fontFamily: "inherit", lineHeight: 1.6 }}>
     <header style={{ marginBottom: 18 }}>
       <div style={{ color: "#166534", fontSize: 13, fontWeight: 700 }}>ZAHLA VISION LAB · v{VERSION}</div>
-      <h1 style={{ fontSize: 25, margin: "5px 0" }}>مختبر جودة عزل المنتجات</h1>
-      <p style={subdued}>مختبر تجريبي للسوبر أدمن — مقارنة مستقلة ومعاينة إعلان خاصة بالمعالجة الموحدة، لا ينتج إعلاناً نهائياً ولا يعتمد نتيجة تلقائياً.</p>
+      <h1 style={{ fontSize: 25, margin: "5px 0" }}>استوديو زهلة — مختبر المعاينة</h1>
+      <p style={subdued}>مسار المعاينة التجريبي للسوبر أدمن. جهّز المنتج، ثم أنشئ معاينة خاصة. أدوات التشخيص المتقدمة متاحة عند الحاجة، ولا يوجد اعتماد تلقائي أو نشر.</p>
     </header>
     {access === "loading" && <section style={card} role="status">جاري التحقق من صلاحيات الحساب…</section>}
     {(access === "denied" || access === "error") && <section style={card} role="alert"><p>{loadError || "المختبر متاح لحساب سوبر أدمن نشط فقط. تأكد من تسجيل الدخول."}</p><button style={action} onClick={() => setReload(n => n + 1)}>إعادة التحقق</button></section>}
     {access === "allowed" && <>
       <form onSubmit={run} style={{ ...card, display: "grid", gap: 12 }}>
+        <h2 style={{fontSize:19,margin:0}}>١. اختيار المنتج وتجهيز المقارنة</h2>
         <label>المنتج من متاجرك<select style={field} value={productId} disabled={busy} onChange={e => { setProductId(e.target.value); setManualId(""); clearComparison(); }}><option value="">اختر المنتج</option>{products.map(p => <option key={p.id} value={p.id}>{p.name || "منتج بدون اسم"}{p.shop_name ? ` — ${p.shop_name}` : ""}</option>)}</select></label>
         {loadError && <div style={{ color: "#92400e", fontSize: 13 }} role="status">{loadError}</div>}
         <details><summary style={{ cursor: "pointer", fontSize: 13 }}>إدخال معرف المنتج يدوياً (اختياري)</summary><input aria-label="معرف المنتج" style={{ ...field, marginTop: 8 }} dir="ltr" value={manualId} disabled={busy} onChange={e => { setManualId(e.target.value); clearComparison(); }} placeholder="Product UUID" /><p style={subdued}>المعرف اليدوي له الأولوية. تعرض القائمة حتى 200 منتج ضمن المتاجر المملوكة لحسابك، ولا يتجاوز الإدخال اليدوي صلاحيات الخادم.</p></details>
         <label>إصدار القالب التجريبي<select style={field} value={draftId} disabled={busy} onChange={e => { setDraftId(e.target.value); clearComparison(); }}>{DRAFTS.map(d => <option key={d.id} value={d.id}>{d.label}</option>)}</select></label>
-        <button type="submit" disabled={busy || !UUID.test((manualId.trim() || productId).trim())} style={{ ...primary, opacity: busy || !UUID.test((manualId.trim() || productId).trim()) ? .55 : 1 }}>{busyEngine === "baseline" ? "جاري مقارنة محركات العزل…" : "تشغيل مقارنة Sharp وU2NETP"}</button>
-        <button type="button" onClick={runBiRefNet} disabled={busy || !result} style={{ ...action, minHeight: 48, fontWeight: 700, opacity: busy || !result ? .55 : 1 }}>{busyEngine === "birefnet" ? "جاري اختبار BiRefNet…" : "اختبار BiRefNet 512 بشكل مستقل"}</button>
-        <p style={{ ...subdued, margin: 0 }}>شغّل المقارنة الأساسية أولاً، ثم BiRefNet. يتحقق المختبر من تطابق بصمة الصورة الأصلية بين الطلبين. لا تُشغّل المحركات في طلب واحد.</p>
+        <button type="submit" disabled={busy || !UUID.test((manualId.trim() || productId).trim())} style={{ ...primary, opacity: busy || !UUID.test((manualId.trim() || productId).trim()) ? .55 : 1 }}>{busyEngine === "baseline" ? "جاري مقارنة محركات العزل…" : result ? "إعادة تجهيز المقارنة (Sharp وU2NETP)" : "تجهيز المنتج (Sharp وU2NETP)"}</button>
+        {result && <p role="status" style={{...subdued,margin:0,color:"#166534"}}>تم تجهيز المقارنة. {draftId===UNIFIED_DRAFT_ID?"انتقل إلى إنتاج المعاينة أدناه.":"افتح أدوات التشخيص لمراجعة V3."}</p>}
         <p style={{ ...subdued, margin: 0 }}>المقارنة تستخدم صورة المنتج المحفوظة. لا يتم رفع صورة جديدة أو تعديل بيانات المنتج. لا تستخدم OpenAI أو Runway ولا تخصم نقاطاً.</p>
       </form>
       {busy && <p role="status" style={subdued}>الطلب قيد التنفيذ. لا تغلق الصفحة أو تكرر الطلب.</p>}
       {error && <div role="alert" style={{ ...card, color: "#a12620", marginTop: 12, overflowWrap: "anywhere" }}>{error}</div>}
-      {birefnetError && <div role="alert" style={{ ...card, color: "#a12620", marginTop: 12, overflowWrap: "anywhere" }}>BiRefNet: {birefnetError}</div>}
       {result && <section style={{ marginTop: 20 }}>
-        <h2 style={{ fontSize: 20, marginBottom: 5 }}>نتائج المقارنة: {result.product.name || "المنتج"}</h2>
-        <p style={subdued}>المعاينات قد تكون مصغرة؛ اجتياز الفحص التقني لا يعني أن القص سليم بصرياً. راجع حدود المنتج والكتابة والشفافية على كل خلفية.</p>
-        <UnifiedPreviewPanel baseline={result} material={unifiedMaterial} review={unifiedReview} error={unifiedError}
+        <h2 style={{ fontSize: 20, marginBottom: 5 }}>معاينة: {result.product.name || "المنتج"}</h2>
+        {draftId===UNIFIED_DRAFT_ID ? <UnifiedPreviewPanel baseline={result} material={unifiedMaterial} review={unifiedReview} error={unifiedError}
           busy={busy} busyEngine={busyEngine} onMaterial={value=>{if(!busy&&!requestRef.current){setUnifiedMaterial(value);setUnifiedReview(null);setUnifiedError("");}}}
-          onReview={runUnifiedPreview} />
+          onReview={runUnifiedPreview} /> : <p style={subdued}>المعاينة الموحدة متاحة لقالب V4 فقط. افتح أدوات التشخيص أدناه لمراجعة نتائج V3.</p>}
+        <details key={`${result.product.id}:${draftId}`} style={{...card,marginTop:16}}>
+          <summary style={{cursor:"pointer",fontWeight:700,fontSize:16,padding:"8px 0"}}>أدوات التشخيص المتقدمة — للسوبر أدمن</summary>
+          <div style={{display:"grid",gap:12,marginTop:12}}>
+          <p style={{...subdued,margin:0}}>المعاينات قد تكون مصغرة؛ اجتياز الفحص التقني لا يعني أن القص سليم بصرياً. راجع حدود المنتج والكتابة والشفافية على كل خلفية. أدوات التشخيص مستقلة ولا تغير نتيجة الإعلان تلقائياً.</p>
+        <button type="button" onClick={runBiRefNet} disabled={busy || !result} style={{ ...action, minHeight: 48, fontWeight: 700, opacity: busy || !result ? .55 : 1 }}>{busyEngine === "birefnet" ? "جاري اختبار BiRefNet…" : "اختبار BiRefNet 512 بشكل مستقل"}</button>
+        <p style={{ ...subdued, margin: 0 }}>شغّل المقارنة الأساسية أولاً، ثم BiRefNet. يتحقق المختبر من تطابق بصمة الصورة الأصلية بين الطلبين. لا تُشغّل المحركات في طلب واحد.</p>
+      {birefnetError && <div role="alert" style={{ ...card, color: "#a12620", marginTop: 12, overflowWrap: "anywhere" }}>BiRefNet: {birefnetError}</div>}
         <SmartVisionPanel advice={smartVision} />
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 14 }}>
           {[ ["checker", "شبكة الشفافية"], ["white", "خلفية بيضاء"], ["dark", "خلفية داكنة"] ].map(([key, label]) => <button key={key} type="button" aria-pressed={background === key} onClick={() => setBackground(key)} style={{ ...action, background: background === key ? "#e3f3e9" : "#fff", borderColor: background === key ? "#166534" : "#bfcbd8" }}>{label}</button>)}
@@ -1124,6 +1143,8 @@ export default function VisionLabPage() {
           <p style={subdued}>قياسات RSS وCPU تخص عملية الخادم؛ ليست ذروة الذاكرة أو فاتورة الاستضافة. عدم وجود رسوم AI لا يعني انعدام تكاليف المعالجة والاستضافة.</p>
           <details><summary style={{ cursor: "pointer" }}>التقرير الكامل (بدون بيانات الصور Base64)</summary><pre dir="ltr" style={{ background: "#f3f6f9", padding: 12, fontSize: 11, whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 480, overflow: "auto" }}>{JSON.stringify(report, null, 2)}</pre></details>
         </div>
+          </div>
+        </details>
       </section>}
     </>}
   </main>;
