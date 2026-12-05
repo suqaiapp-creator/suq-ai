@@ -136,6 +136,96 @@ async function prepareUnifiedPreview(access, original, options) {
     product_enhancement: { attempted: false, processed: false, reason: "legacy_lighting_skipped_for_unified_preview" },
   } };
 }
+// Creative Director PRO v1.0.0 — isolated, in-memory draft experiment.
+// Keep the API response contract at 1.7.0 for the deployed Vision Lab v1.8.0.
+const CREATIVE_DIRECTOR_VERSION = "1.0.0";
+const CREATIVE_PROFILES = Object.freeze({
+  tech:    { bg:"#0B192C", accent:"#75E4F5", ink:"#F3F9FF", muted:"#C0D5E8", light:"#D4F6FF", composition:"hero" },
+  luxury:  { bg:"#F3E9DA", accent:"#704B29", ink:"#30241D", muted:"#665346", light:"#FFFFFF", composition:"editorial" },
+  beauty:  { bg:"#F5E9ED", accent:"#793D58", ink:"#3D2532", muted:"#6C485A", light:"#FFFFFF", composition:"editorial" },
+  food:    { bg:"#351B13", accent:"#FFD18B", ink:"#FFF3E4", muted:"#EFD1B9", light:"#F3AB66", composition:"hero" },
+  fashion: { bg:"#E9E8E4", accent:"#304842", ink:"#172D28", muted:"#485E58", light:"#FFFFFF", composition:"hero" },
+  general: { bg:"#EAF0F1", accent:"#244A56", ink:"#1C363D", muted:"#435C65", light:"#FFFFFF", composition:"hero" },
+});
+function creativeCategory(value) {
+  if (typeof value !== "string") return null;
+  const s = value.slice(0,500).normalize("NFKC").replace(/[\u064B-\u065F\u0670\u0640]/g, "").replace(/[أإآ]/g,"ا").toLowerCase();
+  const rules = [
+    ["tech", /الكتروني|تقني|سماعات|سماعة|هواتف|هاتف|جوال|كمبيوتر|حاسوب|\b(?:electronics?|tech|earbuds?|headphones?|phones?|smartphones?|laptops?|computers?)\b/u],
+    ["luxury", /عطر|عطور|بخور|مجوهر|ساعات|ساعة|\b(?:perfumes?|fragrances?|oud|jewel(?:ry|lery)|watches|luxury)\b/u],
+    ["beauty", /تجميل|عناية|مكياج|مستحضرات|\b(?:beauty|skincare|cosmetics?|makeup)\b/u],
+    ["food", /اغذي|اطعمة|طعام|مطاعم|مطعم|مشروبات|حلويات|قهوة|\b(?:food|restaurants?|beverages?|coffee|desserts?)\b/u],
+    ["fashion", /ازياء|ملابس|احذية|حذاء|شنط|حقائب|\b(?:fashion|clothing|apparel|shoes|sneakers?|handbags?)\b/u],
+  ];
+  const matches = rules.filter(([, pattern]) => pattern.test(s));
+  return matches.length === 1 ? matches[0][0] : null;
+}
+function prepareCreativeVersion(access, customization, imageMetadata) {
+  const v = access.version;
+  // An explicitly chosen palette retains the database layout; do not silently override it.
+  if (v.id !== UNIFIED_PREVIEW_VERSION || v.status !== "draft" || v.width !== 1080 || v.height !== 1080 || access.template.format !== "1:1" ||
+      Object.hasOwn(customization,"primary_color") || Object.hasOwn(customization,"background_color")) {
+    return { version:v, metadata:{version:CREATIVE_DIRECTOR_VERSION, applied:false, reason:"existing_layout_preserved"} };
+  }
+  const category = creativeCategory(access.product.category);
+  const nameCategory = category ? null : creativeCategory(access.product.name);
+  const style = category ?? nameCategory ?? "general";
+  const p = CREATIVE_PROFILES[style];
+  const isolated = imageMetadata.output_kind === "isolated_candidate";
+  const composition = isolated ? p.composition : "photo_editorial";
+  const language = customization.language ?? v.default_values?.language ?? "ar";
+  const align = language === "en" ? "left" : "right";
+  const layers = [];
+  const layer = (key,type,left,top,width,height,extra={}) => layers.push({key,type,left,top,width,height,...extra});
+  const rect = (key,x,y,w,h,color,extra={}) => layer(key,"rectangle",x,y,w,h,{color,color_source:"fixed",...extra});
+  const text = (key,source,x,y,w,h,size,color,extra={}) => layer(key,"text",x,y,w,h,{source,fontSize:size,fontWeight:"normal",align,color,color_source:"fixed",auto_contrast:true,contrast_background:"background",...extra});
+  const photo = (x,y,w,h) => layer("product_image","image",x,y,w,h,{source:"product_image",fit:"contain",required:true});
+  const price = (x,y,w,h) => {
+    rect("price_panel",x,y,w,h,p.accent,{radius:22,visible_when:"price_display"});
+    text("price","price_display",x+12,y+8,w-24,h-16,48,"#FFFFFF",{fontWeight:"bold",align:"centre",contrast_background:p.accent});
+  };
+  // The background behind text is flat and known; effects stay in the product zone.
+  layer("shop_logo","image",48,32,138,82,{source:"shop_logo",fit:"contain",required:false});
+  text("shop_name","shop_name",208,37,824,72,39,p.ink,{align:"right",fontWeight:"bold"});
+  rect("header_rule",48,128,984,3,p.accent,{opacity:0.6});
+  if (composition === "hero") {
+    text("brand","product_brand",48,147,984,46,34,p.muted);
+    text("name","product_name",48,194,984,105,82,p.ink,{fontWeight:"bold",required:true});
+    layer("product_glow","studio_light",65,310,950,490,{color:p.light,color_source:"fixed",studio:{strength:0.82,cx:0.5,cy:0.48,radius:0.64}});
+    layer("product_ring","ellipse",158,322,764,460,{color:p.accent,color_source:"fixed",strokeColor:p.accent,strokeWidth:2,gradient:{type:"radial",stops:[{offset:0,color:p.light,opacity:0},{offset:1,color:p.light,opacity:0}]},opacity:0.38});
+    photo(115,307,850,490);
+    text("headline","headline",48,818,640,55,36,p.ink,{fontWeight:"bold"});
+    text("feature","feature_1",48,873,640,54,29,p.muted);
+    text("description","product_description",48,928,640,56,25,p.muted);
+    price(720,831,312,104);
+    text("cta","call_to_action",720,939,312,45,27,p.ink,{fontWeight:"bold",align:"centre"});
+  } else {
+    if (isolated) {
+      layer("product_glow","studio_light",42,157,574,740,{color:p.light,color_source:"fixed",studio:{strength:0.65,cx:0.5,cy:0.48,radius:0.72}});
+      photo(48,169,560,716);
+    } else {
+      // No pretend cutout, shadows or color changes on a glass/low-quality original.
+      rect("original_photo_stage",48,171,554,715,"#FFFFFF",{radius:28});
+      photo(66,189,518,679);
+    }
+    rect("accent_rule",642,180,120,6,p.accent,{radius:3});
+    text("brand","product_brand",642,200,390,54,35,p.muted);
+    text("name","product_name",642,260,390,160,67,p.ink,{fontWeight:"bold",required:true});
+    text("headline","headline",642,430,390,112,36,p.ink,{fontWeight:"bold"});
+    text("feature","feature_1",642,549,390,84,31,p.muted);
+    text("description","product_description",642,638,390,91,26,p.muted);
+    price(642,746,390,110);
+    text("cta","call_to_action",642,864,390,60,31,p.ink,{fontWeight:"bold"});
+  }
+  // Contact opt-in and visibility continue to be enforced by the existing resolver.
+  rect("footer_rule",48,991,984,2,p.accent,{visible_when:"contact_display",opacity:0.5});
+  text("contact","contact_display",48,1000,984,57,27,p.ink,{align:"centre"});
+  return {
+    version:{...v, elements:layers, layout_config:{...v.layout_config,background_color:p.bg}, default_values:{...v.default_values,background_color:p.bg,primary_color:p.accent}},
+    metadata:{version:CREATIVE_DIRECTOR_VERSION,applied:true,style,composition,classification_source:category?"product_category":nameCategory?"product_name":"general_fallback",original_photo_layout:!isolated,layer_count:layers.length,experimental:true,commercial_approved:false,requires_visual_review:true,generated_claims:false,database_updated:false},
+  };
+}
+
 function validateCustomization(value) {
   if (value === undefined) return {};
   if (!isObject(value)) throw new TemplateAccessError("تخصيصات القالب غير صالحة", 400, "INVALID_CUSTOMIZATION");
@@ -324,7 +414,8 @@ export async function POST(request) {
     const showShopLogo = customization.show_shop_logo ?? access.version.default_values?.show_shop_logo ?? true;
     const shopLogo = showShopLogo === false ? null : await loadTemplateShopLogo(access);
     stage = "resolve_template";
-    const resolved = resolveImageTemplate({ template: access.template, version: access.version, product: access.product, shop: access.shop, customization, productImageBuffer: preparedImage.buffer, shopLogoBuffer: shopLogo?.buffer ?? null });
+    const creative = unifiedOptions ? prepareCreativeVersion(access, customization, preparedImage.metadata) : null;
+    const resolved = resolveImageTemplate({ template: access.template, version: creative?.version ?? access.version, product: access.product, shop: access.shop, customization, productImageBuffer: preparedImage.buffer, shopLogoBuffer: shopLogo?.buffer ?? null });
     stage = "render_image";
     const rendered = await renderTemplateImage({ ...resolved.renderOptions, outputFormat: "png" });
     if (!Buffer.isBuffer(rendered.buffer) || rendered.buffer.length === 0) throw new Error("EMPTY_RENDER_RESULT");
@@ -358,6 +449,7 @@ export async function POST(request) {
         contact_data_rendered: contactDataRendered,
         product_image_processing: preparedImage.metadata,
         unified_vision_used: Boolean(unifiedOptions),
+        ...(creative ? { creative_director: creative.metadata } : {}),
         ...(unifiedOptions ? { unified_vision: {
           experimental: true, commercial_approved: false, approved: false,
           requires_visual_review: true, publish_allowed: false,
