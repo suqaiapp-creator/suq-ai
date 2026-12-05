@@ -18,6 +18,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 const PREVIEW_API_VERSION = "1.7.0";
 const PRODUCT_ASSET_API_VERSION = "1.0.0";
+// Automatic micro cleanup preview integration v1.0.0 (opt-in only).
 const MAX_REQUEST_BYTES = 8192;
 const ALLOWED_FIELDS = new Set(["product_id", "template_version_id", "customization", "unified_vision", "stage_product_asset"]);
 const TEXT_CUSTOMIZATIONS = new Set(["headline", "call_to_action", "primary_color", "background_color", "language"]);
@@ -83,12 +84,15 @@ const SHA256 = /^[a-f0-9]{64}$/;
 const imageSha = buffer => createHash("sha256").update(buffer).digest("hex");
 function validateUnifiedRequest(value) {
   if (value === undefined) return null;
-  if (!isObject(value) || Object.keys(value).length !== 2 ||
-      !Object.keys(value).every(k => k === "material_hint" || k === "source_sha256") ||
+  if (!isObject(value) || !Object.keys(value).every(k =>
+      ["material_hint", "source_sha256", "automatic_micro_cleanup_preview"].includes(k)) ||
+      (Object.hasOwn(value, "automatic_micro_cleanup_preview") &&
+        (value.automatic_micro_cleanup_preview !== true || value.material_hint !== "opaque")) ||
       !UNIFIED_MATERIALS.has(value.material_hint) ||
       typeof value.source_sha256 !== "string" || !SHA256.test(value.source_sha256))
     throw new TemplateAccessError("إعدادات المعالجة الموحدة أو بصمة الصورة غير صالحة", 400, "INVALID_UNIFIED_REQUEST");
-  return { materialHint: value.material_hint, sourceSha256: value.source_sha256 };
+  return { materialHint: value.material_hint, sourceSha256: value.source_sha256,
+    automaticMicroCleanupPreview: value.automatic_micro_cleanup_preview === true };
 }
 // Explicit second request for a previously displayed candidate. The server
 // regenerates and checks its hash; never accept browser-supplied image bytes.
@@ -98,6 +102,7 @@ function validateAssetStageRequest(value, unifiedOptions, customization) {
       typeof value.expected_output_sha256 !== "string" ||
       !SHA256.test(value.expected_output_sha256) ||
       !unifiedOptions || unifiedOptions.materialHint !== "opaque" ||
+      unifiedOptions.automaticMicroCleanupPreview === true ||
       Object.keys(customization).length !== 0) {
     throw new TemplateAccessError("طلب حفظ الصورة المعالجة غير صالح", 400, "INVALID_ASSET_STAGE_REQUEST");
   }
@@ -120,6 +125,7 @@ async function prepareUnifiedPreview(access, original, options) {
   const result = await prepareUnifiedVision(Buffer.from(original), {
     access, expectedSourceSha256: options.sourceSha256,
     materialHint: options.materialHint, mode: "automatic",
+    enableAutomaticMicroCleanupPreview: options.automaticMicroCleanupPreview === true,
   });
   const m = result?.metadata;
   if (m?.reason === "resource_guard")
@@ -128,12 +134,26 @@ async function prepareUnifiedPreview(access, original, options) {
   const isolated = kind === "isolated_candidate";
   const originalKind = kind === "original";
   const enhanced = kind === "enhanced_original";
+  // The experimental response cannot be passed to the existing asset staging
+  // contract, even when the cleaner made no changes. Keep legacy validation.
+  const cleanupExperiment = options.automaticMicroCleanupPreview === true;
+  const cleanupContractValid = cleanupExperiment
+    ? m?.engine_version === "1.2.0" && m?.automatic_micro_cleanup_experiment === true &&
+      typeof m?.automatic_cleanup_applied === "boolean" &&
+      (m.automatic_cleanup_applied === false ||
+        (isolated && options.materialHint === "opaque" && m.processing_engine === "sharp" &&
+          Array.isArray(m.warnings) && m.warnings.includes("AUTOMATIC_MICRO_CLEANUP_EXPERIMENTAL_REVIEW") &&
+          Array.isArray(m.steps) && m.steps.some(step =>
+            step?.engine === "automatic_micro_cleanup_validation" && step.reason === "accepted_preview_only" &&
+            step.output_sha256 === m.output_sha256 && Number.isSafeInteger(step.removed_pixels) &&
+            step.removed_pixels > 0 && step.removed_pixels <= 128 && step.visual_quality_proven === false)))
+    : m?.automatic_cleanup_applied === false && m?.automatic_micro_cleanup_experiment !== true;
   if (!m || !isValidImageBuffer(result?.buffer) ||
       m.source_sha256 !== options.sourceSha256 || imageSha(original) !== options.sourceSha256 ||
       m.output_sha256 !== imageSha(result.buffer) ||
       m.experimental !== true || m.preview_only !== true || m.requires_visual_review !== true ||
       m.commercial_approved !== false || m.approved !== false || m.automatic_approval !== false ||
-      m.automatic_cleanup_applied !== false || m.publish_allowed !== false || m.storage_written !== false ||
+      !cleanupContractValid || m.publish_allowed !== false || m.storage_written !== false ||
       m.final_ad_created !== false || m.openai_used !== false || m.runway_used !== false ||
       m.points_charged !== 0 || m.ai_provider_cost_usd !== 0 || m.original_preserved !== true ||
       m.glass_reconstructed !== false || m.source_details_recovered !== false ||
@@ -441,6 +461,11 @@ export async function POST(request) {
     }
     if (assetStage) {
       stage = "verify_product_asset_candidate";
+      if (unifiedOptions.automaticMicroCleanupPreview ||
+          preparedImage.metadata.automatic_micro_cleanup_experiment === true ||
+          preparedImage.metadata.automatic_cleanup_applied !== false) {
+        throw new TemplateAccessError("لا يمكن حفظ نتيجة التنظيف التجريبي", 403, "EXPERIMENTAL_ASSET_STAGE_FORBIDDEN");
+      }
       if (preparedImage.metadata.output_kind !== "isolated_candidate" ||
           preparedImage.metadata.output_sha256 !== assetStage.expectedOutputSha256 ||
           imageSha(preparedImage.buffer) !== assetStage.expectedOutputSha256) {
@@ -514,6 +539,11 @@ export async function POST(request) {
           output_sha256: preparedImage.metadata.output_sha256,
           output_kind: preparedImage.metadata.output_kind,
           recommendation: preparedImage.metadata.recommendation,
+          ...(unifiedOptions.automaticMicroCleanupPreview ? {
+            automatic_micro_cleanup_experiment: true,
+            automatic_cleanup_applied: preparedImage.metadata.automatic_cleanup_applied,
+            asset_staging_allowed: false,
+          } : {}),
           // This route stores only the existing private advertisement preview,
           // never a reusable or approved cutout asset.
           private_ad_preview_saved: true, reusable_product_asset_saved: false,
