@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { createClient } from "../../../lib/supabase/client";
 import { evaluateSmartVision, SMART_VISION_VERSION } from "../../../lib/templates/smart-vision-engine";
 
-const VERSION = "1.9.0";
+const VERSION = "1.10.0";
 const UNIFIED_PREVIEW_API = "/api/templates/preview";
 const UNIFIED_DRAFT_ID = "b11a263b-3b68-42ab-96ab-fdb865df5def";
 const ENHANCE_API = "/api/templates/image-enhancement-lab";
@@ -650,7 +650,38 @@ function selectionSummary(processing) {
   if (processing?.output_kind !== "isolated_candidate") return "تم استخدام مسار الصورة الأصلية بدلاً من العزل.";
   return "لا يتضمن التقرير قرار مفاضلة إضافياً مسجلاً؛ لا يعني ذلك أن المحرك الآخر أسوأ.";
 }
-function UnifiedPreviewPanel({baseline,material,review,error,busy,busyEngine,onMaterial,onReview}) {
+// Staging is separate from approval and from ordinary ad previews.
+function canStageProductAsset(review, identity, material, now = Date.now()) {
+  if (!review || !identity || material !== "opaque" ||
+      !Number.isFinite(review.local_expires_at) || now >= review.local_expires_at) return false;
+  try { validateUnifiedPreview(review, identity, material); }
+  catch { return false; }
+  return review.metadata.unified_vision.output_kind === "isolated_candidate";
+}
+function validateStagedProductAsset(data, identity, expectedHash) {
+  const a = data?.asset;
+  if (data?.success !== true || data.api_version !== "1.7.0" ||
+      data.asset_api_version !== "1.0.0" || data.action !== "stage_product_asset" ||
+      data.product?.id !== identity.product_id || data.template?.version_id !== identity.template_version_id ||
+      data.template?.status !== "draft" || data.experimental !== true || data.commercial_approved !== false ||
+      data.final_ad_created !== false || data.publish_allowed !== false || data.openai_used !== false ||
+      data.runway_used !== false || data.points_charged !== 0 || data.ai_provider_cost_usd !== 0 ||
+      !a || !UUID.test(a.asset_id || "") || a.source_sha256 !== identity.source_sha256 ||
+      a.output_sha256 !== expectedHash || !SHA256.test(a.processing_fingerprint || "") ||
+      !["pending_review", "approved", "rejected", "revoked"].includes(a.status) ||
+      !Number.isSafeInteger(a.width) || !Number.isSafeInteger(a.height) || a.width < 1 || a.height < 1 ||
+      a.width > 4096 || a.height > 4096 || a.width * a.height > 8294400 ||
+      typeof a.storage_written !== "boolean" || typeof a.record_created !== "boolean" ||
+      typeof a.existing_record_reused !== "boolean" || a.record_created === a.existing_record_reused ||
+      (a.record_created && a.status !== "pending_review") || a.requires_visual_review !== true ||
+      a.approved_by_this_operation !== false || a.publish_allowed !== false ||
+      a.openai_used !== false || a.runway_used !== false || a.points_charged !== 0 || a.ai_provider_cost_usd !== 0) {
+    throw new Error("استجابة الحفظ غير مطابقة؛ قد تكون العملية تمت على الخادم. تحقق من السجل قبل إعادة الطلب.");
+  }
+  return a;
+}
+const ASSET_STATUS_LABELS = { pending_review: "بانتظار المراجعة والاعتماد", approved: "معتمد سابقاً", rejected: "مرفوض سابقاً", revoked: "مسحوب الاعتماد سابقاً" };
+function UnifiedPreviewPanel({baseline,material,review,error,busy,busyEngine,onMaterial,onReview,assetConfirmed,assetResult,assetError,onAssetConfirm,onStageAsset}) {
   const identity = unifiedIdentity(baseline);
   const m = review?.metadata, u = m?.unified_vision, p = m?.product_image_processing;
   const [expired,setExpired] = useState(false);
@@ -671,7 +702,7 @@ function UnifiedPreviewPanel({baseline,material,review,error,busy,busyEngine,onM
     <label style={{display:"block",margin:"10px 0"}}>نوع مادة المنتج<select style={field} value={material} disabled={busy||!identity} onChange={e=>onMaterial(e.target.value)}><option value="">حدد نوع المادة</option>{Object.entries(ENHANCE_MATERIALS).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
     <button type="button" style={{...primary,width:"100%",opacity:busy||!allowed ? .55 : 1}} disabled={busy||!allowed} onClick={onReview}>{busyEngine==="unified-preview"?"جاري تجهيز الإعلان…":"إنتاج معاينة بالمعالجة الموحدة"}</button>
     {!identity&&<p style={subdued}>اختر V4 وشغّل المقارنة الأساسية للتحقق من بصمة الصورة.</p>}
-    <p style={subdued}>لا يستخدم هذا المسار BiRefNet أو OpenAI أو Runway. المعاينة الإعلانية تحفظ بشكل خاص مؤقتاً؛ لا يحفظ أصل منتج قابل لإعادة الاستخدام ولا يخصم نقاطاً.</p>
+    <p style={subdued}>لا يستخدم هذا المسار BiRefNet أو OpenAI أو Runway. المعاينة الإعلانية تحفظ بشكل خاص مؤقتاً؛ حفظ أصل المنتج يتطلب طلباً منفصلاً أدناه. لا تخصم نقاط.</p>
     {error&&<p role="alert" style={{color:"#991b1b",overflowWrap:"anywhere"}}>{error}</p>}
     {review&&u&&p&&<>
       <p role="status" style={{color:"#92400e",fontWeight:700}}>تم تجهيز معاينة خاصة للمراجعة البصرية — ليست إعلاناً معتمداً.</p>
@@ -686,6 +717,33 @@ function UnifiedPreviewPanel({baseline,material,review,error,busy,busyEngine,onM
       <div role="status" style={{background:"#f3f6f9",borderRadius:8,padding:12,marginTop:10}}><strong>سبب اختيار مسار المعالجة</strong><p style={{...subdued,margin:"5px 0 0"}}>{selectionSummary(p)}</p></div>
       {u.output_kind!=="isolated_candidate"&&<p style={{...subdued,color:"#92400e"}}>تمت معاينة الصورة بخلفيتها الأصلية؛ هذا ليس عزلاً ناجحاً ولا استعادة لتفاصيل مفقودة.</p>}
       {p.warnings.map((w,i)=><p key={`${w}-${i}`} style={{...subdued,color:"#92400e"}}>{w}</p>)}
+      <section style={{border:"1px solid #dce4ed",borderRadius:10,padding:12,margin:"14px 0"}} aria-label="حفظ أصل المنتج المعالج">
+        <div style={{...subdued,color:"#166534",fontWeight:700}}>ZAHLA PRODUCT ASSETS · v1.0.0</div>
+        <h3 style={{margin:"6px 0"}}>٣. حفظ الصورة المعالجة للمراجعة</h3>
+        <p style={subdued}>يحفظ الخادم صورة المنتج المعزولة فقط، لا الإعلان. يعيد المعالجة ويتحقق من البصمتين قبل الحفظ. لا اعتماد أو نشر أو إعادة استخدام تلقائي من هذا الزر.</p>
+        {u.output_kind!=="isolated_candidate" || material!=="opaque" ?
+          <p style={{...subdued,color:"#92400e"}}>الحفظ غير متاح للزجاج أو الصورة الأصلية البديلة في هذا المسار.</p> :
+          <>
+            {!url && !assetResult && <p style={subdued}>أعد إنتاج المعاينة قبل الحفظ لانتهاء صلاحيتها.</p>}
+            <label style={{display:"flex",gap:8,alignItems:"flex-start",margin:"10px 0",fontSize:14}}>
+              <input type="checkbox" checked={assetConfirmed} disabled={busy||!url||Boolean(assetResult)} onChange={e=>onAssetConfirm(e.target.checked)}/>
+              راجعت المعاينة وأؤكد أن المنتج غير شفاف. أطلب حفظ هذه النتيجة للمراجعة فقط، وليس اعتماد جودتها النهائية.
+            </label>
+            <button type="button" style={{...primary,width:"100%",opacity:busy||!url||!assetConfirmed||Boolean(assetResult)||!canStageProductAsset(review,identity,material)? .55:1}}
+              disabled={busy||!url||!assetConfirmed||Boolean(assetResult)||!canStageProductAsset(review,identity,material)} onClick={onStageAsset}>
+              {busyEngine==="stage-product-asset"?"جاري التحقق والحفظ…":"حفظ الصورة المعالجة للمراجعة"}
+            </button>
+          </>}
+        {assetError&&<p role="alert" style={{color:"#991b1b",overflowWrap:"anywhere"}}>{assetError}</p>}
+        {assetResult&&<div role="status" style={{background:"#f3f6f9",borderRadius:8,padding:12,marginTop:10}}>
+          <strong style={{color:assetResult.status==="rejected"||assetResult.status==="revoked"?"#92400e":"#166534"}}>{assetResult.record_created?"تم تسجيل الصورة المعالجة":"تم العثور على سجل محفوظ سابقاً"} — {ASSET_STATUS_LABELS[assetResult.status]}</strong>
+          <p style={subdued}>لم يتم منح اعتماد جديد أو نشر إعلان. لا توجد رسوم مزودي AI أو نقاط مخصومة.</p>
+          <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))",gap:8}}>
+            <Metric label="أبعاد أصل المنتج" value={dims(assetResult.width,assetResult.height)}/><Metric label="سجل موجود سابقاً" value={assetResult.existing_record_reused?"نعم":"لا"}/>
+          </div>
+          <details><summary style={{cursor:"pointer"}}>التقرير التقني للحفظ (بدون روابط)</summary><pre dir="ltr" style={{background:"#fff",padding:10,fontSize:11,whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{JSON.stringify(assetResult,null,2)}</pre></details>
+        </div>}
+      </section>
       <details><summary style={{cursor:"pointer"}}>التقرير التقني للمعالجة الموحدة (بدون رابط المعاينة)</summary><pre dir="ltr" style={{background:"#f3f6f9",padding:12,fontSize:11,whiteSpace:"pre-wrap",overflowWrap:"anywhere",maxHeight:480,overflow:"auto"}}>{JSON.stringify({api_version:review.api_version,product:review.product,template:review.template,image:review.image,metadata:m},null,2)}</pre></details>
     </>}
   </section>;
@@ -730,6 +788,9 @@ export default function VisionLabPage() {
   const [unifiedMaterial,setUnifiedMaterial]=useState("");
   const [unifiedReview,setUnifiedReview]=useState(null);
   const [unifiedError,setUnifiedError]=useState("");
+  const [assetConfirmed,setAssetConfirmed]=useState(false);
+  const [assetResult,setAssetResult]=useState(null);
+  const [assetError,setAssetError]=useState("");
   const [busyEngine, setBusyEngine] = useState(null);
   const [error, setError] = useState("");
   const requestRef = useRef(null);
@@ -775,7 +836,8 @@ export default function VisionLabPage() {
   function clearEdge() { clearMicro(); setEdgeAnalysis(null); setEdgePreview(null); setEdgeSelected([]); setEdgeConfirmed(false); setEdgeError(""); }
   function clearGlass() { setGlassMaterial(""); setGlassReview(null); setGlassError(""); }
   function clearEnhancement() { setEnhanceMaterial("");setEnhanceRefine(false);setEnhanceReview(null);setEnhanceError(""); }
-  function clearUnified() { setUnifiedMaterial(""); setUnifiedReview(null); setUnifiedError(""); }
+  function clearAssetStage() { setAssetConfirmed(false); setAssetResult(null); setAssetError(""); }
+  function clearUnified() { setUnifiedMaterial(""); setUnifiedReview(null); setUnifiedError(""); clearAssetStage(); }
   function clearComparison() { setResult(null); setError(""); setBiRefNetResult(null); setBiRefNetError(""); clearEdge(); clearGlass(); clearEnhancement(); clearUnified(); }
   function toggleEdge(id) {
     if (busy || requestRef.current) return;
@@ -960,7 +1022,7 @@ export default function VisionLabPage() {
     if(!identity||identity.product_id!==id||identity.template_version_id!==draftId||!Object.hasOwn(ENHANCE_MATERIALS,material)) {
       setUnifiedError("حدد نوع المادة واختر V4 وأعد المقارنة الأساسية عند الحاجة");return;
     }
-    setUnifiedReview(null);setUnifiedError("");setBusy(true);setBusyEngine("unified-preview");
+    setUnifiedReview(null);setUnifiedError("");clearAssetStage();setBusy(true);setBusyEngine("unified-preview");
     const controller=new AbortController();requestRef.current=controller;
     const requestedAt=Date.now(), timer=setTimeout(()=>controller.abort(),75000);
     try {
@@ -977,6 +1039,35 @@ export default function VisionLabPage() {
     }catch(e){
       if(requestRef.current===controller)setUnifiedError(controller.signal.aborted?"انتهت مهلة انتظار المعاينة أو ألغي الطلب؛ قد يكون الخادم مستمراً، لا تكرر الطلب مباشرة.":(e instanceof Error?e.message:"تعذر إنتاج المعاينة الموحدة"));
     }finally{
+      clearTimeout(timer);
+      if(requestRef.current===controller){requestRef.current=null;setBusy(false);setBusyEngine(null);}
+    }
+  }
+  async function runStageProductAsset() {
+    if (busy || requestRef.current || access !== "allowed" || !assetConfirmed || assetResult) return;
+    const identity=unifiedIdentity(result), id=(manualId.trim()||productId).trim().toLowerCase();
+    if (!identity || identity.product_id !== id || identity.template_version_id !== draftId ||
+        !canStageProductAsset(unifiedReview,identity,unifiedMaterial)) {
+      setAssetError("أعد المعاينة الصالحة لمنتج غير شفاف قبل الحفظ"); return;
+    }
+    const expectedHash=unifiedReview.metadata.unified_vision.output_sha256;
+    setAssetError("");setAssetConfirmed(false);setBusy(true);setBusyEngine("stage-product-asset");
+    const controller=new AbortController();requestRef.current=controller;
+    const timer=setTimeout(()=>controller.abort(),75000);
+    try {
+      const response=await fetch(UNIFIED_PREVIEW_API,{method:"POST",credentials:"same-origin",cache:"no-store",redirect:"error",
+        headers:{"Content-Type":"application/json"},signal:controller.signal,
+        body:JSON.stringify({product_id:identity.product_id,template_version_id:identity.template_version_id,customization:{},
+          unified_vision:{material_hint:"opaque",source_sha256:identity.source_sha256},
+          stage_product_asset:{expected_output_sha256:expectedHash}})});
+      let data;
+      try { data=await response.json(); } catch { throw new Error(`تعذر قراءة استجابة الحفظ (${response.status})؛ تحقق من السجل قبل إعادة الطلب.`); }
+      if (!response.ok || data?.success!==true) throw new Error([data?.error||`فشل طلب الحفظ (${response.status})`,data?.code,data?.stage].filter(Boolean).join(" — "));
+      const saved=validateStagedProductAsset(data,identity,expectedHash);
+      if (!controller.signal.aborted && requestRef.current===controller) setAssetResult(saved);
+    } catch(e) {
+      if(requestRef.current===controller)setAssetError(controller.signal.aborted?"انتهت مهلة الانتظار أو ألغي الطلب؛ قد يكون الحفظ تم على الخادم. تحقق من السجل قبل إعادة الطلب.":(e instanceof Error?e.message:"تعذر حفظ الصورة؛ تحقق من السجل قبل إعادة الطلب."));
+    } finally {
       clearTimeout(timer);
       if(requestRef.current===controller){requestRef.current=null;setBusy(false);setBusyEngine(null);}
     }
@@ -1076,8 +1167,10 @@ export default function VisionLabPage() {
       {result && <section style={{ marginTop: 20 }}>
         <h2 style={{ fontSize: 20, marginBottom: 5 }}>معاينة: {result.product.name || "المنتج"}</h2>
         {draftId===UNIFIED_DRAFT_ID ? <UnifiedPreviewPanel baseline={result} material={unifiedMaterial} review={unifiedReview} error={unifiedError}
-          busy={busy} busyEngine={busyEngine} onMaterial={value=>{if(!busy&&!requestRef.current){setUnifiedMaterial(value);setUnifiedReview(null);setUnifiedError("");}}}
-          onReview={runUnifiedPreview} /> : <p style={subdued}>المعاينة الموحدة متاحة لقالب V4 فقط. افتح أدوات التشخيص أدناه لمراجعة نتائج V3.</p>}
+          busy={busy} busyEngine={busyEngine} onMaterial={value=>{if(!busy&&!requestRef.current){setUnifiedMaterial(value);setUnifiedReview(null);setUnifiedError("");clearAssetStage();}}}
+          onReview={runUnifiedPreview} assetConfirmed={assetConfirmed} assetResult={assetResult} assetError={assetError}
+          onAssetConfirm={value=>{if(!busy&&!requestRef.current&&!assetResult){setAssetConfirmed(value);}}}
+          onStageAsset={runStageProductAsset} /> : <p style={subdued}>المعاينة الموحدة متاحة لقالب V4 فقط. افتح أدوات التشخيص أدناه لمراجعة نتائج V3.</p>}
         <details key={`${result.product.id}:${draftId}`} style={{...card,marginTop:16}}>
           <summary style={{cursor:"pointer",fontWeight:700,fontSize:16,padding:"8px 0"}}>أدوات التشخيص المتقدمة — للسوبر أدمن</summary>
           <div style={{display:"grid",gap:12,marginTop:12}}>
