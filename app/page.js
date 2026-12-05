@@ -4,8 +4,85 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "../lib/supabase/client";
 
-// ZAHLA AI — Home page v1.0.0
+// ZAHLA AI — Home page v1.0.1 — CSS syntax-safe hotfix
 // Presentation only: existing authentication and routes are preserved.
+
+const HOME_STYLES = [
+  "",
+  "  .zahla-home, .zahla-home * { box-sizing: border-box; }",
+  "  .zahla-home {",
+  "    min-height: 100vh; min-height: 100svh;",
+  "    margin: 0; padding: 0 clamp(16px, 4vw, 52px);",
+  "    color: #142c22; background: #f4f8f5;",
+  "    font-family: Arial, \"Tahoma\", sans-serif;",
+  "    -webkit-font-smoothing: antialiased;",
+  "    line-height: 1.65;",
+  "  }",
+  "  .zahla-home button { font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }",
+  "  .zahla-home button:focus-visible { outline: 3px solid #3a9463; outline-offset: 4px; }",
+  "  .zh-shell { max-width: 1160px; margin: 0 auto; }",
+  "  .zh-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 24px 0; border-bottom: 1px solid #dce8df; }",
+  "  .zh-brand { display: flex; align-items: center; gap: 11px; flex-shrink: 0; }",
+  "  .zh-wordmark { display: flex; flex-direction: column; line-height: 1.25; color: #17633e; }",
+  "  .zh-wordmark strong { font-size: 21px; letter-spacing: 1px; }",
+  "  .zh-wordmark span { font-size: 17px; font-weight: 700; }",
+  "  .zh-header-login { min-height: 44px; color: #17633e; background: transparent; border: 1px solid #bad0c1; border-radius: 12px; padding: 8px 19px; font-weight: 700 !important; }",
+  "  .zh-hero { display: grid; grid-template-columns: minmax(0,1.08fr) minmax(0,.92fr); gap: clamp(30px,5vw,70px); align-items: center; padding: clamp(38px,6vw,80px) 0; }",
+  "  .zh-hero-copy { min-width: 0; }",
+  "  .zh-eyebrow { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: #17633e; background: #e5f2e8; padding: 6px 12px; border-radius: 999px; }",
+  "  .zh-eyebrow span { width: 8px; height: 8px; border-radius: 50%; background: #308858; }",
+  "  .zh-hero h1 { font-size: clamp(34px,4.8vw,61px); font-weight: 800; letter-spacing: -1.1px; line-height: 1.37; margin: 19px 0 16px; }",
+  "  .zh-hero h1 span { color: #17633e; }",
+  "  .zh-lead { font-size: clamp(16px,1.65vw,19px); line-height: 1.95; color: #53675b; margin: 0 0 24px; max-width: 590px; }",
+  "  .zh-offer { display: flex; gap: 13px; align-items: center; border: 1px solid #cfe5d4; border-radius: 17px; padding: 13px 15px; background: #eaf6ec; margin: 0 0 17px; }",
+  "  .zh-gift, .zh-feature-icon { display: grid; place-items: center; flex: 0 0 46px; width: 46px; height: 46px; border-radius: 14px; color: #17633e; background: #dceee0; }",
+  "  .zh-offer strong { color: #1c5737; font-size: 16px; }",
+  "  .zh-offer p { margin: 2px 0 0; color: #42674e; font-size: 13px; }",
+  "  .zh-actions { display: flex; flex-wrap: wrap; gap: 10px; }",
+  "  .zh-primary, .zh-secondary { min-height: 54px; padding: 13px 19px; border-radius: 14px; font-weight: 700 !important; font-size: 16px !important; display: flex; align-items: center; justify-content: center; gap: 10px; }",
+  "  .zh-primary { flex: 1 1 225px; background: #17633e; color: #fff; border: 1px solid #17633e; box-shadow: 0 9px 22px #17633e24; }",
+  "  .zh-secondary { flex: 1 1 140px; background: #fff; color: #17633e; border: 1px solid #b8d1bf; }",
+  "  .zh-primary:hover { background: #114f30; }",
+  "  .zh-secondary:hover, .zh-header-login:hover { background: #eaf4ec; }",
+  "  .zh-hint { font-size: 13px; color: #5a6d61; margin: 14px 0 0; }",
+  "  .zh-visual { min-width: 0; background: #102f24; color: #fff; border: 1px solid #315e49; border-radius: 27px; padding: clamp(17px,2.5vw,27px); box-shadow: 0 22px 45px #193d2820; }",
+  "  .zh-visual-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; font-size: 14px; color: #d5e9dc; }",
+  "  .zh-visual-label { font-size: 11px; color: #d0ead7; border: 1px solid #507b60; border-radius: 20px; padding: 3px 10px; }",
+  "  .zh-art { aspect-ratio: 420 / 290; margin: 16px 0 8px; background: #163a2c; border-radius: 19px; overflow: hidden; }",
+  "  .zh-art svg { display: block; }",
+  "  .zh-visual-bottom { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-top: 12px; }",
+  "  .zh-visual-bottom strong { display: block; font-size: clamp(16px,2vw,22px); }",
+  "  .zh-visual-bottom span { display: block; color: #c4e1cc; font-size: 12px; margin-top: 4px; }",
+  "  .zh-art-icon { width: 42px; height: 42px; border-radius: 12px; background: #2c5c43; display: grid; place-items: center; color: #d6f6de; flex-shrink: 0; }",
+  "  .zh-features { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 13px; padding-bottom: 32px; }",
+  "  .zh-feature { display: flex; align-items: flex-start; gap: 13px; padding: 19px; background: #fff; border: 1px solid #dce8df; border-radius: 18px; min-width: 0; }",
+  "  .zh-feature h2 { font-size: 17px; margin: 0 0 4px; line-height: 1.5; }",
+  "  .zh-feature p { font-size: 13px; line-height: 1.8; margin: 0; color: #53675b; }",
+  "  .zh-footer { padding: 19px 0 26px; border-top: 1px solid #dce8df; display: flex; flex-wrap: wrap; gap: 7px 20px; align-items: center; justify-content: space-between; color: #5a6d61; font-size: 12px; }",
+  "  .zh-loading { min-height: 90vh; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 16px; color: #17633e; }",
+  "  .zh-loading-ring { width: 23px; height: 23px; border: 2px solid #c7decf; border-top-color: #17633e; border-radius: 50%; animation: zh-spin .85s linear infinite; }",
+  "  @keyframes zh-spin { to { transform: rotate(360deg); } }",
+  "  @media (max-width: 820px) {",
+  "    .zh-hero { grid-template-columns: minmax(0,1fr); gap: 26px; padding: 30px 0; }",
+  "    .zh-visual { max-width: 580px; width: 100%; margin: 0 auto; }",
+  "    .zh-features { grid-template-columns: 1fr; gap: 10px; }",
+  "    .zh-header { padding: 18px 0; }",
+  "  }",
+  "  @media (max-width: 480px) {",
+  "    .zh-header-login { padding: 8px 11px; font-size: 13px; }",
+  "    .zh-brand { gap: 8px; }",
+  "    .zh-brand svg { width: 42px; height: 42px; }",
+  "    .zh-wordmark strong { font-size: 18px; }",
+  "    .zh-hero h1 { font-size: clamp(31px,8.7vw,42px); margin: 15px 0 12px; }",
+  "    .zh-actions { flex-direction: column; }",
+  "    .zh-primary, .zh-secondary { flex: 0 0 auto; width: 100%; }",
+  "    .zh-lead { margin-bottom: 18px; }",
+  "    .zh-feature { padding: 15px; }",
+  "    .zh-footer { justify-content: center; text-align: center; }",
+  "  }",
+  "  @media (prefers-reduced-motion: reduce) { .zh-loading-ring { animation: none; } }",
+  "",
+].join("\n");
 
 function BrandMark() {
   return (
@@ -160,76 +237,4 @@ export default function HomePage() {
   );
 }
 
-const HOME_STYLES = `
-  .zahla-home, .zahla-home * { box-sizing: border-box; }
-  .zahla-home {
-    min-height: 100vh; min-height: 100svh;
-    margin: 0; padding: 0 clamp(16px, 4vw, 52px);
-    color: #142c22; background: #f4f8f5;
-    font-family: Arial, "Tahoma", sans-serif;
-    -webkit-font-smoothing: antialiased;
-    line-height: 1.65;
-  }
-  .zahla-home button { font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
-  .zahla-home button:focus-visible { outline: 3px solid #3a9463; outline-offset: 4px; }
-  .zh-shell { max-width: 1160px; margin: 0 auto; }
-  .zh-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 24px 0; border-bottom: 1px solid #dce8df; }
-  .zh-brand { display: flex; align-items: center; gap: 11px; flex-shrink: 0; }
-  .zh-wordmark { display: flex; flex-direction: column; line-height: 1.25; color: #17633e; }
-  .zh-wordmark strong { font-size: 21px; letter-spacing: 1px; }
-  .zh-wordmark span { font-size: 17px; font-weight: 700; }
-  .zh-header-login { min-height: 44px; color: #17633e; background: transparent; border: 1px solid #bad0c1; border-radius: 12px; padding: 8px 19px; font-weight: 700 !important; }
-  .zh-hero { display: grid; grid-template-columns: minmax(0,1.08fr) minmax(0,.92fr); gap: clamp(30px,5vw,70px); align-items: center; padding: clamp(38px,6vw,80px) 0; }
-  .zh-hero-copy { min-width: 0; }
-  .zh-eyebrow { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: #17633e; background: #e5f2e8; padding: 6px 12px; border-radius: 999px; }
-  .zh-eyebrow span { width: 8px; height: 8px; border-radius: 50%; background: #308858; }
-  .zh-hero h1 { font-size: clamp(34px,4.8vw,61px); font-weight: 800; letter-spacing: -1.1px; line-height: 1.37; margin: 19px 0 16px; }
-  .zh-hero h1 span { color: #17633e; }
-  .zh-lead { font-size: clamp(16px,1.65vw,19px); line-height: 1.95; color: #53675b; margin: 0 0 24px; max-width: 590px; }
-  .zh-offer { display: flex; gap: 13px; align-items: center; border: 1px solid #cfe5d4; border-radius: 17px; padding: 13px 15px; background: #eaf6ec; margin: 0 0 17px; }
-  .zh-gift, .zh-feature-icon { display: grid; place-items: center; flex: 0 0 46px; width: 46px; height: 46px; border-radius: 14px; color: #17633e; background: #dceee0; }
-  .zh-offer strong { color: #1c5737; font-size: 16px; }
-  .zh-offer p { margin: 2px 0 0; color: #42674e; font-size: 13px; }
-  .zh-actions { display: flex; flex-wrap: wrap; gap: 10px; }
-  .zh-primary, .zh-secondary { min-height: 54px; padding: 13px 19px; border-radius: 14px; font-weight: 700 !important; font-size: 16px !important; display: flex; align-items: center; justify-content: center; gap: 10px; }
-  .zh-primary { flex: 1 1 225px; background: #17633e; color: #fff; border: 1px solid #17633e; box-shadow: 0 9px 22px #17633e24; }
-  .zh-secondary { flex: 1 1 140px; background: #fff; color: #17633e; border: 1px solid #b8d1bf; }
-  .zh-primary:hover { background: #114f30; }
-  .zh-secondary:hover, .zh-header-login:hover { background: #eaf4ec; }
-  .zh-hint { font-size: 13px; color: #5a6d61; margin: 14px 0 0; }
-  .zh-visual { min-width: 0; background: #102f24; color: #fff; border: 1px solid #315e49; border-radius: 27px; padding: clamp(17px,2.5vw,27px); box-shadow: 0 22px 45px #193d2820; }
-  .zh-visual-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; font-size: 14px; color: #d5e9dc; }
-  .zh-visual-label { font-size: 11px; color: #d0ead7; border: 1px solid #507b60; border-radius: 20px; padding: 3px 10px; }
-  .zh-art { aspect-ratio: 420 / 290; margin: 16px 0 8px; background: #163a2c; border-radius: 19px; overflow: hidden; }
-  .zh-art svg { display: block; }
-  .zh-visual-bottom { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-top: 12px; }
-  .zh-visual-bottom strong { display: block; font-size: clamp(16px,2vw,22px); }
-  .zh-visual-bottom span { display: block; color: #c4e1cc; font-size: 12px; margin-top: 4px; }
-  .zh-art-icon { width: 42px; height: 42px; border-radius: 12px; background: #2c5c43; display: grid; place-items: center; color: #d6f6de; flex-shrink: 0; }
-  .zh-features { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 13px; padding-bottom: 32px; }
-  .zh-feature { display: flex; align-items: flex-start; gap: 13px; padding: 19px; background: #fff; border: 1px solid #dce8df; border-radius: 18px; min-width: 0; }
-  .zh-feature h2 { font-size: 17px; margin: 0 0 4px; line-height: 1.5; }
-  .zh-feature p { font-size: 13px; line-height: 1.8; margin: 0; color: #53675b; }
-  .zh-footer { padding: 19px 0 26px; border-top: 1px solid #dce8df; display: flex; flex-wrap: wrap; gap: 7px 20px; align-items: center; justify-content: space-between; color: #5a6d61; font-size: 12px; }
-  .zh-loading { min-height: 90vh; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 16px; color: #17633e; }
-  .zh-loading-ring { width: 23px; height: 23px; border: 2px solid #c7decf; border-top-color: #17633e; border-radius: 50%; animation: zh-spin .85s linear infinite; }
-  @keyframes zh-spin { to { transform: rotate(360deg); } }
-  @media (max-width: 820px) {
-    .zh-hero { grid-template-columns: minmax(0,1fr); gap: 26px; padding: 30px 0; }
-    .zh-visual { max-width: 580px; width: 100%; margin: 0 auto; }
-    .zh-features { grid-template-columns: 1fr; gap: 10px; }
-    .zh-header { padding: 18px 0; }
-  }
-  @media (max-width: 480px) {
-    .zh-header-login { padding: 8px 11px; font-size: 13px; }
-    .zh-brand { gap: 8px; }
-    .zh-brand svg { width: 42px; height: 42px; }
-    .zh-wordmark strong { font-size: 18px; }
-    .zh-hero h1 { font-size: clamp(31px,8.7vw,42px); margin: 15px 0 12px; }
-    .zh-actions { flex-direction: column; }
-    .zh-primary, .zh-secondary { flex: 0 0 auto; width: 100%; }
-    .zh-lead { margin-bottom: 18px; }
-    .zh-feature { padding: 15px; }
-    .zh-footer { justify-content: center; text-align: center; }
-  }
-  @media (prefers-reduced-motion: reduce) { .zh-loading-ring { animation: none; } }
+// END OF FILE — ZAHLA HOME v1.0.1
