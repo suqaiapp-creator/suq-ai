@@ -11,12 +11,15 @@ import { removeProductBackground, getBackgroundRemovalStatus } from "../../../..
 import { selectValidatedProductImage } from "../../../../lib/templates/image-quality-validator";
 import { enhanceProductImage, PRODUCT_ENHANCEMENT_ENGINE_VERSION } from "../../../../lib/templates/product-enhancement-engine";
 
+import { stageUnifiedProductAsset, ProductAssetStorageError } from "../../../../lib/templates/product-asset-storage";
+
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 const PREVIEW_API_VERSION = "1.7.0";
+const PRODUCT_ASSET_API_VERSION = "1.0.0";
 const MAX_REQUEST_BYTES = 8192;
-const ALLOWED_FIELDS = new Set(["product_id", "template_version_id", "customization", "unified_vision"]);
+const ALLOWED_FIELDS = new Set(["product_id", "template_version_id", "customization", "unified_vision", "stage_product_asset"]);
 const TEXT_CUSTOMIZATIONS = new Set(["headline", "call_to_action", "primary_color", "background_color", "language"]);
 const BOOLEAN_CUSTOMIZATIONS = new Set([
   "show_brand", "show_description", "show_features", "show_specifications",
@@ -86,6 +89,19 @@ function validateUnifiedRequest(value) {
       typeof value.source_sha256 !== "string" || !SHA256.test(value.source_sha256))
     throw new TemplateAccessError("إعدادات المعالجة الموحدة أو بصمة الصورة غير صالحة", 400, "INVALID_UNIFIED_REQUEST");
   return { materialHint: value.material_hint, sourceSha256: value.source_sha256 };
+}
+// Explicit second request for a previously displayed candidate. The server
+// regenerates and checks its hash; never accept browser-supplied image bytes.
+function validateAssetStageRequest(value, unifiedOptions, customization) {
+  if (value === undefined) return null;
+  if (!isObject(value) || Object.keys(value).length !== 1 ||
+      typeof value.expected_output_sha256 !== "string" ||
+      !SHA256.test(value.expected_output_sha256) ||
+      !unifiedOptions || unifiedOptions.materialHint !== "opaque" ||
+      Object.keys(customization).length !== 0) {
+    throw new TemplateAccessError("طلب حفظ الصورة المعالجة غير صالح", 400, "INVALID_ASSET_STAGE_REQUEST");
+  }
+  return { expectedOutputSha256: value.expected_output_sha256 };
 }
 function validateUnifiedAccess(access) {
   const config = access?.version?.render_settings?.product_image_processing;
@@ -404,6 +420,7 @@ export async function POST(request) {
     const body = await readRequestBody(request);
     const customization = validateCustomization(body.customization);
     const unifiedOptions = validateUnifiedRequest(body.unified_vision);
+    const assetStage = validateAssetStageRequest(body.stage_product_asset, unifiedOptions, customization);
     stage = "authorize_template";
     access = await authorizeImageTemplate({ productId: body.product_id, templateVersionId: body.template_version_id, allowDraftPreview: true });
     if (access.authorized !== true || access.profile?.is_super_admin !== true) return json({ success: false, code: "ADMIN_PREVIEW_REQUIRED", error: "المعاينة التجريبية متاحة للإدارة فقط" }, 403);
@@ -421,6 +438,34 @@ export async function POST(request) {
       const isolatedImage = await prepareProductImage(access, productImage.buffer);
       stage = "enhance_product_image";
       preparedImage = await prepareEnhancedProductImage(access, isolatedImage);
+    }
+    if (assetStage) {
+      stage = "verify_product_asset_candidate";
+      if (preparedImage.metadata.output_kind !== "isolated_candidate" ||
+          preparedImage.metadata.output_sha256 !== assetStage.expectedOutputSha256 ||
+          imageSha(preparedImage.buffer) !== assetStage.expectedOutputSha256) {
+        throw new TemplateAccessError("تغيرت نتيجة العزل أو لم تعد صالحة للحفظ؛ أعد المعاينة", 409, "ASSET_CANDIDATE_CHANGED");
+      }
+      stage = "stage_product_asset";
+      const asset = await stageUnifiedProductAsset({
+        access, originalBuffer: productImage.buffer,
+        result: preparedImage, materialHint: unifiedOptions.materialHint,
+      });
+      // This response is intentionally distinct from a normal ad preview.
+      // Pending/rejected/revoked records are never promoted by this operation.
+      return json({
+        success: true, api_version: PREVIEW_API_VERSION,
+        asset_api_version: PRODUCT_ASSET_API_VERSION,
+        action: "stage_product_asset",
+        product: { id: access.product.id },
+        template: { version_id: access.version.id, status: access.version.status },
+        asset,
+        experimental: true, commercial_approved: false,
+        final_ad_created: false, publish_allowed: false,
+        openai_used: false, runway_used: false,
+        points_charged: 0, ai_provider_cost_usd: 0,
+        total_request_ms: Date.now() - startedAt,
+      });
     }
     stage = "load_shop_logo";
     const showShopLogo = customization.show_shop_logo ?? access.version.default_values?.show_shop_logo ?? true;
@@ -486,6 +531,9 @@ export async function POST(request) {
     });
   } catch (error) {
     if (savedPreview) await cleanupPreview(access, savedPreview);
+    if (error instanceof ProductAssetStorageError) {
+      return json({ success: false, code: error.code, error: "تعذر حفظ الصورة المعالجة بأمان", stage, points_charged: 0 }, error.status);
+    }
     if (error instanceof TemplateAccessError || error instanceof TemplateStorageError) return json({ success: false, code: error.code, error: error.message, stage, points_charged: 0 }, error.status);
     console.error("[Template Preview]", stage, error?.message || "Unexpected preview error");
     return json({ success: false, code: "PREVIEW_GENERATION_FAILED", error: "تعذر إنتاج معاينة الإعلان", stage, points_charged: 0 }, 500);
