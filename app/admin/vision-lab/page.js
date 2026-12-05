@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { createClient } from "../../../lib/supabase/client";
 import { evaluateSmartVision, SMART_VISION_VERSION } from "../../../lib/templates/smart-vision-engine";
 
-const VERSION = "1.6.0";
+const VERSION = "1.7.0";
+const ENHANCE_API = "/api/templates/image-enhancement-lab";
 const GLASS_API = "/api/templates/glass-review-lab";
 const EDGE_API = "/api/templates/precision-edge-lab";
 const SHA256 = /^[a-f0-9]{64}$/;
@@ -506,6 +507,87 @@ function GlassPanel({ baseline, material, review, error, busy, busyEngine, enlar
   </section>;
 }
 
+// Review-only enhancement of the original photo, independent of cutout success.
+const ENHANCE_MATERIALS = { opaque: "منتج غير شفاف", ...GLASS_MATERIALS };
+const ENHANCE_SKIP = {
+  source_resolution_sufficient: "دقة الصورة الأصلية كافية؛ لم يتم تكبيرها.",
+  source_too_small_request_better_photo: "الصورة صغيرة جداً؛ يفضل توفير صورة أوضح.",
+  alpha_source_preserved_without_enhancement: "الصورة تحتوي على قناة شفافية؛ تم الحفاظ عليها دون تحسين.",
+  upscale_not_suitable: "التكبير غير مناسب لهذه الأبعاد ضمن حدود المختبر.",
+};
+const ENHANCE_WARNINGS = {
+  ...GLASS_WARNINGS,
+  INTERPOLATED_PIXELS_NOT_RECOVERED_DETAIL: "البكسلات المضافة ناتجة عن الاستيفاء وليست تفاصيل أصلية مستعادة.",
+  OUTPUT_STILL_BELOW_TARGET_SIDE: "الدقة بعد التكبير لا تزال أقل من الحد المستهدف.",
+  GLASS_OR_UNKNOWN_MATERIAL_DETAIL_ADJUSTMENT_DISABLED: "لم يتم تعديل الحدة للزجاج أو المواد شبه الشفافة أو غير المعروفة.",
+};
+function enhancementIdentity(baseline) {
+  const id=baseline?.product?.id, version=baseline?.template?.version_id, hash=baseline?.original?.sha256;
+  if (!UUID.test(id||"") || !DRAFTS.some(d=>d.id===version) || baseline?.template?.status!=="draft" || !SHA256.test(hash||"")) return null;
+  return {product_id:id,template_version_id:version,source_sha256:hash};
+}
+function validateEnhancementResponse(data, identity, material, refine) {
+  const m=data?.metadata, s=m?.source, p=data?.previews;
+  const processed=m?.processed===true && m?.enhancement_available===true;
+  const skipped=m?.processed===false && m?.enhancement_available===false && Object.hasOwn(ENHANCE_SKIP,m.reason);
+  const validSize=(o,maxSide,maxPixels)=>Number.isSafeInteger(o?.width)&&Number.isSafeInteger(o?.height)&&o.width>0&&o.height>0&&o.width<=maxSide&&o.height<=maxSide&&o.width*o.height<=maxPixels;
+  if(data?.success!==true || data.api_version!=="1.0.0" || data.mode!=="review_only" || data.engine!=="sharp" ||
+    data.product?.id!==identity.product_id || data.template?.version_id!==identity.template_version_id || data.template?.status!=="draft" ||
+    data.source_sha256!==identity.source_sha256 || m?.source_sha256!==identity.source_sha256 || m?.material_hint!==material ||
+    m?.engine_version!=="1.0.0" || m?.experimental!==true || m?.commercial_approved!==false || m?.requires_visual_review!==true ||
+    m?.original_preserved!==true || m?.automatic_approval!==false || m?.approved!==false || m?.publish_allowed!==false ||
+    m?.storage_written!==false || m?.final_ad_created!==false || m?.external_upload_used!==false || m?.generative_ai_used!==false ||
+    m?.openai_used!==false || m?.runway_used!==false || m?.ai_provider_cost_usd!==0 || m?.points_charged!==0 ||
+    m?.source_details_recovered!==false || m?.glass_reconstructed!==false || m?.background_removed!==false || m?.alpha_adjusted!==false ||
+    m?.preview_only!==true || m?.display_only!==true || m?.original_photo_only!==true || m?.detail_refinement_requested!==refine ||
+    !validSize(s,25000000,25000000) || typeof s.low_resolution!=="boolean" || typeof s.has_alpha!=="boolean" ||
+    !Array.isArray(m.warnings) || m.warnings.length>20 || !m.warnings.every(w=>typeof w==="string") ||
+    !p || Object.keys(p).length!==2 || !Object.hasOwn(p,"enhanced") || !glassImageSrc(p.original_reference) ||
+    (!processed&&!skipped)) throw new Error("نتيجة تحسين الصور غير متوافقة مع الصورة أو ضوابط المختبر");
+  if (processed) {
+    const o=m.output;
+    if(m.technical_passed!==true || m.reason!=="non_generative_upscale_review_required" || !SHA256.test(data.output_sha256||"") ||
+      m.output_sha256!==data.output_sha256 || !validSize(o,1600,2560000) || o.format!=="png" ||
+      !Number.isSafeInteger(o.bytes)||o.bytes<1||o.bytes>20971520 || s.has_alpha || !s.low_resolution ||
+      o.width<s.width || o.height<s.height || o.width>2*s.width || o.height>2*s.height ||
+      m.method!=="cubic_interpolation" || m.detail_adjustment_enabled!==(material==="opaque"&&refine) ||
+      !Number.isSafeInteger(m.detail_adjusted_pixels)||m.detail_adjusted_pixels<0||m.detail_adjusted_pixels>o.width*o.height ||
+      !Number.isSafeInteger(m.max_detail_rgb_delta)||m.max_detail_rgb_delta<0||m.max_detail_rgb_delta>6 ||
+      (!m.detail_adjustment_enabled&&(m.detail_adjusted_pixels!==0||m.max_detail_rgb_delta!==0)) ||
+      !glassImageSrc(p.enhanced) || p.original_reference.bytes+p.enhanced.bytes>2400000) throw new Error("معاينة التحسين أو قياساتها غير صالحة");
+  } else if(m.technical_passed!==null || data.output_sha256!==null || p.enhanced!==null) {
+    throw new Error("نتيجة تجاوز التحسين غير صالحة");
+  }
+  return data;
+}
+function EnhancementPanel({baseline,material,refine,review,error,busy,busyEngine,enlarged,onMaterial,onRefine,onReview}) {
+  const identity=enhancementIdentity(baseline), m=review?.metadata;
+  return <section style={{...card,marginTop:14}} aria-label="مختبر تحسين دقة الصور">
+    <div style={{...subdued,color:"#166534",fontWeight:700}}>ZAHLA IMAGE ENHANCEMENT · v{m?.engine_version||"1.0.0"}</div>
+    <h3 style={{margin:"6px 0"}}>تحسين دقة صورة المنتج الأصلية — Sharp</h3>
+    <p style={subdued}>تكبير محافظ إلى ضعف الأبعاد كحد أقصى، دون توليد تفاصيل جديدة أو تغيير الصورة المحفوظة. المعاينة ليست نتيجة عزل ولا تستخدم في الإعلان تلقائياً.</p>
+    <label style={{display:"block",margin:"10px 0"}}>نوع مادة المنتج<select style={field} value={material} disabled={busy} onChange={e=>onMaterial(e.target.value)}><option value="">حدد نوع المادة</option>{Object.entries(ENHANCE_MATERIALS).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
+    <label style={{display:"flex",gap:8,alignItems:"start",margin:"12px 0"}}><input type="checkbox" checked={refine} disabled={busy||material!=="opaque"} onChange={e=>onRefine(e.target.checked)}/>تحسين الحدة بشكل محافظ (للمنتج غير الشفاف فقط)</label>
+    <button type="button" style={{...action,fontWeight:700,width:"100%",opacity:busy||!identity||!Object.hasOwn(ENHANCE_MATERIALS,material)?0.55:1}} disabled={busy||!identity||!Object.hasOwn(ENHANCE_MATERIALS,material)} onClick={onReview}>{busyEngine==="image-enhancement"?"جاري تجهيز معاينة التحسين…":"فحص وتحسين دقة الصورة"}</button>
+    {!identity&&<p style={subdued}>أعد المقارنة الأساسية للتحقق من بصمة الصورة الأصلية.</p>}
+    {error&&<p role="alert" style={{color:"#991b1b",overflowWrap:"anywhere"}}>{error}</p>}
+    {review&&m&&<>
+      <p role="status" style={{color:m.processed?"#166534":"#92400e",fontWeight:700}}>{m.processed?"تم تجهيز معاينة التحسين والتحقق من بصمة المصدر والناتج. لم تحفظ أو تعتمد النتيجة.":ENHANCE_SKIP[m.reason]}</p>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,240px),1fr))",gap:10}}>
+        {["original_reference","enhanced"].filter(k=>review.previews[k]).map(k=>{const img=review.previews[k], label=k==="original_reference"?"الصورة الأصلية — مرجع":"بعد تحسين الدقة";return <article key={k} style={{...card,padding:10}}><h4 style={{margin:"0 0 8px"}}>{label}</h4><div style={{...BACKGROUNDS.checker,border:"1px solid #dce4ed",borderRadius:8,height:enlarged?440:280,overflow:"auto",display:"flex"}}><img src={glassImageSrc(img)} alt={label} draggable={false} style={enlarged?{display:"block",margin:"auto",maxWidth:"none",flexShrink:0,width:img.width,height:img.height}:{display:"block",margin:"auto",width:"100%",height:"100%",objectFit:"contain"}}/></div><p style={subdued}>معاينة للعرض فقط: <span dir="ltr">{dims(img.width,img.height)}</span></p></article>;})}
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))",gap:8,marginTop:12}}>
+        <Metric label="أبعاد المصدر" value={dims(m.source.width,m.source.height)}/><Metric label="أبعاد الناتج" value={dims(m.output?.width,m.output?.height)}/>
+        <Metric label="البكسلات التي عُدلت حدتها" value={m.detail_adjusted_pixels??"—"}/><Metric label="وقت المعالجة" value={ms(m.processing_ms)}/>
+        <Metric label="زمن الطلب الكامل" value={ms(m.total_request_ms)}/><Metric label="رسوم مزودي AI (USD)" value={m.ai_provider_cost_usd}/>
+      </div>
+      {m.warnings.map((w,i)=><p key={`${w}-${i}`} style={{...subdued,color:"#92400e"}}>{ENHANCE_WARNINGS[w]||w}</p>)}
+      <p style={subdued}>راجع الكتابة والشعار والحواف بالحجم المتاح. إذا لم تكن النتيجة كافية، استخدم صورة أوضح أو تصميماً يلائم الأصل. لا يوجد اعتماد تلقائي.</p>
+      <details><summary style={{cursor:"pointer"}}>التقرير التقني لتحسين الصور (بدون الصور)</summary><pre dir="ltr" style={{background:"#f3f6f9",padding:12,fontSize:11,whiteSpace:"pre-wrap",overflowWrap:"anywhere",maxHeight:480,overflow:"auto"}}>{JSON.stringify({api_version:review.api_version,product:review.product,template:review.template,source_sha256:review.source_sha256,output_sha256:review.output_sha256,metadata:m},null,2)}</pre></details>
+    </>}
+  </section>;
+}
+
 export default function VisionLabPage() {
   const [access, setAccess] = useState("loading");
   const [loadError, setLoadError] = useState("");
@@ -538,6 +620,10 @@ export default function VisionLabPage() {
   const [glassMaterial, setGlassMaterial] = useState("");
   const [glassReview, setGlassReview] = useState(null);
   const [glassError, setGlassError] = useState("");
+  const [enhanceMaterial,setEnhanceMaterial]=useState("");
+  const [enhanceRefine,setEnhanceRefine]=useState(false);
+  const [enhanceReview,setEnhanceReview]=useState(null);
+  const [enhanceError,setEnhanceError]=useState("");
   const [busyEngine, setBusyEngine] = useState(null);
   const [error, setError] = useState("");
   const requestRef = useRef(null);
@@ -546,7 +632,7 @@ export default function VisionLabPage() {
   useEffect(() => {
     let live = true;
     async function load() {
-      setAccess("loading"); setLoadError(""); setProducts([]); setProductId(""); setManualId(""); setResult(null); setError(""); setBiRefNetResult(null); setBiRefNetError(""); clearEdge(); clearGlass();
+      setAccess("loading"); setLoadError(""); setProducts([]); setProductId(""); setManualId(""); setResult(null); setError(""); setBiRefNetResult(null); setBiRefNetError(""); clearEdge(); clearGlass(); clearEnhancement();
       try {
         const supabase = createClient();
         const { data: auth, error: authError } = await supabase.auth.getUser();
@@ -582,7 +668,8 @@ export default function VisionLabPage() {
   function clearMicro() { resetDecontam(); setMicroAnalysis(null); setMicroPreview(null); setMicroSelected([]); setMicroConfirmed(false); setMicroError(""); }
   function clearEdge() { clearMicro(); setEdgeAnalysis(null); setEdgePreview(null); setEdgeSelected([]); setEdgeConfirmed(false); setEdgeError(""); }
   function clearGlass() { setGlassMaterial(""); setGlassReview(null); setGlassError(""); }
-  function clearComparison() { setResult(null); setError(""); setBiRefNetResult(null); setBiRefNetError(""); clearEdge(); clearGlass(); }
+  function clearEnhancement() { setEnhanceMaterial("");setEnhanceRefine(false);setEnhanceReview(null);setEnhanceError(""); }
+  function clearComparison() { setResult(null); setError(""); setBiRefNetResult(null); setBiRefNetError(""); clearEdge(); clearGlass(); clearEnhancement(); }
   function toggleEdge(id) {
     if (busy || requestRef.current) return;
     setEdgeSelected(old => old.includes(id) ? old.filter(x => x !== id) : old.length < 4 ? [...old, id] : old);
@@ -733,6 +820,32 @@ export default function VisionLabPage() {
       if(requestRef.current===controller){requestRef.current=null;setBusy(false);setBusyEngine(null);}
     }
   }
+  async function runEnhancement() {
+    if(busy||requestRef.current||access!=="allowed"||!result)return;
+    const identity=enhancementIdentity(result), id=(manualId.trim()||productId).trim().toLowerCase();
+    const material=enhanceMaterial, refine=material==="opaque"&&enhanceRefine;
+    if(!identity||identity.product_id!==id||identity.template_version_id!==draftId||!Object.hasOwn(ENHANCE_MATERIALS,material)){
+      setEnhanceError("حدد نوع المادة وأعد المقارنة الأساسية عند الحاجة");return;
+    }
+    setEnhanceReview(null);setEnhanceError("");setBusy(true);setBusyEngine("image-enhancement");
+    const controller=new AbortController();requestRef.current=controller;
+    const timer=setTimeout(()=>controller.abort(),75000);
+    try {
+      const response=await fetch(ENHANCE_API,{method:"POST",credentials:"same-origin",cache:"no-store",redirect:"error",
+        headers:{"Content-Type":"application/json"},signal:controller.signal,
+        body:JSON.stringify({...identity,material_hint:material,refine_detail:refine})});
+      let data;
+      try{data=await response.json();}catch{throw new Error(`تعذر قراءة استجابة مختبر التحسين (${response.status})`);}
+      if(!response.ok||data?.success!==true)throw new Error([data?.error||`فشل طلب التحسين (${response.status})`,data?.code,data?.stage].filter(Boolean).join(" — "));
+      validateEnhancementResponse(data,identity,material,refine);
+      if(!controller.signal.aborted&&requestRef.current===controller)setEnhanceReview(data);
+    }catch(e){
+      if(requestRef.current===controller)setEnhanceError(controller.signal.aborted?"انتهت مهلة انتظار الواجهة أو ألغي الطلب؛ قد يكون الخادم مستمراً، لا تكرر الطلب مباشرة.":(e instanceof Error?e.message:"تعذر تشغيل مختبر التحسين"));
+    }finally{
+      clearTimeout(timer);
+      if(requestRef.current===controller){requestRef.current=null;setBusy(false);setBusyEngine(null);}
+    }
+  }
   async function run(event) {
     event.preventDefault();
     if (busy || requestRef.current || access !== "allowed") return;
@@ -857,6 +970,11 @@ export default function VisionLabPage() {
         <GlassPanel baseline={result} material={glassMaterial} review={glassReview} error={glassError} busy={busy} busyEngine={busyEngine}
           enlarged={enlarged} onMaterial={value=>{if(!busy&&!requestRef.current){setGlassMaterial(value);setGlassReview(null);setGlassError("");}}}
           onReview={runGlassReview} />
+        <EnhancementPanel baseline={result} material={enhanceMaterial} refine={enhanceRefine} review={enhanceReview}
+          error={enhanceError} busy={busy} busyEngine={busyEngine} enlarged={enlarged}
+          onMaterial={value=>{if(!busy&&!requestRef.current){setEnhanceMaterial(value);setEnhanceRefine(false);setEnhanceReview(null);setEnhanceError("");}}}
+          onRefine={value=>{if(!busy&&!requestRef.current&&enhanceMaterial==="opaque"){setEnhanceRefine(value);setEnhanceReview(null);setEnhanceError("");}}}
+          onReview={runEnhancement} />
         <div style={{ ...card, marginTop: 12 }}>
           <h3 style={{ marginTop: 0 }}>قياسات Sharp وU2NETP</h3>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 8 }}>
