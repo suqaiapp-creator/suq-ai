@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { randomUUID } from "node:crypto";
+import { randomUUID, createHash } from "node:crypto";
 import { authorizeImageTemplate, TemplateAccessError } from "../../../../lib/templates/template-access";
 import { loadTemplateProductImage, loadTemplateShopLogo, saveTemplatePreview, createTemplatePreviewUrl, TemplateStorageError } from "../../../../lib/templates/template-storage";
 import { resolveImageTemplate } from "../../../../lib/templates/template-resolver";
@@ -14,9 +14,9 @@ import { enhanceProductImage, PRODUCT_ENHANCEMENT_ENGINE_VERSION } from "../../.
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
-const PREVIEW_API_VERSION = "1.6.0";
+const PREVIEW_API_VERSION = "1.7.0";
 const MAX_REQUEST_BYTES = 8192;
-const ALLOWED_FIELDS = new Set(["product_id", "template_version_id", "customization"]);
+const ALLOWED_FIELDS = new Set(["product_id", "template_version_id", "customization", "unified_vision"]);
 const TEXT_CUSTOMIZATIONS = new Set(["headline", "call_to_action", "primary_color", "background_color", "language"]);
 const BOOLEAN_CUSTOMIZATIONS = new Set([
   "show_brand", "show_description", "show_features", "show_specifications",
@@ -72,6 +72,69 @@ async function readRequestBody(request) {
     if (!ALLOWED_FIELDS.has(key)) throw new TemplateAccessError("الطلب يحتوي على حقول غير مسموحة", 400, "UNSUPPORTED_REQUEST_FIELD");
   }
   return body;
+}
+// Optional admin-only experiment; requests without this field retain the legacy path.
+const UNIFIED_PREVIEW_VERSION = "b11a263b-3b68-42ab-96ab-fdb865df5def";
+const UNIFIED_MATERIALS = new Set(["opaque", "glass", "translucent", "unknown"]);
+const SHA256 = /^[a-f0-9]{64}$/;
+const imageSha = buffer => createHash("sha256").update(buffer).digest("hex");
+function validateUnifiedRequest(value) {
+  if (value === undefined) return null;
+  if (!isObject(value) || Object.keys(value).length !== 2 ||
+      !Object.keys(value).every(k => k === "material_hint" || k === "source_sha256") ||
+      !UNIFIED_MATERIALS.has(value.material_hint) ||
+      typeof value.source_sha256 !== "string" || !SHA256.test(value.source_sha256))
+    throw new TemplateAccessError("إعدادات المعالجة الموحدة أو بصمة الصورة غير صالحة", 400, "INVALID_UNIFIED_REQUEST");
+  return { materialHint: value.material_hint, sourceSha256: value.source_sha256 };
+}
+function validateUnifiedAccess(access) {
+  const config = access?.version?.render_settings?.product_image_processing;
+  if (access?.authorized !== true || access?.profile?.is_super_admin !== true ||
+      access?.version?.status !== "draft" || access.version.id !== UNIFIED_PREVIEW_VERSION ||
+      config?.enabled !== true || config?.remove_white_background !== true)
+    throw new TemplateAccessError("المعالجة الموحدة متاحة لقالب V4 التجريبي المفعّل فقط", 403, "UNIFIED_PREVIEW_NOT_ALLOWED");
+}
+async function prepareUnifiedPreview(access, original, options) {
+  validateUnifiedAccess(access);
+  if (!isValidImageBuffer(original) || imageSha(original) !== options.sourceSha256)
+    throw new TemplateAccessError("تغيرت صورة المنتج؛ أعد تحميل بيانات المنتج", 409, "UNIFIED_SOURCE_MISMATCH");
+  // Do not run the legacy isolation or lighting stage again. Precision/BiRefNet
+  // remains in its independent lab; no caller-supplied cleanup confirmation.
+  const { prepareUnifiedVision } = await import("../../../../lib/templates/unified-vision-engine");
+  const result = await prepareUnifiedVision(Buffer.from(original), {
+    access, expectedSourceSha256: options.sourceSha256,
+    materialHint: options.materialHint, mode: "automatic",
+  });
+  const m = result?.metadata;
+  if (m?.reason === "resource_guard")
+    throw new TemplateAccessError("المعالجة مشغولة حالياً؛ حاول مرة أخرى", 503, "UNIFIED_RESOURCE_GUARD");
+  const kind = m?.output_kind;
+  const isolated = kind === "isolated_candidate";
+  const originalKind = kind === "original";
+  const enhanced = kind === "enhanced_original";
+  if (!m || !isValidImageBuffer(result?.buffer) ||
+      m.source_sha256 !== options.sourceSha256 || imageSha(original) !== options.sourceSha256 ||
+      m.output_sha256 !== imageSha(result.buffer) ||
+      m.experimental !== true || m.preview_only !== true || m.requires_visual_review !== true ||
+      m.commercial_approved !== false || m.approved !== false || m.automatic_approval !== false ||
+      m.automatic_cleanup_applied !== false || m.publish_allowed !== false || m.storage_written !== false ||
+      m.final_ad_created !== false || m.openai_used !== false || m.runway_used !== false ||
+      m.points_charged !== 0 || m.ai_provider_cost_usd !== 0 || m.original_preserved !== true ||
+      m.glass_reconstructed !== false || m.source_details_recovered !== false ||
+      !(isolated || originalKind || enhanced) ||
+      (isolated && (options.materialHint !== "opaque" || m.recommendation !== "review_candidate" ||
+        m.technical_passed !== true || m.quality?.passed !== true || m.processed !== true ||
+        m.background_removed !== true || !["sharp", "onnx_u2netp"].includes(m.processing_engine))) ||
+      (!isolated && (m.recommendation !== "original_photo_layout" || m.background_removed !== false)) ||
+      (originalKind && (m.processed !== false || !result.buffer.equals(original))) ||
+      (enhanced && (m.processed !== true || m.source?.low_resolution !== true)))
+    throw new TemplateAccessError("لم تتوفر نتيجة معالجة موحدة صالحة للمعاينة", 422, "UNIFIED_RESULT_REJECTED");
+  return { buffer: result.buffer, metadata: { ...m,
+    processor_version: PRODUCT_IMAGE_PROCESSOR_VERSION,
+    processing_engine: m.processing_engine ?? "unified_vision",
+    unified_vision_used: true, material_hint: options.materialHint,
+    product_enhancement: { attempted: false, processed: false, reason: "legacy_lighting_skipped_for_unified_preview" },
+  } };
 }
 function validateCustomization(value) {
   if (value === undefined) return {};
@@ -238,17 +301,25 @@ export async function POST(request) {
     if (!validateOrigin(request)) return json({ success: false, code: "INVALID_ORIGIN", error: "مصدر الطلب غير مصرح به" }, 403);
     const body = await readRequestBody(request);
     const customization = validateCustomization(body.customization);
+    const unifiedOptions = validateUnifiedRequest(body.unified_vision);
     stage = "authorize_template";
     access = await authorizeImageTemplate({ productId: body.product_id, templateVersionId: body.template_version_id, allowDraftPreview: true });
     if (access.authorized !== true || access.profile?.is_super_admin !== true) return json({ success: false, code: "ADMIN_PREVIEW_REQUIRED", error: "المعاينة التجريبية متاحة للإدارة فقط" }, 403);
     stage = "validate_customization";
     validateTemplateCustomization(access.version, customization);
+    if (unifiedOptions) validateUnifiedAccess(access);
     stage = "load_product_image";
     const productImage = await loadTemplateProductImage(access);
     stage = "process_product_image";
-    const isolatedImage = await prepareProductImage(access, productImage.buffer);
-    stage = "enhance_product_image";
-    const preparedImage = await prepareEnhancedProductImage(access, isolatedImage);
+    let preparedImage;
+    if (unifiedOptions) {
+      stage = "unified_vision_preview";
+      preparedImage = await prepareUnifiedPreview(access, productImage.buffer, unifiedOptions);
+    } else {
+      const isolatedImage = await prepareProductImage(access, productImage.buffer);
+      stage = "enhance_product_image";
+      preparedImage = await prepareEnhancedProductImage(access, isolatedImage);
+    }
     stage = "load_shop_logo";
     const showShopLogo = customization.show_shop_logo ?? access.version.default_values?.show_shop_logo ?? true;
     const shopLogo = showShopLogo === false ? null : await loadTemplateShopLogo(access);
@@ -286,6 +357,18 @@ export async function POST(request) {
         shop_logo_available: Boolean(shopLogo?.buffer),
         contact_data_rendered: contactDataRendered,
         product_image_processing: preparedImage.metadata,
+        unified_vision_used: Boolean(unifiedOptions),
+        ...(unifiedOptions ? { unified_vision: {
+          experimental: true, commercial_approved: false, approved: false,
+          requires_visual_review: true, publish_allowed: false,
+          source_sha256: preparedImage.metadata.source_sha256,
+          output_sha256: preparedImage.metadata.output_sha256,
+          output_kind: preparedImage.metadata.output_kind,
+          recommendation: preparedImage.metadata.recommendation,
+          // This route stores only the existing private advertisement preview,
+          // never a reusable or approved cutout asset.
+          private_ad_preview_saved: true, reusable_product_asset_saved: false,
+        } } : {}),
         background_removal_engine: getBackgroundRemovalStatus(),
         processing_time_ms: Date.now() - startedAt,
         generation_mode: "template", render_purpose: "preview",
