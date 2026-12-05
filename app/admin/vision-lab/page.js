@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { createClient } from "../../../lib/supabase/client";
 import { evaluateSmartVision, SMART_VISION_VERSION } from "../../../lib/templates/smart-vision-engine";
 
-const VERSION = "1.10.0";
+const VERSION = "1.11.0";
 const UNIFIED_PREVIEW_API = "/api/templates/preview";
 const UNIFIED_DRAFT_ID = "b11a263b-3b68-42ab-96ab-fdb865df5def";
 const ENHANCE_API = "/api/templates/image-enhancement-lab";
@@ -601,9 +601,22 @@ function safePreviewUrl(value) {
   try { const url = new URL(value); return url.protocol === "https:" && !url.username && !url.password ? value : null; }
   catch { return null; }
 }
-function validateUnifiedPreview(data, identity, material) {
+function validateUnifiedPreview(data, identity, material, cleanupExperiment = false) {
   const m = data?.metadata, u = m?.unified_vision, p = m?.product_image_processing;
   const kind = u?.output_kind;
+  const cleanupValid = cleanupExperiment === true
+    ? material === "opaque" && p?.engine_version === "1.2.0" &&
+      u?.automatic_micro_cleanup_experiment === true && p?.automatic_micro_cleanup_experiment === true &&
+      u?.asset_staging_allowed === false && typeof p?.automatic_cleanup_applied === "boolean" &&
+      u?.automatic_cleanup_applied === p.automatic_cleanup_applied &&
+      (p.automatic_cleanup_applied === false || (kind === "isolated_candidate" && p.processing_engine === "sharp" &&
+        Array.isArray(p.warnings) && p.warnings.includes("AUTOMATIC_MICRO_CLEANUP_EXPERIMENTAL_REVIEW") &&
+        Array.isArray(p.steps) && p.steps.some(step => step?.engine === "automatic_micro_cleanup_validation" &&
+          step.reason === "accepted_preview_only" && step.output_sha256 === p.output_sha256 &&
+          Number.isSafeInteger(step.removed_pixels) && step.removed_pixels > 0 && step.removed_pixels <= 128 &&
+          step.visual_quality_proven === false)))
+    : p?.automatic_cleanup_applied === false && p?.automatic_micro_cleanup_experiment !== true &&
+      u?.automatic_micro_cleanup_experiment !== true && u?.automatic_cleanup_applied !== true && u?.asset_staging_allowed !== false;
   if (data?.success !== true || data.api_version !== "1.7.0" || !UUID.test(data.preview_id || "") ||
       data.product?.id !== identity.product_id || data.template?.version_id !== identity.template_version_id ||
       identity.template_version_id !== UNIFIED_DRAFT_ID || data.template?.status !== "draft" || data.template?.version_number !== 4 ||
@@ -621,7 +634,7 @@ function validateUnifiedPreview(data, identity, material) {
       p?.recommendation !== u.recommendation || p?.material_hint !== material || p?.unified_vision_used !== true ||
       p?.experimental !== true || p?.preview_only !== true || p?.requires_visual_review !== true ||
       p?.approved !== false || p?.commercial_approved !== false || p?.automatic_approval !== false ||
-      p?.automatic_cleanup_applied !== false || p?.publish_allowed !== false || p?.storage_written !== false ||
+      !cleanupValid || p?.publish_allowed !== false || p?.storage_written !== false ||
       p?.original_preserved !== true || p?.glass_reconstructed !== false || p?.source_details_recovered !== false ||
       p?.final_ad_created !== false || p?.openai_used !== false || p?.runway_used !== false || p?.ai_provider_cost_usd !== 0 || p?.points_charged !== 0 ||
       !Array.isArray(p?.steps) || !Array.isArray(p?.warnings) || !p.warnings.every(w => typeof w === "string")) {
@@ -653,6 +666,8 @@ function selectionSummary(processing) {
 // Staging is separate from approval and from ordinary ad previews.
 function canStageProductAsset(review, identity, material, now = Date.now()) {
   if (!review || !identity || material !== "opaque" ||
+      review.metadata?.unified_vision?.automatic_micro_cleanup_experiment === true ||
+      review.metadata?.product_image_processing?.automatic_micro_cleanup_experiment === true ||
       !Number.isFinite(review.local_expires_at) || now >= review.local_expires_at) return false;
   try { validateUnifiedPreview(review, identity, material); }
   catch { return false; }
@@ -684,6 +699,10 @@ const ASSET_STATUS_LABELS = { pending_review: "بانتظار المراجعة �
 function UnifiedPreviewPanel({baseline,material,review,error,busy,busyEngine,onMaterial,onReview,assetConfirmed,assetResult,assetError,onAssetConfirm,onStageAsset}) {
   const identity = unifiedIdentity(baseline);
   const m = review?.metadata, u = m?.unified_vision, p = m?.product_image_processing;
+  const cleanupExperiment = u?.automatic_micro_cleanup_experiment === true;
+  const cleanupStep = cleanupExperiment && p?.automatic_cleanup_applied === true
+    ? p.steps.find(step => step?.engine === "automatic_micro_cleanup_validation" && step.reason === "accepted_preview_only" && step.output_sha256 === p.output_sha256)
+    : null;
   const [expired,setExpired] = useState(false);
   useEffect(() => {
     setExpired(false);
@@ -700,7 +719,12 @@ function UnifiedPreviewPanel({baseline,material,review,error,busy,busyEngine,onM
     <h3 style={{margin:"6px 0"}}>٢. إنتاج معاينة الإعلان</h3>
     <p style={subdued}>حدد مادة المنتج ثم أنشئ معاينة V4 بإعداداته الافتراضية. يختار الخادم العزل أو الصورة الأصلية حسب الحالة. النتيجة تجريبية وتحتاج مراجعة بصرية.</p>
     <label style={{display:"block",margin:"10px 0"}}>نوع مادة المنتج<select style={field} value={material} disabled={busy||!identity} onChange={e=>onMaterial(e.target.value)}><option value="">حدد نوع المادة</option>{Object.entries(ENHANCE_MATERIALS).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
-    <button type="button" style={{...primary,width:"100%",opacity:busy||!allowed ? .55 : 1}} disabled={busy||!allowed} onClick={onReview}>{busyEngine==="unified-preview"?"جاري تجهيز الإعلان…":"إنتاج معاينة بالمعالجة الموحدة"}</button>
+    <button type="button" style={{...primary,width:"100%",opacity:busy||!allowed ? .55 : 1}} disabled={busy||!allowed} onClick={()=>onReview(false)}>{busyEngine==="unified-preview"?"جاري تجهيز الإعلان…":"إنتاج معاينة بالمعالجة الموحدة"}</button>
+    <button type="button" style={{...action,width:"100%",marginTop:8,opacity:busy||!allowed||material!=="opaque" ? .55 : 1}}
+      disabled={busy||!allowed||material!=="opaque"} onClick={()=>onReview(true)}>
+      {busyEngine==="unified-cleanup-preview"?"جاري اختبار التنظيف…":"تجربة التنظيف التلقائي للشوائب"}
+    </button>
+    <p style={subdued}>اختبار خاص بالمنتجات غير الشفافة. يحذف فقط الشوائب التي تجتاز الضوابط المحافظة؛ قد لا يغير الصورة. لا يسمح بحفظ أصل المنتج أو اعتماده من هذه المعاينة.</p>
     {!identity&&<p style={subdued}>اختر V4 وشغّل المقارنة الأساسية للتحقق من بصمة الصورة.</p>}
     <p style={subdued}>لا يستخدم هذا المسار BiRefNet أو OpenAI أو Runway. المعاينة الإعلانية تحفظ بشكل خاص مؤقتاً؛ حفظ أصل المنتج يتطلب طلباً منفصلاً أدناه. لا تخصم نقاط.</p>
     {error&&<p role="alert" style={{color:"#991b1b",overflowWrap:"anywhere"}}>{error}</p>}
@@ -711,17 +735,21 @@ function UnifiedPreviewPanel({baseline,material,review,error,busy,busyEngine,onM
         <Metric label="مسار الصورة" value={UNIFIED_OUTPUTS[u.output_kind]}/><Metric label="محرك المعالجة" value={p.processing_engine||"—"}/>
         <Metric label="زمن معالجة الصورة" value={ms(p.processing_ms)}/><Metric label="زمن الطلب على الخادم" value={ms(m.processing_time_ms)}/>
         <Metric label="أبعاد الإعلان" value={dims(review.image.width,review.image.height)}/><Metric label="رسوم مزودي AI (USD)" value={m.ai_provider_cost_usd}/>
-        <Metric label="النقاط المخصومة" value={m.points_charged}/><Metric label="التنظيف التلقائي" value="لم يتم"/>
+        <Metric label="النقاط المخصومة" value={m.points_charged}/><Metric label="التنظيف التلقائي" value={cleanupExperiment?(p.automatic_cleanup_applied===true?"تم تجريبياً":"لم يُطبق — احتُفظ بالنتيجة الآمنة"):"لم يُطلب"}/>
+        {cleanupStep&&<Metric label="البكسلات المحذوفة" value={cleanupStep.removed_pixels}/>}
       </div>
       {m.creative_director?.applied === true && <div style={{...subdued,marginTop:10}}>النمط الإبداعي: <strong dir="auto">{String(m.creative_director.style || "—")}</strong>{m.creative_director.version ? ` · v${m.creative_director.version}` : ""}</div>}
       <div role="status" style={{background:"#f3f6f9",borderRadius:8,padding:12,marginTop:10}}><strong>سبب اختيار مسار المعالجة</strong><p style={{...subdued,margin:"5px 0 0"}}>{selectionSummary(p)}</p></div>
+      {cleanupExperiment&&<p role="status" style={{...subdued,color:"#92400e"}}>نتيجة اختبار التنظيف فقط، وليست دليلاً على الجودة البصرية. {p.automatic_cleanup_applied===true?"راجع الصورة والحواف بعد التنظيف.":"لم يتم تطبيق حذف تلقائي في هذه النتيجة؛ راجع التنبيهات."} حفظ أصل المنتج والاعتماد غير متاحين.</p>}
       {u.output_kind!=="isolated_candidate"&&<p style={{...subdued,color:"#92400e"}}>تمت معاينة الصورة بخلفيتها الأصلية؛ هذا ليس عزلاً ناجحاً ولا استعادة لتفاصيل مفقودة.</p>}
       {p.warnings.map((w,i)=><p key={`${w}-${i}`} style={{...subdued,color:"#92400e"}}>{w}</p>)}
       <section style={{border:"1px solid #dce4ed",borderRadius:10,padding:12,margin:"14px 0"}} aria-label="حفظ أصل المنتج المعالج">
         <div style={{...subdued,color:"#166534",fontWeight:700}}>ZAHLA PRODUCT ASSETS · v1.0.0</div>
         <h3 style={{margin:"6px 0"}}>٣. حفظ الصورة المعالجة للمراجعة</h3>
         <p style={subdued}>يحفظ الخادم صورة المنتج المعزولة فقط، لا الإعلان. يعيد المعالجة ويتحقق من البصمتين قبل الحفظ. لا اعتماد أو نشر أو إعادة استخدام تلقائي من هذا الزر.</p>
-        {u.output_kind!=="isolated_candidate" || material!=="opaque" ?
+        {cleanupExperiment ?
+          <p style={{...subdued,color:"#92400e"}}>الحفظ معطل للمعاينة التجريبية حتى لو لم تتغير الصورة. لإجراء حفظ عادي، اطلب المعاينة الموحدة العادية من جديد.</p> :
+          u.output_kind!=="isolated_candidate" || material!=="opaque" ?
           <p style={{...subdued,color:"#92400e"}}>الحفظ غير متاح للزجاج أو الصورة الأصلية البديلة في هذا المسار.</p> :
           <>
             {!url && !assetResult && <p style={subdued}>أعد إنتاج المعاينة قبل الحفظ لانتهاء صلاحيتها.</p>}
@@ -1015,25 +1043,28 @@ export default function VisionLabPage() {
       if(requestRef.current===controller){requestRef.current=null;setBusy(false);setBusyEngine(null);}
     }
   }
-  async function runUnifiedPreview() {
+  async function runUnifiedPreview(cleanupExperiment = false) {
     if(busy||requestRef.current||access!=="allowed"||!result)return;
     const identity=unifiedIdentity(result), id=(manualId.trim()||productId).trim().toLowerCase();
     const material=unifiedMaterial;
+    if (cleanupExperiment !== true && cleanupExperiment !== false) return;
+    if (cleanupExperiment && material !== "opaque") { setUnifiedError("التنظيف التجريبي متاح للمنتج غير الشفاف فقط"); return; }
     if(!identity||identity.product_id!==id||identity.template_version_id!==draftId||!Object.hasOwn(ENHANCE_MATERIALS,material)) {
       setUnifiedError("حدد نوع المادة واختر V4 وأعد المقارنة الأساسية عند الحاجة");return;
     }
-    setUnifiedReview(null);setUnifiedError("");clearAssetStage();setBusy(true);setBusyEngine("unified-preview");
+    setUnifiedReview(null);setUnifiedError("");clearAssetStage();setBusy(true);setBusyEngine(cleanupExperiment?"unified-cleanup-preview":"unified-preview");
     const controller=new AbortController();requestRef.current=controller;
     const requestedAt=Date.now(), timer=setTimeout(()=>controller.abort(),75000);
     try {
       const response=await fetch(UNIFIED_PREVIEW_API,{method:"POST",credentials:"same-origin",cache:"no-store",redirect:"error",
         headers:{"Content-Type":"application/json"},signal:controller.signal,
         body:JSON.stringify({product_id:identity.product_id,template_version_id:identity.template_version_id,customization:{},
-          unified_vision:{material_hint:material,source_sha256:identity.source_sha256}})});
+          unified_vision:{material_hint:material,source_sha256:identity.source_sha256,
+            ...(cleanupExperiment?{automatic_micro_cleanup_preview:true}:{})}})});
       let data;
       try{data=await response.json();}catch{throw new Error(`تعذر قراءة استجابة المعاينة (${response.status})`);}
       if(!response.ok||data?.success!==true)throw new Error([data?.error||`فشل طلب المعاينة (${response.status})`,data?.code,data?.stage].filter(Boolean).join(" — "));
-      validateUnifiedPreview(data,identity,material);
+      validateUnifiedPreview(data,identity,material,cleanupExperiment);
       // Conservative expiry measured from request start, not server URL issuance.
       if(!controller.signal.aborted&&requestRef.current===controller)setUnifiedReview({...data,local_expires_at:requestedAt+data.expires_in*1000});
     }catch(e){
