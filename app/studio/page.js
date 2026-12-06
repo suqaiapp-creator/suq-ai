@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "../../lib/supabase/client";
 import { PALETTES, FORMATS } from "../../lib/studio/themes";
-import { drawAdFrame, recordAdVideo, pickVideoMime, VIDEO_SECONDS } from "../../lib/studio/video-draw";
+import { drawAdFrame, recordAdVideo, VIDEO_SECONDS } from "../../lib/studio/video-draw";
+import { drawScene } from "../../lib/studio/scene/draw";
+import { recordSceneVideo, loadStudioFonts, pickVideoMime, loadImage, BROWSER_FONTS } from "../../lib/studio/scene/video";
 
 /* استوديو الإعلانات المجاني: صورة بالسيرفر (بدون ذكاء اصطناعي) وفيديو في المتصفح — عربي / English */
 
@@ -14,8 +16,8 @@ const T = {
     sub: "صورة وفيديو احترافيين بدون تكلفة ذكاء اصطناعي ومن غير خصم نقاط.",
     loading: "جاري التحميل...", loadErr: "تعذر تحميل المنتجات", noProducts: "ما عندك منتجات.", addProduct: "أضف منتج",
     s1: "1. المنتج", tip: "أفضل نتيجة: صورة واضحة للمنتج بإضاءة جيدة (الخلفية تُزال تلقائياً).",
-    s2: "2. المقاس والشكل", f11: "مربع 1:1", f45: "بوست 4:5", f916: "ستوري 9:16", auto: "تلقائي ✨", hero: "كلاسيكي", headline: "عنوان كبير", spotlight: "دائرة", split: "جانبي",
-    autoNote: "التلقائي يختار الألوان والتخطيط الأنسب لفئة المنتج ولونه.",
+    s2: "2. المقاس والشكل", f11: "مربع 1:1", f45: "بوست 4:5", f916: "ستوري 9:16", auto: "تلقائي ✨", podium_center: "منصة عرض", giant_type: "عنوان عملاق", circle_stage: "دائرة ضوء", side_split: "جانبي", hero_bottom: "بطل المنتج", reroll: "🎲 تصميم آخر", dur: "مدة الفيديو", sec: "ث",
+    autoNote: "التلقائي يختار الألوان والبيئة والتكوين الأنسب لفئة المنتج ولونه، وكل ضغطة تعطيك تصميماً مختلفاً.",
     contactTitle: "بيانات التواصل في الإعلان", cWhatsapp: "واتساب", cInstagram: "انستقرام", cLocation: "الموقع", cWebsite: "الموقع الإلكتروني",
     respTitle: "تأكيد المسؤولية", respText: "بعض معلومات المنتج غير مكتملة أو لم يتم التحقق منها بشكل كافٍ. يمكنك المتابعة بعد تأكيد مسؤوليتك عن صحة معلومات المنتج ومشروعيته.", respBtn: "☑️ أؤكد المسؤولية ويمكنني المتابعة", respOk: "✓ تم تأكيد المسؤولية، أعد إنشاء الصورة.", respBusy: "جاري الحفظ...",
     s3: "3. النصوص (اختياري، نكمّلها تلقائياً من بيانات المنتج)",
@@ -23,7 +25,7 @@ const T = {
     shopNote: "الشعار والواتساب والانستقرام تُؤخذ من بيانات المحل.",
     gen: "إنشاء الصورة (مجاناً)", genBusy: "جاري إنشاء التصميم...", result: "النتيجة",
     noCut: "ما انفصلت الخلفية تلقائياً، فعرضنا الصورة بإطار. جرّب صورة أوضح للمنتج.",
-    saveImg: "حفظ / مشاركة الصورة", video: "الفيديو", mkVideo: "إنشاء الفيديو", mkBusy: "جاري تسجيل الفيديو (5 ثواني)...",
+    saveImg: "حفظ / مشاركة الصورة", video: "الفيديو", mkVideo: "إنشاء الفيديو", mkBusy: "جاري تسجيل الفيديو...",
     saveVid: "حفظ / مشاركة الفيديو", vidNote: "الفيديو يُنشأ على جهازك مباشرة بدون أي تكلفة. على الآيفون: اضغط حفظ ثم «حفظ الفيديو».",
     errGen: "تعذر إنشاء التصميم", errCut: "تعذر تحميل صورة المنتج للفيديو. أعد إنشاء التصميم.", errVid: "متصفحك ما يدعم تصدير الفيديو. جرّب Safari أو Chrome حديث.",
     alt: "التصميم",
@@ -33,8 +35,8 @@ const T = {
     sub: "Professional image and video ads with no AI cost and no points deducted.",
     loading: "Loading...", loadErr: "Could not load products", noProducts: "You have no products.", addProduct: "Add a product",
     s1: "1. Product", tip: "Best results: a clear product photo with good lighting (the background is removed automatically).",
-    s2: "2. Size & style", f11: "Square 1:1", f45: "Post 4:5", f916: "Story 9:16", auto: "Auto ✨", hero: "Classic", headline: "Big headline", spotlight: "Spotlight", split: "Side by side",
-    autoNote: "Auto picks the colors and layout that best fit the product category and its color.",
+    s2: "2. Size & style", f11: "Square 1:1", f45: "Post 4:5", f916: "Story 9:16", auto: "Auto ✨", podium_center: "Podium", giant_type: "Giant type", circle_stage: "Spotlight", side_split: "Side by side", hero_bottom: "Hero", reroll: "🎲 Another design", dur: "Video length", sec: "s",
+    autoNote: "Auto picks the colors, environment and layout that best fit the product, and every tap gives a different design.",
     contactTitle: "Contact details on the ad", cWhatsapp: "WhatsApp", cInstagram: "Instagram", cLocation: "Location", cWebsite: "Website",
     respTitle: "Responsibility confirmation", respText: "Some product information is incomplete or not fully verified. You can continue after confirming you are responsible for the accuracy and legality of the product information.", respBtn: "☑️ I confirm responsibility and want to continue", respOk: "✓ Responsibility confirmed. Create the image again.", respBusy: "Saving...",
     s3: "3. Text (optional — auto-filled from the product)",
@@ -42,7 +44,7 @@ const T = {
     shopNote: "Logo, WhatsApp and Instagram come from your shop details.",
     gen: "Create image (free)", genBusy: "Creating design...", result: "Result",
     noCut: "The background could not be removed automatically, so the photo is shown in a frame. Try a clearer product photo.",
-    saveImg: "Save / share image", video: "Video", mkVideo: "Create video", mkBusy: "Recording video (5 seconds)...",
+    saveImg: "Save / share image", video: "Video", mkVideo: "Create video", mkBusy: "Recording video...",
     saveVid: "Save / share video", vidNote: "The video is created on your device at no cost. On iPhone: tap Save, then “Save Video”.",
     errGen: "Could not create the design", errCut: "Could not load the product image for the video. Create the design again.", errVid: "Your browser cannot export video. Try a recent Safari or Chrome.",
     alt: "Design",
@@ -96,7 +98,9 @@ export default function StudioPage() {
   const [productId, setProductId] = useState("");
   const [format, setFormat] = useState("1:1");
   const [layout, setLayout] = useState("auto");
-  const [palette, setPalette] = useState("auto");
+  const [seconds, setSeconds] = useState(5);
+  const [progress, setProgress] = useState(0);
+  const assetsRef = useRef(null);
   const [contact, setContact] = useState({ whatsapp: true, instagram: true, location: true, website: true });
   const [needResp, setNeedResp] = useState(false);
   const [respDone, setRespDone] = useState(false);
@@ -146,13 +150,14 @@ export default function StudioPage() {
     try {
       const res = await fetch("/api/studio/render", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ product_id: productId, format, layout, palette, language: lang, contact, title: f.title, subtitle: f.subtitle, features: [f.f1, f.f2, f.f3], discount: f.discount, ...(f.cta.trim() ? { cta: f.cta } : {}), location: f.location }),
+        body: JSON.stringify({ product_id: productId, format, ...(layout !== "auto" ? { composition: layout } : {}), language: lang, contact, title: f.title, subtitle: f.subtitle, features: [f.f1, f.f2, f.f3], discount: f.discount, ...(f.cta.trim() ? { cta: f.cta } : {}), location: f.location }),
       });
       const data = await res.json();
       if (res.status === 409 && data.code === "RESPONSIBILITY_ACCEPTANCE_REQUIRED") { setNeedResp(true); setRespDone(false); return; }
       if (!res.ok || !data.success) throw new Error(data.error || t.errGen);
       setNeedResp(false);
       setResult(data);
+      assetsRef.current = null;
       if (data.cutout_url) {
         try {
           const blob = await (await fetch(data.cutout_url, { mode: "cors" })).blob();
@@ -164,35 +169,54 @@ export default function StudioPage() {
 
   const frameArgs = () => ({ palette: result.palette, layout: result.layout, format: result.format, language: result.language || "ar", copy: result.copy, image: cutImage });
 
-  // معاينة متحركة للفيديو
+  // معاينة متحركة للفيديو (محرك المشاهد الجديد، أو القديم كبديل)
   useEffect(() => {
     cancelAnimationFrame(rafRef.current);
     const cv = canvasRef.current;
-    if (!result || !cv) return;
-    const dims = FORMATS[result.format];
-    cv.width = 720; cv.height = Math.round((720 * dims.height) / dims.width);
-    const ctx = cv.getContext("2d");
-    const start = performance.now();
-    const loop = (now) => {
-      if (busy === "video") return;
-      drawAdFrame(ctx, cv.width, cv.height, Math.min(((now - start) / 1000) % (VIDEO_SECONDS + 1), VIDEO_SECONDS), frameArgs());
+    if (!result || !cv || busy === "video") return;
+    let cancelled = false;
+    const plan = result.plan;
+    (async () => {
+      let assets = null;
+      if (plan && cutImage) {
+        await loadStudioFonts();
+        let logo = null;
+        if (result.logo_data_url) { try { logo = await loadImage(result.logo_data_url); } catch {} }
+        assets = { product: cutImage, logo, fonts: BROWSER_FONTS, makeCanvas: (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; }, cache: null, maxZoom: 1.2 };
+      }
+      if (cancelled) return;
+      const dims = FORMATS[result.format];
+      cv.width = 540; cv.height = Math.round((540 * dims.height) / dims.width);
+      const ctx = cv.getContext("2d");
+      const start = performance.now();
+      const loop = (now) => {
+        if (cancelled) return;
+        const tt = ((now - start) / 1000) % 6;
+        if (assets) { const k = cv.width / plan.W; ctx.setTransform(k, 0, 0, k, 0, 0); drawScene(ctx, plan, assets, Math.min(tt, 5), 5); ctx.setTransform(1, 0, 0, 1, 0, 0); }
+        else drawAdFrame(ctx, cv.width, cv.height, Math.min(tt, VIDEO_SECONDS), frameArgs());
+        rafRef.current = requestAnimationFrame(loop);
+      };
       rafRef.current = requestAnimationFrame(loop);
-    };
-    rafRef.current = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(rafRef.current);
+    })();
+    return () => { cancelled = true; cancelAnimationFrame(rafRef.current); };
   }, [result, cutImage, busy]);
 
   async function generateVideo() {
     if (!result) return;
-    if (!cutImage) { setError(t.errCut); return; }
     if (!pickVideoMime()) { setError(t.errVid); return; }
-    setBusy("video"); setError(""); setVideo(null);
+    setBusy("video"); setError(""); setVideo(null); setProgress(0);
     cancelAnimationFrame(rafRef.current);
     try {
-      const cv = canvasRef.current, ctx = cv.getContext("2d");
-      const { blob, mime } = await recordAdVideo(cv, (s) => drawAdFrame(ctx, cv.width, cv.height, s, frameArgs()));
-      setVideo({ blob, mime, url: URL.createObjectURL(blob) });
-    } catch (e) { setError(e.message); } finally { setBusy(""); }
+      if (result.plan && result.cutout_url) {
+        const { blob, mime } = await recordSceneVideo({ plan: result.plan, productUrl: result.cutout_url, logoUrl: result.logo_data_url || null, seconds, fps: 30, onProgress: setProgress });
+        setVideo({ blob, mime, url: URL.createObjectURL(blob) });
+      } else {
+        if (!cutImage) { setError(t.errCut); return; }
+        const cv = canvasRef.current, ctx = cv.getContext("2d");
+        const { blob, mime } = await recordAdVideo(cv, (s2) => drawAdFrame(ctx, cv.width, cv.height, s2, frameArgs()));
+        setVideo({ blob, mime, url: URL.createObjectURL(blob) });
+      }
+    } catch (e) { setError(e.message === "image_load_failed" ? t.errCut : (t.errVid)); } finally { setBusy(""); }
   }
 
   async function acceptResponsibility() {
@@ -241,11 +265,7 @@ export default function StudioPage() {
       <div style={S.card}>
         <h2 style={S.h2}>{t.s2}</h2>
         <div style={S.seg}>{Object.keys(FORMATS).map((k) => <button key={k} onClick={() => setFormat(k)} style={segBtn(format === k)}>{k === "1:1" ? t.f11 : k === "4:5" ? t.f45 : t.f916}</button>)}</div>
-        <div style={{ ...S.seg, marginTop: 8, flexWrap: "wrap" }}>{["auto", "hero", "headline", "spotlight", "split"].map((k) => <button key={k} onClick={() => setLayout(k)} style={{ ...segBtn(layout === k), minWidth: 64 }}>{t[k]}</button>)}</div>
-        <div style={{ display: "flex", gap: 10, marginTop: 12, flexWrap: "wrap", alignItems: "center" }}>
-          <button onClick={() => setPalette("auto")} style={{ ...segBtn(palette === "auto"), flex: "none", padding: "0 12px", height: 44, border: palette === "auto" ? "3px solid #6a4df0" : "1px solid #e2dcf7", background: "#fff" }}>{t.auto}</button>
-          {Object.entries(PALETTES).map(([k, p]) => <button key={k} aria-label={p.name} onClick={() => setPalette(k)} style={{ width: 44, height: 44, borderRadius: "50%", cursor: "pointer", border: palette === k ? "3px solid #6a4df0" : "3px solid transparent", outline: "1px solid #e2dcf7", background: `linear-gradient(135deg, ${p.bg[0]} 50%, ${p.accent} 50%)` }} />)}
-        </div>
+        <div style={{ ...S.seg, marginTop: 8, flexWrap: "wrap" }}>{["auto", "podium_center", "giant_type", "circle_stage", "side_split", "hero_bottom"].map((k) => <button key={k} onClick={() => setLayout(k)} style={{ ...segBtn(layout === k), minWidth: 72 }}>{t[k]}</button>)}</div>
         <p style={{ fontSize: 12, color: "#6d6590", margin: "8px 0 0" }}>{t.autoNote}</p>
       </div>
 
@@ -288,8 +308,11 @@ export default function StudioPage() {
           {!result.cutout_processed && <p style={{ fontSize: 13, color: "#8a5a00", background: "#fff4d6", padding: 8, borderRadius: 10 }}>{t.noCut}</p>}
           <img alt={t.alt} src={result.image_url} style={{ width: "100%", borderRadius: 12 }} />
           <button style={S.btn} onClick={saveImage}>{t.saveImg}</button>
+          <button style={{ ...S.btn, ...S.alt, opacity: busy ? 0.6 : 1 }} disabled={!!busy} onClick={generateImage}>{busy === "image" ? t.genBusy : t.reroll}</button>
 
           <h2 style={{ ...S.h2, marginTop: 18 }}>{t.video}</h2>
+          <div style={{ fontSize: 13, color: "#6d6590", margin: "0 0 6px" }}>{t.dur}</div>
+          <div style={{ ...S.seg, marginBottom: 10 }}>{[5, 10, 15].map((n) => <button key={n} onClick={() => setSeconds(n)} style={segBtn(seconds === n)}>{n} {t.sec}</button>)}</div>
           <div style={{ display: "flex", justifyContent: "center", background: "#ece7ff", padding: 10, borderRadius: 12 }}>
             {video
               ? <video src={video.url} controls playsInline muted loop autoPlay style={{ maxWidth: "100%", maxHeight: "60vh", borderRadius: 8 }} />
@@ -297,7 +320,7 @@ export default function StudioPage() {
           </div>
           {video
             ? <button style={S.btn} onClick={saveVideo}>{t.saveVid}</button>
-            : <button style={{ ...S.btn, ...S.alt, opacity: busy ? 0.6 : 1 }} disabled={!!busy} onClick={generateVideo}>{busy === "video" ? t.mkBusy : t.mkVideo}</button>}
+            : <button style={{ ...S.btn, ...S.alt, opacity: busy ? 0.6 : 1 }} disabled={!!busy} onClick={generateVideo}>{busy === "video" ? `${t.mkBusy} ${Math.round(progress * 100)}%` : t.mkVideo}</button>}
           <p style={{ fontSize: 12, color: "#6d6590", margin: "8px 0 0" }}>{t.vidNote}</p>
         </div>
       )}

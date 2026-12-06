@@ -14,3 +14,6 @@
 
 ## BiRefNet (اختياري، معطّل افتراضياً)
 `scripts/prepare-birefnet.mjs` لا ينزّل شيئاً إلا إذا ضُبط `ZAHLA_BIREFNET_PREPARE=1`، ولا يعتمد عليه الاستوديو المجاني ولا البناء.
+
+## Fonts in public/fonts
+Noto Sans / Noto Sans Arabic (SIL Open Font License 1.1) — used by the Studio video recorder in the browser.

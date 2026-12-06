@@ -12,6 +12,10 @@ import { buildStudioRender } from "../../../../lib/studio/layouts";
 import { PALETTES, FORMATS, LAYOUTS } from "../../../../lib/studio/themes";
 import { renderTemplateImage } from "../../../../lib/templates/image-renderer";
 import { lazyClient } from "../../../../lib/security/lazy-client";
+import sharp from "sharp";
+import { analyzeProduct } from "../../../../lib/studio/scene/analysis";
+import { createPlan, COMPOSITIONS } from "../../../../lib/studio/scene/director";
+import { makeSceneAssets, renderSceneImage } from "../../../../lib/studio/scene/server";
 
 /*
  * مولد الإعلانات المجاني (بدون ذكاء اصطناعي وبدون تكلفة):
@@ -29,6 +33,8 @@ const admin = lazyClient(() => createClient(
   process.env.SUPABASE_SERVICE_ROLE_KEY,
   { auth: { persistSession: false, autoRefreshToken: false } }
 ));
+
+const clampInt = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 function fail(error, status = 400, extra = {}) {
   return NextResponse.json({ success: false, error, ...extra }, { status });
@@ -168,19 +174,46 @@ export async function POST(request) {
     const cut = await cutoutProduct(original);
     const logo = await loadLogo(shop);
     const luminance = await productLuminance(cut.buffer);
-    const { palette, layout, group } = chooseStyle({
-      category: product.category, name: product.name, description: product.description,
-      productId: product.id, luminance: cut.processed ? luminance : null, format,
-      requested: { palette: reqPalette, layout: reqLayout },
-    });
+    const hasContact = !!(copy.whatsapp || copy.instagram || copy.location || copy.website);
+    const reqComposition = COMPOSITIONS.includes(body?.composition) ? body.composition : null;
+    const seed = Number.isInteger(body?.seed) ? (body.seed >>> 0) : Math.floor(Math.random() * 2 ** 31); // كل ضغطة = تصميم مختلف
+    const variant = Number.isInteger(body?.variant) ? clampInt(body.variant, 0, 2) : 0;
 
-    const options = buildStudioRender({
-      format, palette, layout, language, copy,
-      productBuffer: cut.buffer,
-      productSize: { width: cut.width, height: cut.height },
-      logoBuffer: logo,
-    });
-    const rendered = await renderTemplateImage({ ...options, outputFormat: "png", maxLayers: 40 });
+    let rendered, plan = null, engine = "scene-v1", paletteId, layoutId, group;
+    try {
+      const analysis = await analyzeProduct(cut.buffer, { width: cut.width, height: cut.height });
+      plan = createPlan({
+        product: { id: product.id, name: product.name, category: product.category, description: product.description },
+        analysis, copy, format, language, seed, variant, hasContact,
+        productSize: { width: cut.width, height: cut.height },
+        mode: cut.processed ? "cut" : "framed",
+        request: { composition: reqComposition },
+      });
+      const assets = await makeSceneAssets({ productBuffer: cut.buffer, logoBuffer: logo });
+      rendered = { buffer: await renderSceneImage(plan, assets) };
+      paletteId = plan.P.id; layoutId = plan.comp; group = plan.group;
+    } catch (sceneError) {
+      // خطة بديلة آمنة: المحرك السابق (قوالب) إن فشل محرك المشاهد لأي سبب
+      console.error("STUDIO SCENE ENGINE FALLBACK:", sceneError?.message || sceneError);
+      engine = "template-fallback"; plan = null;
+      const chosen = chooseStyle({
+        category: product.category, name: product.name, description: product.description,
+        productId: product.id, luminance: cut.processed ? luminance : null, format,
+        requested: { palette: reqPalette, layout: reqLayout },
+      });
+      paletteId = chosen.palette; layoutId = chosen.layout; group = chosen.group;
+      const options = buildStudioRender({
+        format, palette: chosen.palette, layout: chosen.layout, language, copy,
+        productBuffer: cut.buffer, productSize: { width: cut.width, height: cut.height }, logoBuffer: logo,
+      });
+      rendered = await renderTemplateImage({ ...options, outputFormat: "png", maxLayers: 40 });
+    }
+
+    // شعار صغير (data URL) ليستخدمه الفيديو في المتصفح بنفس شكل الصورة
+    let logoDataUrl = null;
+    if (logo) {
+      try { logoDataUrl = "data:image/png;base64," + (await sharp(logo).resize(160, 160, { fit: "cover" }).png().toBuffer()).toString("base64"); } catch {}
+    }
 
     // ---------- التخزين ----------
     const base = `${shop.id}/${product.id}`;
@@ -230,8 +263,13 @@ export async function POST(request) {
       cutout_processed: cut.processed,
       cutout_reason: cut.reason,
       copy,
-      palette,
-      layout,
+      palette: paletteId,
+      layout: layoutId,
+      engine,
+      plan,
+      seed,
+      logo_data_url: logoDataUrl,
+      cut_uncertain: cut.uncertain ?? null,
       format,
       language,
       style_group: group,
