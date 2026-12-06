@@ -4,6 +4,8 @@ import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { generateVideo } from "../../../lib/video-generator";
 import { calculateAIUsage, logAIUsage } from "../../../lib/ai-usage";
+import { rateLimit, tooManyRequests } from "../../../lib/security/rate-limit";
+import { lazyClient } from "../../../lib/security/lazy-client";
 
 export const runtime = "nodejs";
 
@@ -12,7 +14,7 @@ export const runtime = "nodejs";
 // للعمليات الداخلية فقط
 // =========================================================
 
-const supabaseAdmin = createClient(
+const supabaseAdmin = lazyClient(() => createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL,
   process.env.SUPABASE_SERVICE_ROLE_KEY,
   {
@@ -21,7 +23,7 @@ const supabaseAdmin = createClient(
       persistSession: false,
     },
   }
-);
+));
 
 // =========================================================
 // Runway Cost Settings
@@ -276,6 +278,12 @@ export async function POST(request) {
     }
 
     userId = user.id;
+
+    const __rl = rateLimit(`gen-video:${user.id}`, { limit: 3, windowMs: 60000 });
+    if (!__rl.ok) {
+      return tooManyRequests(NextResponse, __rl.retryAfter);
+    }
+
 
     // =====================================================
     // 2. قراءة الطلب

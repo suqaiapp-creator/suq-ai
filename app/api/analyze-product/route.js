@@ -5,12 +5,15 @@ import { cookies } from "next/headers";
 import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { logAIUsage } from "../../../lib/ai-usage";
+import { rateLimit, tooManyRequests } from "../../../lib/security/rate-limit";
+import { assertSafeImageUrl } from "../../../lib/security/safe-url";
+import { lazyClient } from "../../../lib/security/lazy-client";
 
-const openai = new OpenAI({
+const openai = lazyClient(() => new OpenAI({
   apiKey: process.env.OPENAI_API_KEY,
-});
+}));
 
-const supabaseAdmin = createClient(
+const supabaseAdmin = lazyClient(() => createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL,
   process.env.SUPABASE_SERVICE_ROLE_KEY,
   {
@@ -19,7 +22,7 @@ const supabaseAdmin = createClient(
       persistSession: false,
     },
   }
-);
+));
 
 export const runtime = "nodejs";
 
@@ -60,6 +63,12 @@ export async function POST(request) {
     const { data: { user }, error: authError } = await auth.auth.getUser();
     if (authError || !user) return NextResponse.json({ error: "يجب تسجيل الدخول أولاً" }, { status: 401 });
     userId = user.id;
+
+    const __rl = rateLimit(`analyze-product:${user.id}`, { limit: 10, windowMs: 60000 });
+    if (!__rl.ok) {
+      return tooManyRequests(NextResponse, __rl.retryAfter);
+    }
+
     const body = await request.json();
 
     const {
@@ -72,7 +81,14 @@ export async function POST(request) {
       imageUrl = null,
     } = body;
 
-    const finalImageUrl = image_url || imageUrl || null;
+    let finalImageUrl = image_url || imageUrl || null;
+    if (finalImageUrl) {
+      try {
+        finalImageUrl = assertSafeImageUrl(finalImageUrl);
+      } catch (urlError) {
+        return NextResponse.json({ error: urlError.message }, { status: 400 });
+      }
+    }
 
     if (!name && !brand && !barcode && !finalImageUrl) {
       return NextResponse.json(

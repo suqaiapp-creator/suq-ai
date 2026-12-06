@@ -1,0 +1,306 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { createClient } from "../../lib/supabase/client";
+import { PALETTES, FORMATS } from "../../lib/studio/themes";
+import { drawAdFrame, recordAdVideo, pickVideoMime, VIDEO_SECONDS } from "../../lib/studio/video-draw";
+
+/* استوديو الإعلانات المجاني: صورة بالسيرفر (بدون ذكاء اصطناعي) وفيديو في المتصفح — عربي / English */
+
+const T = {
+  ar: {
+    dir: "rtl", other: "English", home: "← الرئيسية", title: "استوديو الإعلانات",
+    sub: "صورة وفيديو احترافيين بدون تكلفة ذكاء اصطناعي ومن غير خصم نقاط.",
+    loading: "جاري التحميل...", loadErr: "تعذر تحميل المنتجات", noProducts: "ما عندك منتجات.", addProduct: "أضف منتج",
+    s1: "1. المنتج", tip: "أفضل نتيجة: صورة واضحة للمنتج بإضاءة جيدة (الخلفية تُزال تلقائياً).",
+    s2: "2. المقاس والشكل", f11: "مربع 1:1", f45: "بوست 4:5", f916: "ستوري 9:16", auto: "تلقائي ✨", hero: "كلاسيكي", headline: "عنوان كبير", spotlight: "دائرة", split: "جانبي",
+    autoNote: "التلقائي يختار الألوان والتخطيط الأنسب لفئة المنتج ولونه.",
+    contactTitle: "بيانات التواصل في الإعلان", cWhatsapp: "واتساب", cInstagram: "انستقرام", cLocation: "الموقع", cWebsite: "الموقع الإلكتروني",
+    respTitle: "تأكيد المسؤولية", respText: "بعض معلومات المنتج غير مكتملة أو لم يتم التحقق منها بشكل كافٍ. يمكنك المتابعة بعد تأكيد مسؤوليتك عن صحة معلومات المنتج ومشروعيته.", respBtn: "☑️ أؤكد المسؤولية ويمكنني المتابعة", respOk: "✓ تم تأكيد المسؤولية، أعد إنشاء الصورة.", respBusy: "جاري الحفظ...",
+    s3: "3. النصوص (اختياري، نكمّلها تلقائياً من بيانات المنتج)",
+    ph: { title: "العنوان", subtitle: "وصف قصير", f1: "ميزة 1", f2: "ميزة 2", f3: "ميزة 3", discount: "الخصم (مثال: خصم 20%)", cta: "نص الزر (اطلبه الحين)", location: "الموقع (مثال: دبي، الإمارات)" },
+    shopNote: "الشعار والواتساب والانستقرام تُؤخذ من بيانات المحل.",
+    gen: "إنشاء الصورة (مجاناً)", genBusy: "جاري إنشاء التصميم...", result: "النتيجة",
+    noCut: "ما انفصلت الخلفية تلقائياً، فعرضنا الصورة بإطار. جرّب صورة أوضح للمنتج.",
+    saveImg: "حفظ / مشاركة الصورة", video: "الفيديو", mkVideo: "إنشاء الفيديو", mkBusy: "جاري تسجيل الفيديو (5 ثواني)...",
+    saveVid: "حفظ / مشاركة الفيديو", vidNote: "الفيديو يُنشأ على جهازك مباشرة بدون أي تكلفة. على الآيفون: اضغط حفظ ثم «حفظ الفيديو».",
+    errGen: "تعذر إنشاء التصميم", errCut: "تعذر تحميل صورة المنتج للفيديو. أعد إنشاء التصميم.", errVid: "متصفحك ما يدعم تصدير الفيديو. جرّب Safari أو Chrome حديث.",
+    alt: "التصميم",
+  },
+  en: {
+    dir: "ltr", other: "العربية", home: "← Home", title: "Ad Studio",
+    sub: "Professional image and video ads with no AI cost and no points deducted.",
+    loading: "Loading...", loadErr: "Could not load products", noProducts: "You have no products.", addProduct: "Add a product",
+    s1: "1. Product", tip: "Best results: a clear product photo with good lighting (the background is removed automatically).",
+    s2: "2. Size & style", f11: "Square 1:1", f45: "Post 4:5", f916: "Story 9:16", auto: "Auto ✨", hero: "Classic", headline: "Big headline", spotlight: "Spotlight", split: "Side by side",
+    autoNote: "Auto picks the colors and layout that best fit the product category and its color.",
+    contactTitle: "Contact details on the ad", cWhatsapp: "WhatsApp", cInstagram: "Instagram", cLocation: "Location", cWebsite: "Website",
+    respTitle: "Responsibility confirmation", respText: "Some product information is incomplete or not fully verified. You can continue after confirming you are responsible for the accuracy and legality of the product information.", respBtn: "☑️ I confirm responsibility and want to continue", respOk: "✓ Responsibility confirmed. Create the image again.", respBusy: "Saving...",
+    s3: "3. Text (optional — auto-filled from the product)",
+    ph: { title: "Headline", subtitle: "Short description", f1: "Feature 1", f2: "Feature 2", f3: "Feature 3", discount: "Discount (e.g. 20% OFF)", cta: "Button text (Order now)", location: "Location (e.g. Dubai, UAE)" },
+    shopNote: "Logo, WhatsApp and Instagram come from your shop details.",
+    gen: "Create image (free)", genBusy: "Creating design...", result: "Result",
+    noCut: "The background could not be removed automatically, so the photo is shown in a frame. Try a clearer product photo.",
+    saveImg: "Save / share image", video: "Video", mkVideo: "Create video", mkBusy: "Recording video (5 seconds)...",
+    saveVid: "Save / share video", vidNote: "The video is created on your device at no cost. On iPhone: tap Save, then “Save Video”.",
+    errGen: "Could not create the design", errCut: "Could not load the product image for the video. Create the design again.", errVid: "Your browser cannot export video. Try a recent Safari or Chrome.",
+    alt: "Design",
+  },
+};
+
+const S = {
+  page: { minHeight: "100dvh", background: "#f5f2ff", padding: "calc(16px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) calc(60px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left))", fontFamily: "system-ui, -apple-system, Tahoma, Arial, sans-serif", color: "#1d1440", boxSizing: "border-box" },
+  wrap: { maxWidth: 560, margin: "0 auto" },
+  card: { background: "#fff", border: "1px solid #e2dcf7", borderRadius: 16, padding: 14, marginTop: 12 },
+  h2: { fontSize: 15, margin: "0 0 8px", fontWeight: 700 },
+  input: { width: "100%", padding: "12px", borderRadius: 12, border: "1px solid #d9d2f3", fontSize: 16, marginTop: 8, boxSizing: "border-box", background: "#fff", color: "#1d1440" },
+  btn: { display: "block", width: "100%", minHeight: 48, padding: 13, borderRadius: 14, border: 0, background: "#6a4df0", color: "#fff", fontWeight: 700, fontSize: 16, marginTop: 10, cursor: "pointer" },
+  alt: { background: "#ece7ff", color: "#6a4df0" },
+  seg: { display: "flex", gap: 6, background: "#ece7ff", padding: 4, borderRadius: 12 },
+  row2: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 },
+};
+const segBtn = (on) => ({ flex: 1, minHeight: 40, padding: "8px 4px", border: 0, borderRadius: 9, fontWeight: 700, fontSize: 13.5, cursor: "pointer", background: on ? "#fff" : "transparent", color: on ? "#6a4df0" : "#6d6590" });
+
+function saveBlob(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 8000);
+}
+
+/* آيفون: ورقة المشاركة (حفظ في الصور / الملفات). غيره: تنزيل مباشر. */
+async function shareOrSave(blob, name, type) {
+  try {
+    const file = new File([blob], name, { type });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file] });
+      return;
+    }
+  } catch (e) {
+    if (e && e.name === "AbortError") return; // المستخدم أغلق الورقة
+  }
+  saveBlob(blob, name);
+}
+
+export default function StudioPage() {
+  const router = useRouter();
+  const supabase = createClient();
+  const canvasRef = useRef(null);
+  const rafRef = useRef(null);
+
+  const [lang, setLang] = useState("ar");
+  const [products, setProducts] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [productId, setProductId] = useState("");
+  const [format, setFormat] = useState("1:1");
+  const [layout, setLayout] = useState("auto");
+  const [palette, setPalette] = useState("auto");
+  const [contact, setContact] = useState({ whatsapp: true, instagram: true, location: true, website: true });
+  const [needResp, setNeedResp] = useState(false);
+  const [respDone, setRespDone] = useState(false);
+  const [userId, setUserId] = useState(null);
+  const [shopId, setShopId] = useState(null);
+  const [f, setF] = useState({ title: "", subtitle: "", f1: "", f2: "", f3: "", discount: "", cta: "", location: "" });
+  const [busy, setBusy] = useState("");
+  const [result, setResult] = useState(null);
+  const [cutImage, setCutImage] = useState(null);
+  const [video, setVideo] = useState(null); // {blob, mime, url}
+  const t = T[lang];
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("suq-lang");
+      if (saved === "en" || saved === "ar") setLang(saved);
+      else if ((navigator.language || "").toLowerCase().startsWith("en")) setLang("en");
+    } catch {}
+  }, []);
+  function toggleLang() {
+    const next = lang === "ar" ? "en" : "ar";
+    setLang(next);
+    try { localStorage.setItem("suq-lang", next); } catch {}
+  }
+
+  useEffect(() => { (async () => {
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return router.replace("/login");
+    setUserId(user.id);
+    const { data: shop } = await supabase.from("shops").select("id").eq("owner_id", user.id).maybeSingle();
+    if (!shop) return router.replace("/setup-shop");
+    setShopId(shop.id);
+    const { data, error: e } = await supabase.from("products").select("id, name, price, image_url").eq("shop_id", shop.id).order("created_at", { ascending: false });
+    if (e) setError("load"); else { setProducts(data || []); if (data?.[0]) setProductId(data[0].id); }
+    setLoading(false);
+  })(); }, []);
+
+  useEffect(() => () => { if (video?.url) URL.revokeObjectURL(video.url); }, [video]);
+
+  const set = (k) => (e) => setF((p) => ({ ...p, [k]: e.target.value }));
+  const product = products.find((p) => p.id === productId);
+  const errText = error === "load" ? t.loadErr : error;
+
+  async function generateImage() {
+    if (!productId) return;
+    setBusy("image"); setError(""); setNeedResp(false); setResult(null); setCutImage(null); setVideo(null);
+    try {
+      const res = await fetch("/api/studio/render", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ product_id: productId, format, layout, palette, language: lang, contact, title: f.title, subtitle: f.subtitle, features: [f.f1, f.f2, f.f3], discount: f.discount, ...(f.cta.trim() ? { cta: f.cta } : {}), location: f.location }),
+      });
+      const data = await res.json();
+      if (res.status === 409 && data.code === "RESPONSIBILITY_ACCEPTANCE_REQUIRED") { setNeedResp(true); setRespDone(false); return; }
+      if (!res.ok || !data.success) throw new Error(data.error || t.errGen);
+      setNeedResp(false);
+      setResult(data);
+      if (data.cutout_url) {
+        try {
+          const blob = await (await fetch(data.cutout_url, { mode: "cors" })).blob();
+          setCutImage(await createImageBitmap(blob));
+        } catch { setCutImage(null); }
+      }
+    } catch (e) { setError(e.message); } finally { setBusy(""); }
+  }
+
+  const frameArgs = () => ({ palette: result.palette, layout: result.layout, format: result.format, language: result.language || "ar", copy: result.copy, image: cutImage });
+
+  // معاينة متحركة للفيديو
+  useEffect(() => {
+    cancelAnimationFrame(rafRef.current);
+    const cv = canvasRef.current;
+    if (!result || !cv) return;
+    const dims = FORMATS[result.format];
+    cv.width = 720; cv.height = Math.round((720 * dims.height) / dims.width);
+    const ctx = cv.getContext("2d");
+    const start = performance.now();
+    const loop = (now) => {
+      if (busy === "video") return;
+      drawAdFrame(ctx, cv.width, cv.height, Math.min(((now - start) / 1000) % (VIDEO_SECONDS + 1), VIDEO_SECONDS), frameArgs());
+      rafRef.current = requestAnimationFrame(loop);
+    };
+    rafRef.current = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(rafRef.current);
+  }, [result, cutImage, busy]);
+
+  async function generateVideo() {
+    if (!result) return;
+    if (!cutImage) { setError(t.errCut); return; }
+    if (!pickVideoMime()) { setError(t.errVid); return; }
+    setBusy("video"); setError(""); setVideo(null);
+    cancelAnimationFrame(rafRef.current);
+    try {
+      const cv = canvasRef.current, ctx = cv.getContext("2d");
+      const { blob, mime } = await recordAdVideo(cv, (s) => drawAdFrame(ctx, cv.width, cv.height, s, frameArgs()));
+      setVideo({ blob, mime, url: URL.createObjectURL(blob) });
+    } catch (e) { setError(e.message); } finally { setBusy(""); }
+  }
+
+  async function acceptResponsibility() {
+    if (!userId || !shopId || !productId) return;
+    setBusy("resp"); setError("");
+    try {
+      const { error: e } = await supabase.from("product_responsibility_acceptances").upsert(
+        { user_id: userId, shop_id: shopId, product_id: productId, policy_version: "1.0" },
+        { onConflict: "user_id,product_id" }
+      );
+      if (e) throw e;
+      setRespDone(true);
+    } catch (e) { setError(e?.message || t.errGen); } finally { setBusy(""); }
+  }
+
+  async function saveImage() {
+    try { await shareOrSave(await (await fetch(result.image_url)).blob(), "suq-ad.png", "image/png"); }
+    catch { window.open(result.image_url, "_blank", "noopener"); }
+  }
+  const saveVideo = () => video && shareOrSave(video.blob, `suq-ad.${video.mime.includes("mp4") ? "mp4" : "webm"}`, video.mime);
+
+  if (loading) return <main dir={t.dir} style={S.page}><div style={S.wrap}>{t.loading}</div></main>;
+
+  return (
+    <main dir={t.dir} lang={lang} style={S.page}><div style={S.wrap}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <Link href="/dashboard" style={{ color: "#6a4df0", fontWeight: 700, textDecoration: "none", padding: "8px 0" }}>{t.home}</Link>
+        <button onClick={toggleLang} style={{ border: "1px solid #d9d2f3", background: "#fff", color: "#6a4df0", borderRadius: 10, padding: "8px 14px", fontWeight: 700, minHeight: 40, cursor: "pointer" }}>{t.other}</button>
+      </div>
+      <h1 style={{ fontSize: 22, margin: "8px 0 2px" }}>{t.title}</h1>
+      <p style={{ margin: 0, color: "#6d6590", fontSize: 13 }}>{t.sub}</p>
+
+      {errText && <div style={{ ...S.card, borderColor: "#f5b5b5", color: "#b3261e" }} role="alert">{errText}</div>}
+
+      <div style={S.card}>
+        <h2 style={S.h2}>{t.s1}</h2>
+        {products.length === 0 ? <p>{t.noProducts} <Link href="/add-product">{t.addProduct}</Link></p> : (
+          <select value={productId} onChange={(e) => { setProductId(e.target.value); setNeedResp(false); setRespDone(false); }} style={S.input}>
+            {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        )}
+        {product?.image_url && <img alt={product.name} src={product.image_url} style={{ width: 96, height: 96, objectFit: "cover", borderRadius: 12, marginTop: 10 }} />}
+        <p style={{ fontSize: 12, color: "#6d6590", margin: "8px 0 0" }}>{t.tip}</p>
+      </div>
+
+      <div style={S.card}>
+        <h2 style={S.h2}>{t.s2}</h2>
+        <div style={S.seg}>{Object.keys(FORMATS).map((k) => <button key={k} onClick={() => setFormat(k)} style={segBtn(format === k)}>{k === "1:1" ? t.f11 : k === "4:5" ? t.f45 : t.f916}</button>)}</div>
+        <div style={{ ...S.seg, marginTop: 8, flexWrap: "wrap" }}>{["auto", "hero", "headline", "spotlight", "split"].map((k) => <button key={k} onClick={() => setLayout(k)} style={{ ...segBtn(layout === k), minWidth: 64 }}>{t[k]}</button>)}</div>
+        <div style={{ display: "flex", gap: 10, marginTop: 12, flexWrap: "wrap", alignItems: "center" }}>
+          <button onClick={() => setPalette("auto")} style={{ ...segBtn(palette === "auto"), flex: "none", padding: "0 12px", height: 44, border: palette === "auto" ? "3px solid #6a4df0" : "1px solid #e2dcf7", background: "#fff" }}>{t.auto}</button>
+          {Object.entries(PALETTES).map(([k, p]) => <button key={k} aria-label={p.name} onClick={() => setPalette(k)} style={{ width: 44, height: 44, borderRadius: "50%", cursor: "pointer", border: palette === k ? "3px solid #6a4df0" : "3px solid transparent", outline: "1px solid #e2dcf7", background: `linear-gradient(135deg, ${p.bg[0]} 50%, ${p.accent} 50%)` }} />)}
+        </div>
+        <p style={{ fontSize: 12, color: "#6d6590", margin: "8px 0 0" }}>{t.autoNote}</p>
+      </div>
+
+      <div style={S.card}>
+        <h2 style={S.h2}>{t.s3}</h2>
+        <input style={S.input} placeholder={t.ph.title} value={f.title} onChange={set("title")} maxLength={70} />
+        <input style={S.input} placeholder={t.ph.subtitle} value={f.subtitle} onChange={set("subtitle")} maxLength={90} />
+        <input style={S.input} placeholder={t.ph.f1} value={f.f1} onChange={set("f1")} maxLength={24} />
+        <input style={S.input} placeholder={t.ph.f2} value={f.f2} onChange={set("f2")} maxLength={24} />
+        <input style={S.input} placeholder={t.ph.f3} value={f.f3} onChange={set("f3")} maxLength={24} />
+        <div style={S.row2}>
+          <input style={S.input} placeholder={t.ph.discount} value={f.discount} onChange={set("discount")} maxLength={24} />
+          <input style={S.input} placeholder={t.ph.cta} value={f.cta} onChange={set("cta")} maxLength={24} />
+        </div>
+        <input style={S.input} placeholder={t.ph.location} value={f.location} onChange={set("location")} maxLength={40} />
+        <p style={{ fontSize: 12, color: "#6d6590", margin: "8px 0 0" }}>{t.shopNote}</p>
+        <h2 style={{ ...S.h2, marginTop: 14 }}>{t.contactTitle}</h2>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+          {[["whatsapp", t.cWhatsapp], ["instagram", t.cInstagram], ["location", t.cLocation], ["website", t.cWebsite]].map(([k, label]) => (
+            <label key={k} style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 44, padding: "0 12px", borderRadius: 12, border: "1px solid #d9d2f3", background: contact[k] ? "#ece7ff" : "#fff", cursor: "pointer", fontWeight: 700, fontSize: 14 }}>
+              <input type="checkbox" checked={contact[k]} onChange={(e) => setContact((c) => ({ ...c, [k]: e.target.checked }))} style={{ width: 20, height: 20 }} />{label}
+            </label>
+          ))}
+        </div>
+        {needResp && (
+          <div style={{ marginTop: 12, border: "1px solid #f0d58a", background: "#fff9e6", borderRadius: 12, padding: 12 }} role="alert">
+            <strong>{t.respTitle}</strong>
+            <p style={{ fontSize: 13, lineHeight: 1.8, margin: "6px 0 10px" }}>{t.respText}</p>
+            {respDone
+              ? <span style={{ color: "#15803d", fontWeight: 700 }}>{t.respOk}</span>
+              : <button style={{ ...S.btn, background: "#15803d", marginTop: 0 }} disabled={busy === "resp"} onClick={acceptResponsibility}>{busy === "resp" ? t.respBusy : t.respBtn}</button>}
+          </div>
+        )}
+        <button style={{ ...S.btn, opacity: busy ? 0.6 : 1 }} disabled={!!busy || !productId} onClick={generateImage}>{busy === "image" ? t.genBusy : t.gen}</button>
+      </div>
+
+      {result && (
+        <div style={S.card}>
+          <h2 style={S.h2}>{t.result}</h2>
+          {!result.cutout_processed && <p style={{ fontSize: 13, color: "#8a5a00", background: "#fff4d6", padding: 8, borderRadius: 10 }}>{t.noCut}</p>}
+          <img alt={t.alt} src={result.image_url} style={{ width: "100%", borderRadius: 12 }} />
+          <button style={S.btn} onClick={saveImage}>{t.saveImg}</button>
+
+          <h2 style={{ ...S.h2, marginTop: 18 }}>{t.video}</h2>
+          <div style={{ display: "flex", justifyContent: "center", background: "#ece7ff", padding: 10, borderRadius: 12 }}>
+            {video
+              ? <video src={video.url} controls playsInline muted loop autoPlay style={{ maxWidth: "100%", maxHeight: "60vh", borderRadius: 8 }} />
+              : <canvas ref={canvasRef} style={{ maxWidth: "100%", maxHeight: "60vh", borderRadius: 8 }} />}
+          </div>
+          {video
+            ? <button style={S.btn} onClick={saveVideo}>{t.saveVid}</button>
+            : <button style={{ ...S.btn, ...S.alt, opacity: busy ? 0.6 : 1 }} disabled={!!busy} onClick={generateVideo}>{busy === "video" ? t.mkBusy : t.mkVideo}</button>}
+          <p style={{ fontSize: 12, color: "#6d6590", margin: "8px 0 0" }}>{t.vidNote}</p>
+        </div>
+      )}
+    </div></main>
+  );
+}
