@@ -179,7 +179,7 @@ export async function POST(request) {
     const seed = Number.isInteger(body?.seed) ? (body.seed >>> 0) : Math.floor(Math.random() * 2 ** 31); // كل ضغطة = تصميم مختلف
     const variant = Number.isInteger(body?.variant) ? clampInt(body.variant, 0, 2) : 0;
 
-    let rendered, plan = null, engine = "scene-v1", paletteId, layoutId, group;
+    let rendered, plan = null, engine = "studio-v2", paletteId, layoutId, group;
     try {
       const analysis = await analyzeProduct(cut.buffer, { width: cut.width, height: cut.height });
       plan = createPlan({
@@ -270,6 +270,7 @@ export async function POST(request) {
       seed,
       logo_data_url: logoDataUrl,
       cut_uncertain: cut.uncertain ?? null,
+      cut_completed: cut.completed ?? 0,
       format,
       language,
       style_group: group,

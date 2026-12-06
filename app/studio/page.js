@@ -16,7 +16,7 @@ const T = {
     sub: "صورة وفيديو احترافيين بدون تكلفة ذكاء اصطناعي ومن غير خصم نقاط.",
     loading: "جاري التحميل...", loadErr: "تعذر تحميل المنتجات", noProducts: "ما عندك منتجات.", addProduct: "أضف منتج",
     s1: "1. المنتج", tip: "أفضل نتيجة: صورة واضحة للمنتج بإضاءة جيدة (الخلفية تُزال تلقائياً).",
-    s2: "2. المقاس والشكل", f11: "مربع 1:1", f45: "بوست 4:5", f916: "ستوري 9:16", auto: "تلقائي ✨", podium_center: "منصة عرض", giant_type: "عنوان عملاق", circle_stage: "دائرة ضوء", side_split: "جانبي", hero_bottom: "بطل المنتج", reroll: "🎲 تصميم آخر", dur: "مدة الفيديو", sec: "ث",
+    s2: "2. المقاس والشكل", f11: "مربع 1:1", f45: "بوست 4:5", f916: "ستوري 9:16", auto: "تلقائي ✨", hero: "بطل المنتج", behind: "عنوان خلف المنتج", split: "جانبي", reroll: "🎲 تصميم آخر", dur: "مدة الفيديو", sec: "ث",
     autoNote: "التلقائي يختار الألوان والبيئة والتكوين الأنسب لفئة المنتج ولونه، وكل ضغطة تعطيك تصميماً مختلفاً.",
     contactTitle: "بيانات التواصل في الإعلان", cWhatsapp: "واتساب", cInstagram: "انستقرام", cLocation: "الموقع", cWebsite: "الموقع الإلكتروني",
     respTitle: "تأكيد المسؤولية", respText: "بعض معلومات المنتج غير مكتملة أو لم يتم التحقق منها بشكل كافٍ. يمكنك المتابعة بعد تأكيد مسؤوليتك عن صحة معلومات المنتج ومشروعيته.", respBtn: "☑️ أؤكد المسؤولية ويمكنني المتابعة", respOk: "✓ تم تأكيد المسؤولية، أعد إنشاء الصورة.", respBusy: "جاري الحفظ...",
@@ -35,7 +35,7 @@ const T = {
     sub: "Professional image and video ads with no AI cost and no points deducted.",
     loading: "Loading...", loadErr: "Could not load products", noProducts: "You have no products.", addProduct: "Add a product",
     s1: "1. Product", tip: "Best results: a clear product photo with good lighting (the background is removed automatically).",
-    s2: "2. Size & style", f11: "Square 1:1", f45: "Post 4:5", f916: "Story 9:16", auto: "Auto ✨", podium_center: "Podium", giant_type: "Giant type", circle_stage: "Spotlight", side_split: "Side by side", hero_bottom: "Hero", reroll: "🎲 Another design", dur: "Video length", sec: "s",
+    s2: "2. Size & style", f11: "Square 1:1", f45: "Post 4:5", f916: "Story 9:16", auto: "Auto ✨", hero: "Hero", behind: "Title behind", split: "Side by side", reroll: "🎲 Another design", dur: "Video length", sec: "s",
     autoNote: "Auto picks the colors, environment and layout that best fit the product, and every tap gives a different design.",
     contactTitle: "Contact details on the ad", cWhatsapp: "WhatsApp", cInstagram: "Instagram", cLocation: "Location", cWebsite: "Website",
     respTitle: "Responsibility confirmation", respText: "Some product information is incomplete or not fully verified. You can continue after confirming you are responsible for the accuracy and legality of the product information.", respBtn: "☑️ I confirm responsibility and want to continue", respOk: "✓ Responsibility confirmed. Create the image again.", respBusy: "Saving...",
@@ -208,8 +208,8 @@ export default function StudioPage() {
     cancelAnimationFrame(rafRef.current);
     try {
       if (result.plan && result.cutout_url) {
-        const { blob, mime } = await recordSceneVideo({ plan: result.plan, productUrl: result.cutout_url, logoUrl: result.logo_data_url || null, seconds, fps: 30, onProgress: setProgress });
-        setVideo({ blob, mime, url: URL.createObjectURL(blob) });
+        const { blob, mime, width, height, seconds: realSec } = await recordSceneVideo({ plan: result.plan, productUrl: result.cutout_url, logoUrl: result.logo_data_url || null, seconds, fps: 30, onProgress: setProgress });
+        setVideo({ blob, mime, url: URL.createObjectURL(blob), info: `${width}×${height} · ${Math.round(realSec)}${t.sec}` });
       } else {
         if (!cutImage) { setError(t.errCut); return; }
         const cv = canvasRef.current, ctx = cv.getContext("2d");
@@ -265,7 +265,7 @@ export default function StudioPage() {
       <div style={S.card}>
         <h2 style={S.h2}>{t.s2}</h2>
         <div style={S.seg}>{Object.keys(FORMATS).map((k) => <button key={k} onClick={() => setFormat(k)} style={segBtn(format === k)}>{k === "1:1" ? t.f11 : k === "4:5" ? t.f45 : t.f916}</button>)}</div>
-        <div style={{ ...S.seg, marginTop: 8, flexWrap: "wrap" }}>{["auto", "podium_center", "giant_type", "circle_stage", "side_split", "hero_bottom"].map((k) => <button key={k} onClick={() => setLayout(k)} style={{ ...segBtn(layout === k), minWidth: 72 }}>{t[k]}</button>)}</div>
+        <div style={{ ...S.seg, marginTop: 8, flexWrap: "wrap" }}>{["auto", "hero", "behind", "split"].map((k) => <button key={k} onClick={() => setLayout(k)} style={{ ...segBtn(layout === k), minWidth: 72 }}>{t[k]}</button>)}</div>
         <p style={{ fontSize: 12, color: "#6d6590", margin: "8px 0 0" }}>{t.autoNote}</p>
       </div>
 
@@ -318,6 +318,7 @@ export default function StudioPage() {
               ? <video src={video.url} controls playsInline muted loop autoPlay style={{ maxWidth: "100%", maxHeight: "60vh", borderRadius: 8 }} />
               : <canvas ref={canvasRef} style={{ maxWidth: "100%", maxHeight: "60vh", borderRadius: 8 }} />}
           </div>
+          {video?.info && <p style={{ fontSize: 12, color: "#6d6590", margin: "6px 0 0", textAlign: "center" }} dir="ltr">{video.info}</p>}
           {video
             ? <button style={S.btn} onClick={saveVideo}>{t.saveVid}</button>
             : <button style={{ ...S.btn, ...S.alt, opacity: busy ? 0.6 : 1 }} disabled={!!busy} onClick={generateVideo}>{busy === "video" ? `${t.mkBusy} ${Math.round(progress * 100)}%` : t.mkVideo}</button>}
