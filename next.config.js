@@ -43,6 +43,30 @@ const nextConfig = {
         ],
       },
       {
+        // صفحة محرك sherpa القديم تُحمَّل داخل iframe من نفس النطاق فقط: نسمح بالتضمين من نفس الأصل لهذا المسار وحده،
+        // وبقية الموقع يبقى DENY / frame-ancestors 'none'. القاعدة بعد القاعدة العامة فتتغلب عليها لنفس المفاتيح.
+        source: "/tts/frame.html",
+        headers: [
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+          {
+            key: "Content-Security-Policy",
+            value: [
+              "default-src 'self'",
+              "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'",
+              "worker-src 'self' blob:",
+              "style-src 'self' 'unsafe-inline'",
+              "connect-src 'self'",
+              "img-src 'self' data: blob:",
+              "media-src 'self' blob:",
+              "frame-ancestors 'self'",
+              "object-src 'none'",
+              "base-uri 'self'",
+              "form-action 'none'",
+            ].join("; "),
+          },
+        ],
+      },
+      {
         source: "/api/:path*",
         headers: [{ key: "Cache-Control", value: "no-store" }],
       },

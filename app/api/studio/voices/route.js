@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 import { currentUser } from "../../../../lib/supabase/server-user";
 import labVoices from "../../../../lib/studio/voice/lab-voices.json";
+import { labAllowed } from "../../../../lib/studio/voice/lab";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const json = (data, status = 200) => NextResponse.json(data, { status, headers: { "Cache-Control": "no-store, private" } });
-const PUBLIC_COLS = "slug,name_ar,name_en,lang,dialect,gender,engine_id,styles,default_speed,sample_rate,files,model_size_bytes,needs_tashkeel,sample_url,supported_devices,supported_browsers,min_ram_mb,sort_order";
+const PUBLIC_COLS = "slug,name_ar,name_en,lang,dialect,gender,engine_id,styles,default_speed,sample_rate,files,model_size_bytes,model_version,needs_tashkeel,sample_url,supported_devices,supported_browsers,min_ram_mb,sort_order";
 
 /*
  * الأصوات المتاحة للتاجر = العرض voice_catalog_public فقط (معتمد ترخيصاً وجودةً وتوافقاً، ومفعّل).
@@ -23,7 +24,7 @@ export async function GET() {
     if (error) catalog = "unavailable"; else voices = data || [];
 
     let lab = false;
-    if (process.env.VOICE_LAB === "1" && isSuperAdmin) {
+    if (labAllowed({ voiceLab: process.env.VOICE_LAB, vercelEnv: process.env.VERCEL_ENV, isSuperAdmin })) {
       lab = true;
       const have = new Set(voices.map((v) => v.slug));
       for (const v of labVoices) if (!have.has(v.slug)) voices.push({ ...v, lab: true });

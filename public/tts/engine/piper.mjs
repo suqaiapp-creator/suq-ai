@@ -20,8 +20,8 @@ export class PiperEngine {
     mod.callMain(["-l", this.cfg.espeak?.voice || "en-us", "--input", JSON.stringify([{ text }]), "--espeak_data", "/espeak-ng-data"]);
     return lines;
   }
-  async synth(text, speed = 1) {
-    const inf = this.cfg.inference || { noise_scale: 0.667, length_scale: 1, noise_w: 0.8 };
+  async synth(text, speed = 1, over = null) {
+    const inf = { ...(this.cfg.inference || { noise_scale: 0.667, length_scale: 1, noise_w: 0.8 }), ...(over || {}) };
     const scales = new Float32Array([inf.noise_scale, inf.length_scale / Math.max(0.5, Math.min(1.6, speed)), inf.noise_w]);
     const parts = [];
     for (const s of splitSentences(text)) {

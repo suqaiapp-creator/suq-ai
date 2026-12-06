@@ -40,7 +40,7 @@ self.onmessage = (e) => {
         if (!engine) throw new Error("not_ready");
         const dz = kind === "nabra" && m.diacritize && tashkeel ? (t) => tashkeel.diacritize(t) : null;
         const t0 = performance.now();
-        const r = kind === "nabra" ? await engine.synth(m.text, m.speed || 1, dz) : await engine.synth(m.text, m.speed || 1);
+        const r = kind === "nabra" ? await engine.synth(m.text, m.speed || 1, dz) : await engine.synth(m.text, m.speed || 1, m.over || null);
         post({ type: "audio", id: m.id, samples: r.samples.buffer, sampleRate: r.sampleRate, ms: Math.round(performance.now() - t0) }, [r.samples.buffer]);
       } else if (m.type === "diacritize") {
         if (!tashkeel) throw new Error("no_tashkeel");

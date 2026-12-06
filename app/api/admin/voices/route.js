@@ -8,7 +8,7 @@ const MAX_BYTES = 64000;
 const json = (data, status = 200) => NextResponse.json(data, { status, headers: { "Cache-Control": "no-store, private" } });
 
 async function guard() {
-  const c = await currentUser();
+  let c; try { c = await currentUser(); } catch { return { res: json({ error: "server_not_configured" }, 503) }; }
   if (!c.user) return { res: json({ error: "unauthorized" }, 401) };
   if (!c.isSuperAdmin) return { res: json({ error: "forbidden" }, 403) };
   return { c };
