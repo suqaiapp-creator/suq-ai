@@ -326,6 +326,8 @@ values
   63228268, false, 'https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_US/joe/medium', 'MIT (piper-voices)', 'CC0 حسب MODEL_CARD', 'espeak-ng GPL-3.0',
   null, '{"desktop":"tested","ios":"untested","android":"untested"}', '{"chrome":"tested"}', 1500, 40)
 on conflict (slug) do nothing;
+update public.voice_catalog set sample_url = '/tts/samples/' || slug || '.mp3'
+ where sample_url is null and slug in ('ar-emirati-female-piper','ar-msa-nabra','en-us-kristin-piper','en-us-joe-piper');
 -- ملاحظة: القيود والـ trigger تضمن أن كل ما سبق يدخل بحالة draft وغير مفعّل مهما كانت القيم.
 
 commit;

@@ -7,9 +7,7 @@ import { PALETTES, FORMATS } from "../../lib/studio/themes";
 import { drawAdFrame, recordAdVideo, VIDEO_SECONDS } from "../../lib/studio/video-draw";
 import { drawScene } from "../../lib/studio/scene/draw";
 import { createAudioContext } from "../../lib/studio/scene/audio";
-import { buildVoiceScript } from "../../lib/studio/voice/script";
-import { renderVoiceover } from "../../lib/studio/voice/plan";
-import { loadVoiceManifest, voicesFor, createLocalTts } from "../../lib/studio/voice/tts";
+import VoicePanel from "./VoicePanel";
 import { recordSceneVideo, renderStill3D, diagText, loadStudioFonts, pickVideoMime, loadImage, BROWSER_FONTS } from "../../lib/studio/scene/video";
 
 /* استوديو الإعلانات المجاني: صورة بالسيرفر (بدون ذكاء اصطناعي) وفيديو في المتصفح — عربي / English */
@@ -117,14 +115,8 @@ export default function StudioPage() {
   const [cutImage, setCutImage] = useState(null);
   const [still3d, setStill3d] = useState(null);
   const [vq, setVq] = useState("auto");
-  const [voiceOn, setVoiceOn] = useState(false);
-  const [dialect, setDialect] = useState("gulf");
-  const [gender, setGender] = useState("any");
-  const [manifest, setManifest] = useState({ voices: [] });
-  const [scriptText, setScriptText] = useState("");
+  const voiceRef = useRef(null);
   const [voiceMsg, setVoiceMsg] = useState("");
-  const [previewing, setPreviewing] = useState(false);
-  const ttsRef = useRef({ id: null, api: null });
   const [music, setMusic] = useState(false);
   const [video, setVideo] = useState(null); // {blob, mime, url}
   const t = T[lang];
@@ -183,33 +175,6 @@ export default function StudioPage() {
     } catch (e) { setError(e.message); } finally { setBusy(""); }
   }
 
-  useEffect(() => { loadVoiceManifest().then(setManifest); }, []);
-  const vLang = (result?.language || lang) === "en" ? "en" : "ar";
-  const availVoices = voicesFor(manifest, vLang, vLang === "ar" ? dialect : null).filter((v) => gender === "any" || v.gender === gender);
-  const scriptObj = result?.copy ? buildVoiceScript({ copy: result.copy, group: result.plan?.group || "general", lang: vLang, dialect, D: seconds, seed: result.plan?.seed || 1 }) : null;
-  // النص المقترح يتحدّث تلقائياً عند تغيير المدة/اللهجة/اللغة (تعديل المستخدم اليدوي يبقى حتى تتغير هذه المعطيات)
-  const scriptKey = scriptObj ? `${vLang}|${dialect}|${seconds}|${result?.plan?.seed}|${result?.copy?.title}` : "";
-  useEffect(() => { if (scriptObj) setScriptText(scriptObj.segments.map((x) => x.text).join("\n")); }, [scriptKey]);
-
-  async function prepareVoice(audioCtx) {
-    const voice = availVoices[0];
-    if (!voice) throw new Error(lang === "en" ? "No licensed local voice is installed for this language." : "لا يوجد صوت محلي مرخّص مثبّت لهذه اللغة.");
-    if (ttsRef.current.id !== voice.id) { ttsRef.current.api?.dispose(); ttsRef.current = { id: voice.id, api: await createLocalTts(voice) }; }
-    const lines = scriptText.split("\n").map((x) => x.trim()).filter(Boolean);
-    const segs = scriptObj.segments.map((sg, i) => ({ ...sg, text: lines[i] ?? "", alts: lines[i] && lines[i] === sg.text ? sg.alts : [] })).filter((sg) => sg.text);
-    if (lines.length > segs.length && segs.length) segs[segs.length - 1].text += " " + lines.slice(segs.length).join(" ");
-    return renderVoiceover({ segments: segs, synth: ttsRef.current.api.synth, audioCtx, speed: (voice.speed || 1) * scriptObj.rate });
-  }
-  async function previewVoice() {
-    setPreviewing(true); setVoiceMsg(""); setError("");
-    try {
-      const ctx = createAudioContext(); const { clips } = await prepareVoice(ctx); const t0 = ctx.currentTime + 0.1;
-      clips.forEach((c) => { const src = ctx.createBufferSource(); src.buffer = c.buffer; src.playbackRate.value = c.rate; src.connect(ctx.destination); src.start(t0 + c.start); });
-      setVoiceMsg(clips.map((c) => `${c.start.toFixed(1)}s ▸ ${c.text}`).join("  |  "));
-      setTimeout(() => ctx.close(), (clips.at(-1)?.end || 1) * 1000 + 800);
-    } catch (e) { setError(String(e.message || e)); } finally { setPreviewing(false); }
-  }
-
   // الصورة الثابتة بمحرك 3D (على جهاز المستخدم): بديلها صورة السيرفر
   useEffect(() => {
     setStill3d(null);
@@ -257,12 +222,13 @@ export default function StudioPage() {
     if (!result) return;
     if (!pickVideoMime()) { setError(t.errVid); return; }
     setBusy("video"); setError(""); setVideo(null); setProgress(0);
-    const audioCtx = music || voiceOn ? createAudioContext() : null; // يُنشأ داخل نقرة المستخدم (شرط iOS)
+    const wantVoice = !!voiceRef.current?.active?.();
+    const audioCtx = music || wantVoice ? createAudioContext() : null; // يُنشأ داخل نقرة المستخدم (شرط iOS)
     cancelAnimationFrame(rafRef.current);
     try {
       if (result.plan && result.cutout_url) {
         let voice = null;
-        if (voiceOn) { setVoiceMsg(lang === "en" ? "Generating voice-over locally…" : "جاري توليد التعليق الصوتي محلياً…"); voice = await prepareVoice(audioCtx); }
+        if (wantVoice) { setVoiceMsg(lang === "en" ? "Generating voice-over locally…" : "جاري توليد التعليق الصوتي محلياً…"); voice = await voiceRef.current.prepare(audioCtx); }
         const { blob, mime, width, height, seconds: realSec, diag } = await recordSceneVideo({ plan: result.plan, productUrl: result.cutout_url, logoUrl: result.logo_data_url || null, seconds, fps: 30, onProgress: setProgress, quality: vq, audioCtx, music, sfx: music, voice });
         setVideo({ blob, mime, url: URL.createObjectURL(blob), info: `${diag.file || `${width}×${height}`} · ${Math.round(realSec)}${t.sec}`, diag: diagText(diag, lang === "ar"), warn: diag.engine !== "3d-webgl2" || (diag.file && !String(diag.file).startsWith(String(width))) });
       } else {
@@ -376,21 +342,16 @@ export default function StudioPage() {
               ? <video src={video.url} controls playsInline muted loop autoPlay style={{ maxWidth: "100%", maxHeight: "60vh", borderRadius: 8 }} />
               : <canvas ref={canvasRef} style={{ maxWidth: "100%", maxHeight: "60vh", borderRadius: 8 }} />}
           </div>
+          <VoicePanel ref={voiceRef} lang={lang} result={result} seconds={seconds} hidden={!!video} onError={setError} />
           {video?.info && <p style={{ fontSize: 12, color: "#6d6590", margin: "6px 0 0", textAlign: "center" }} dir="ltr">{video.info}</p>}
           {video?.diag && <p style={{ fontSize: 11, color: video.warn ? "#b3261e" : "#6d6590", margin: "4px 0 0", textAlign: "center", wordBreak: "break-word" }} dir="ltr">{video.diag}</p>}
           {video
             ? <button style={S.btn} onClick={saveVideo}>{t.saveVid}</button>
             : <>
-              <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8, fontSize: 13.5, color: "#4a4270" }}><input type="checkbox" checked={voiceOn} disabled={!availVoices.length} onChange={(e) => setVoiceOn(e.target.checked)} /> {lang === "en" ? "Voice-over (local, no API)" : "تعليق صوتي (محلي، بدون API)"}</label>
-              {!availVoices.length && <p style={{ fontSize: 12, color: "#b3261e", margin: "4px 0 0" }}>{lang === "en" ? "No licensed local voice is installed for this language yet (see docs/VOICEOVER.md). The script below is still generated." : "لا يوجد صوت محلي مرخّص مثبّت لهذه اللغة بعد (راجع docs/VOICEOVER.md). النص أدناه يُولَّد ويمكن تعديله."}</p>}
-              {vLang === "ar" && <div style={{ ...S.seg, marginTop: 6 }}>{[["gulf", "خليجي"], ["msa", "فصحى"]].map(([k, l]) => <button key={k} onClick={() => setDialect(k)} style={segBtn(dialect === k)}>{l}</button>)}</div>}
-              <div style={{ ...S.seg, marginTop: 6 }}>{[["any", lang === "en" ? "Any" : "أي صوت"], ["female", lang === "en" ? "Female" : "نسائي"], ["male", lang === "en" ? "Male" : "رجالي"]].map(([k, l]) => <button key={k} onClick={() => setGender(k)} style={segBtn(gender === k)}>{l}</button>)}</div>
-              {scriptObj && <textarea style={{ ...S.input, minHeight: 96, marginTop: 6, direction: vLang === "ar" ? "rtl" : "ltr" }} value={scriptText} onChange={(e) => setScriptText(e.target.value)} placeholder={lang === "en" ? "Voice-over script (one line per sentence)" : "نص التعليق (سطر لكل جملة)"} />}
-              {scriptObj && <button style={{ ...S.btn, ...S.alt, minHeight: 40, opacity: previewing || !availVoices.length ? 0.5 : 1 }} disabled={previewing || !availVoices.length} onClick={previewVoice}>{previewing ? "…" : lang === "en" ? "▶ Preview voice" : "▶ معاينة الصوت"}</button>}
-              {voiceMsg && <p style={{ fontSize: 11.5, color: "#6d6590", margin: "4px 0 0" }}>{voiceMsg}</p>}
               <div style={{ ...S.seg, marginTop: 8 }}>{[["auto", lang === "en" ? "Auto" : "تلقائي"], ["1080", "1080p"]].map(([k, l]) => <button key={k} onClick={() => setVq(k)} style={segBtn(vq === k)}>{l}</button>)}</div>
         <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8, fontSize: 13.5, color: "#4a4270" }}><input type="checkbox" checked={music} onChange={(e) => setMusic(e.target.checked)} /> {lang === "en" ? "Music + sound effects (generated in-app, royalty-free)" : "موسيقى وتأثيرات صوتية (مولّدة داخل التطبيق، بلا حقوق)"}</label>
         
+              {busy === "video" && voiceMsg && <p style={{ fontSize: 12, color: "#6d6590", margin: "6px 0 0", textAlign: "center" }}>{voiceMsg}</p>}
               <button style={{ ...S.btn, ...S.alt, opacity: busy ? 0.6 : 1 }} disabled={!!busy} onClick={generateVideo}>{busy === "video" ? `${t.mkBusy} ${Math.round(progress * 100)}%` : t.mkVideo}</button>
             </>}
           <p style={{ fontSize: 12, color: "#6d6590", margin: "8px 0 0" }}>{t.vidNote}</p>

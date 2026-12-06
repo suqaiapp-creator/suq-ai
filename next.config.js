@@ -27,12 +27,13 @@ const nextConfig = {
             value:
               [
                 "default-src 'self'",
-                "script-src 'self' 'unsafe-inline'",
+                "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'",   // wasm-unsafe-eval: تشغيل WebAssembly فقط (لا يسمح بـ eval للـJS) — للتعليق الصوتي المحلي
+                "worker-src 'self'",
                 "style-src 'self' 'unsafe-inline'",
                 "img-src 'self' data: blob: https:",
                 "media-src 'self' blob: https:",
                 "font-src 'self' data:",
-                "connect-src 'self' https://*.supabase.co wss://*.supabase.co",
+                "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://huggingface.co https://*.hf.co",   // تنزيل نماذج الصوت (يُحذف الاثنان الأخيران عند نقل الملفات إلى Supabase Storage)
                 "frame-ancestors 'none'",
                 "object-src 'none'",
                 "base-uri 'self'",
