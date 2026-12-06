@@ -54,6 +54,32 @@ create table if not exists public.voice_engines (
 );
 
 -- ---------------------------------------------------------------------------
+-- 1.5) تحقق ملفات النموذج داخل قاعدة البيانات (رابط https + حجم + SHA-256 + أدوار معروفة)
+-- ---------------------------------------------------------------------------
+create or replace function public.voice_files_valid(f jsonb)
+returns boolean language plpgsql immutable set search_path = public, pg_temp as $$
+declare el jsonb; n int := 0; roles text[] := array['model','config','voice','tokens','tashkeel','tashkeel_config','lexicon','other'];
+begin
+  if f is null or jsonb_typeof(f) <> 'array' then return false; end if;
+  if jsonb_array_length(f) > 12 then return false; end if;
+  for el in select * from jsonb_array_elements(f) loop
+    n := n + 1;
+    if jsonb_typeof(el) <> 'object' then return false; end if;
+    if jsonb_typeof(el->'role') is distinct from 'string' or not ((el->>'role') = any(roles)) then return false; end if;
+    if jsonb_typeof(el->'url') is distinct from 'string' or (el->>'url') !~ '^https://[A-Za-z0-9.-]+(:[0-9]+)?/[^[:space:]<>"'']*$' then return false; end if;
+    if jsonb_typeof(el->'bytes') is distinct from 'number' or (el->>'bytes') !~ '^[0-9]+$' or (el->>'bytes')::numeric <= 0 or (el->>'bytes')::numeric > 2000000000 then return false; end if;
+    if jsonb_typeof(el->'sha256') is distinct from 'string' or (el->>'sha256') !~ '^[0-9a-f]{64}$' then return false; end if;
+  end loop;
+  return true;
+end; $$;
+
+-- مجموع أحجام الملفات (يُستعمل في شرط الاعتماد: model_size_bytes يجب أن يطابقه)
+create or replace function public.voice_files_total(f jsonb)
+returns bigint language sql immutable set search_path = public, pg_temp as $$
+  select coalesce(sum((e->>'bytes')::bigint),0) from jsonb_array_elements(f) e;
+$$;
+
+-- ---------------------------------------------------------------------------
 -- 2) الأصوات
 -- ---------------------------------------------------------------------------
 create table if not exists public.voice_catalog (
@@ -89,6 +115,8 @@ create table if not exists public.voice_catalog (
   supported_devices   jsonb not null default '{}'::jsonb,    -- {"ios":"untested","android":"untested","desktop":"tested"}
   supported_browsers  jsonb not null default '{}'::jsonb,
   min_ram_mb          integer check (min_ram_mb is null or min_ram_mb >= 0),
+  engine_version      text,                                  -- إصدار المحرك الذي جرى عليه الاختبار (تغييره يُسقط اعتماد التوافق)
+  runtime_components  jsonb not null default '{}'::jsonb,    -- {"onnxruntime-web":"1.x","espeak-ng":"…"} (تغييرها يُسقط اعتماد التوافق)
 
   -- الاعتماد (ثلاثة أبواب مستقلة)
   license_verified    boolean not null default false,
@@ -112,6 +140,8 @@ create table if not exists public.voice_catalog (
 
   constraint voice_slug_chk check (slug ~ '^[a-z0-9][a-z0-9-]{2,60}$'),
   constraint voice_files_array_chk check (jsonb_typeof(files) = 'array'),
+  constraint voice_files_valid_chk check (public.voice_files_valid(files)),
+  constraint voice_runtime_obj_chk check (jsonb_typeof(runtime_components) = 'object'),
 
   -- قاعدة النشر: لا يصبح الصوت approved ولا يظهر للتاجر إلا إذا تحققت كل الشروط
   constraint voice_publish_guard check (
@@ -119,6 +149,8 @@ create table if not exists public.voice_catalog (
       license_verified and quality_approved and tech_approved
       and jsonb_array_length(files) > 0
       and model_size_bytes > 0
+      and model_size_bytes = public.voice_files_total(files)
+      and coalesce(engine_version,'') <> ''
       and coalesce(model_license,'') <> ''
       and coalesce(training_data_license,'') <> ''
       and coalesce(license_evidence,'') <> ''
@@ -159,9 +191,14 @@ declare
   uid uuid := auth.uid();
   diff jsonb := '{}'::jsonb;
   k text;
-  reset_needed boolean := false;
-  watched text[] := array['files','model_size_bytes','engine_id','model_license','training_data_license',
-                          'libs_license','license_evidence','source_url','needs_tashkeel','sample_rate'];
+  reset_all boolean := false;    -- تغيّر ما يمس الترخيص/الملفات: يسقط كل الاعتمادات
+  reset_tech boolean := false;   -- تغيّر ما يمس التوافق/المحرك/المكوّنات: يسقط اعتماد التوافق فقط
+  was_approved boolean;
+  -- يمس الترخيص والملفات
+  watched_all text[] := array['files','model_size_bytes','engine_id','model_license','training_data_license',
+                              'libs_license','license_evidence','source_url','needs_tashkeel','sample_rate'];
+  -- يمس التوافق التقني
+  watched_tech text[] := array['supported_devices','supported_browsers','min_ram_mb','engine_version','runtime_components'];
 begin
   if tg_op = 'INSERT' then
     -- صوت جديد يبدأ دائماً غير معتمد مهما أُرسل
@@ -170,6 +207,7 @@ begin
     new.quality_approved_by := null; new.quality_approved_at := null;
     new.tech_approved_by := null;    new.tech_approved_at := null;
     new.status := 'draft'; new.is_active := false;
+    new.model_version := 1;
     new.created_by := uid; new.updated_by := uid;
     insert into public.voice_catalog_audit(voice_id, slug, action, actor, changes)
       values (new.id, new.slug, 'insert', uid, to_jsonb(new) - 'files');
@@ -179,31 +217,62 @@ begin
   -- UPDATE
   new.updated_at := now(); new.updated_by := uid;
   new.created_by := old.created_by; new.created_at := old.created_at;
+  was_approved := old.status = 'approved';
 
   new.model_version := old.model_version;
   if new.files is distinct from old.files then new.model_version := old.model_version + 1; end if;
 
-  -- تغيير أي حقل مؤثر على الترخيص/الملفات يسقط الاعتماد ويوقف الصوت
-  foreach k in array watched loop
-    if to_jsonb(new) -> k is distinct from to_jsonb(old) -> k then reset_needed := true; end if;
+  foreach k in array watched_all loop
+    if to_jsonb(new) -> k is distinct from to_jsonb(old) -> k then reset_all := true; end if;
   end loop;
-  if reset_needed and (old.license_verified or old.quality_approved or old.tech_approved or old.status = 'approved') then
-    new.license_verified := false; new.quality_approved := false; new.tech_approved := false;
-    new.license_verified_by := null; new.license_verified_at := null;
-    new.quality_approved_by := null; new.quality_approved_at := null;
-    new.tech_approved_by := null;    new.tech_approved_at := null;
-    new.status := 'testing'; new.is_active := false;
-    insert into public.voice_catalog_audit(voice_id, slug, action, actor, changes)
-      values (old.id, old.slug, 'approval_reset', uid, jsonb_build_object('reason','watched field changed'));
+  foreach k in array watched_tech loop
+    if to_jsonb(new) -> k is distinct from to_jsonb(old) -> k then reset_tech := true; end if;
+  end loop;
+
+  -- (ب) ممنوع تغيير ما يؤثر على الاعتماد وقلب الاعتماد في العملية نفسها (حتى لو كان الصوت مسودة قبلها):
+  --     يُغيَّر المحتوى أولاً، ثم تُراجَع النتيجة، ثم يُمنح الاعتماد في عملية لاحقة.
+  if (reset_all or reset_tech) and (
+       (new.license_verified and not old.license_verified)
+    or (new.quality_approved and not old.quality_approved)
+    or (new.tech_approved    and not old.tech_approved)
+    or (new.status = 'approved' and old.status <> 'approved')
+    or (new.is_active and not old.is_active)) then
+    raise exception 'cannot change files/license/compatibility fields and approve in the same operation (voice %)', old.slug
+      using errcode = '23514';
   end if;
 
-  -- ختم المعتمِد والوقت عند قلب الاعتماد
-  if new.license_verified and not old.license_verified then new.license_verified_by := uid; new.license_verified_at := now();
-  elsif not new.license_verified then new.license_verified_by := null; new.license_verified_at := null; end if;
-  if new.quality_approved and not old.quality_approved then new.quality_approved_by := uid; new.quality_approved_at := now();
-  elsif not new.quality_approved then new.quality_approved_by := null; new.quality_approved_at := null; end if;
-  if new.tech_approved and not old.tech_approved then new.tech_approved_by := uid; new.tech_approved_at := now();
-  elsif not new.tech_approved then new.tech_approved_by := null; new.tech_approved_at := null; end if;
+  -- (د) تغيّر الملفات/الترخيص يسقط كل الاعتمادات؛ تغيّر التوافق/إصدار المحرك/المكوّنات يسقط اعتماد التوافق فقط
+  if reset_all and (old.license_verified or old.quality_approved or old.tech_approved or was_approved) then
+    new.license_verified := false; new.quality_approved := false; new.tech_approved := false;
+    new.status := 'testing'; new.is_active := false;
+    insert into public.voice_catalog_audit(voice_id, slug, action, actor, changes)
+      values (old.id, old.slug, 'approval_reset', uid, jsonb_build_object('reason','license/files field changed','scope','all'));
+  elsif reset_tech and (old.tech_approved or was_approved) then
+    new.tech_approved := false;
+    new.status := 'testing'; new.is_active := false;
+    insert into public.voice_catalog_audit(voice_id, slug, action, actor, changes)
+      values (old.id, old.slug, 'approval_reset', uid, jsonb_build_object('reason','compatibility/engine/runtime field changed','scope','tech'));
+  end if;
+
+  -- سحب أي اعتماد من صوت معتمد يوقفه فوراً (بدلاً من فشل القيد)
+  if old.status = 'approved' and new.status = 'approved'
+     and not (new.license_verified and new.quality_approved and new.tech_approved) then
+    new.status := 'testing'; new.is_active := false;
+  end if;
+
+  -- (أ) هوية المعتمِد ووقته لا تُحرَّران مباشرة: تُختم عند قلب الاعتماد، وتُحفظ كما هي بعده، وتُمسح عند السحب
+  if new.license_verified then
+    if old.license_verified then new.license_verified_by := old.license_verified_by; new.license_verified_at := old.license_verified_at;
+    else new.license_verified_by := uid; new.license_verified_at := now(); end if;
+  else new.license_verified_by := null; new.license_verified_at := null; end if;
+  if new.quality_approved then
+    if old.quality_approved then new.quality_approved_by := old.quality_approved_by; new.quality_approved_at := old.quality_approved_at;
+    else new.quality_approved_by := uid; new.quality_approved_at := now(); end if;
+  else new.quality_approved_by := null; new.quality_approved_at := null; end if;
+  if new.tech_approved then
+    if old.tech_approved then new.tech_approved_by := old.tech_approved_by; new.tech_approved_at := old.tech_approved_at;
+    else new.tech_approved_by := uid; new.tech_approved_at := now(); end if;
+  else new.tech_approved_by := null; new.tech_approved_at := null; end if;
 
   -- سجل الفروق (بدون ملفات كاملة)
   for k in select jsonb_object_keys(to_jsonb(new)) loop
@@ -224,18 +293,26 @@ create trigger voice_catalog_guard_trg
   before insert or update on public.voice_catalog
   for each row execute function public.voice_catalog_guard();
 
--- لا حذف فعلي للأصوات: التقاعد (status='retired') بدلاً منه
+-- لا حذف فعلي للأصوات: التقاعد (status='retired') بدلاً منه.
+-- الحذف يُلغى بـ RETURN NULL بعد تسجيل المحاولة (raise exception كان سيتراجع معه صف التدقيق نفسه).
+-- النتيجة: DELETE ينجح بصفر صفوف + تحذير، وسجل 'delete_blocked' يبقى. (التاجر لا يصل أصلاً: لا سياسة delete.)
 create or replace function public.voice_catalog_no_delete()
 returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
 begin
   insert into public.voice_catalog_audit(voice_id, slug, action, actor, changes)
     values (old.id, old.slug, 'delete_blocked', auth.uid(), '{}'::jsonb);
-  raise exception 'voice_catalog rows cannot be deleted; set status = retired';
+  raise warning 'voice_catalog rows cannot be deleted; set status = retired (attempt logged)';
+  return null;
 end;
 $$;
 drop trigger if exists voice_catalog_no_delete_trg on public.voice_catalog;
 create trigger voice_catalog_no_delete_trg before delete on public.voice_catalog
   for each row execute function public.voice_catalog_no_delete();
+create or replace function public.voice_catalog_no_truncate()
+returns trigger language plpgsql as $$ begin raise exception 'truncate is not allowed on voice tables'; end; $$;
+drop trigger if exists voice_catalog_no_truncate_trg on public.voice_catalog;
+create trigger voice_catalog_no_truncate_trg before truncate on public.voice_catalog
+  for each statement execute function public.voice_catalog_no_truncate();
 
 -- تحديث updated_at للمحركات
 create or replace function public.voice_engines_touch()
@@ -245,6 +322,21 @@ $$;
 drop trigger if exists voice_engines_touch_trg on public.voice_engines;
 create trigger voice_engines_touch_trg before update on public.voice_engines
   for each row execute function public.voice_engines_touch();
+
+-- تغيّر مواصفات المحرك (التشغيل/الذاكرة/المتصفحات/الترخيص) يُسقط اعتماد التوافق لأصواته
+create or replace function public.voice_engines_reset_voices()
+returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if new.runtime is distinct from old.runtime or new.min_ram_mb is distinct from old.min_ram_mb
+     or new.supported_browsers is distinct from old.supported_browsers or new.libs_license is distinct from old.libs_license
+     or new.code_license is distinct from old.code_license then
+    update public.voice_catalog set tech_approved = false where engine_id = new.id and tech_approved;
+  end if;
+  return new;
+end; $$;
+drop trigger if exists voice_engines_reset_voices_trg on public.voice_engines;
+create trigger voice_engines_reset_voices_trg after update on public.voice_engines
+  for each row execute function public.voice_engines_reset_voices();
 
 -- ---------------------------------------------------------------------------
 -- 5) RLS — السوبر أدمن فقط على الجداول الثلاثة
@@ -351,6 +443,10 @@ commit;
 --   drop table if exists public.voice_engines;
 --   drop function if exists public.voice_catalog_guard();
 --   drop function if exists public.voice_catalog_no_delete();
+--   drop function if exists public.voice_catalog_no_truncate();
+--   drop function if exists public.voice_engines_reset_voices();
+--   drop function if exists public.voice_files_valid(jsonb);
+--   drop function if exists public.voice_files_total(jsonb);
 --   drop function if exists public.voice_engines_touch();
 --   drop function if exists public.zahla_is_super_admin();
 -- ============================================================================

@@ -130,7 +130,11 @@ const VoicePanel = forwardRef(function VoicePanel({ lang = "ar", result, seconds
 
   useImperativeHandle(ref, () => ({
     active: () => mode !== "none" && !!voice,
-    prepare: async (audioCtx) => { try { return await render(audioCtx); } finally { setProg(null); } },
+    // release=true: بعد التوليد نُنهي عامل النموذج ونفرّغ ذاكرته قبل ريندر الفيديو (الكليبات AudioBuffer مستقلة عنه) — يخفف ضغط الذاكرة على الآيفون
+    prepare: async (audioCtx, { release = false } = {}) => {
+      try { const r = await render(audioCtx); if (release) { sessionRef.current = { slug: null, api: null }; memo.current.clear(); await unloadVoice(); } return r; }
+      finally { setProg(null); }
+    },
   }));
 
   async function listen(force = false) {

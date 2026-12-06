@@ -8,6 +8,7 @@ import { drawAdFrame, recordAdVideo, VIDEO_SECONDS } from "../../lib/studio/vide
 import { drawScene } from "../../lib/studio/scene/draw";
 import { createAudioContext } from "../../lib/studio/scene/audio";
 import VoicePanel from "./VoicePanel";
+import { exportSceneVideo } from "../../lib/studio/scene/export";
 import { recordSceneVideo, renderStill3D, diagText, loadStudioFonts, pickVideoMime, loadImage, BROWSER_FONTS } from "../../lib/studio/scene/video";
 
 /* استوديو الإعلانات المجاني: صورة بالسيرفر (بدون ذكاء اصطناعي) وفيديو في المتصفح — عربي / English */
@@ -220,7 +221,6 @@ export default function StudioPage() {
 
   async function generateVideo() {
     if (!result) return;
-    if (!pickVideoMime()) { setError(t.errVid); return; }
     setBusy("video"); setError(""); setVideo(null); setProgress(0);
     const wantVoice = !!voiceRef.current?.active?.();
     const audioCtx = music || wantVoice ? createAudioContext() : null; // يُنشأ داخل نقرة المستخدم (شرط iOS)
@@ -228,9 +228,22 @@ export default function StudioPage() {
     try {
       if (result.plan && result.cutout_url) {
         let voice = null;
-        if (wantVoice) { setVoiceMsg(lang === "en" ? "Generating voice-over locally…" : "جاري توليد التعليق الصوتي محلياً…"); voice = await voiceRef.current.prepare(audioCtx); }
-        const { blob, mime, width, height, seconds: realSec, diag } = await recordSceneVideo({ plan: result.plan, productUrl: result.cutout_url, logoUrl: result.logo_data_url || null, seconds, fps: 30, onProgress: setProgress, quality: vq, audioCtx, music, sfx: music, voice });
-        setVideo({ blob, mime, url: URL.createObjectURL(blob), info: `${diag.file || `${width}×${height}`} · ${Math.round(realSec)}${t.sec}`, diag: diagText(diag, lang === "ar"), warn: diag.engine !== "3d-webgl2" || (diag.file && !String(diag.file).startsWith(String(width))) });
+        if (wantVoice) { setVoiceMsg(lang === "en" ? "Generating voice-over locally…" : "جاري توليد التعليق الصوتي محلياً…"); voice = await voiceRef.current.prepare(audioCtx, { release: true }); }
+        const common = { plan: result.plan, productUrl: result.cutout_url, logoUrl: result.logo_data_url || null, seconds, fps: 30, onProgress: setProgress, music, sfx: music, voice };
+        let out = null, fallbackWhy = null;
+        try { out = await exportSceneVideo(common); } // المسار الأساسي: دقة ثابتة = مقاس الخطة تماماً، بلا تخفيض
+        catch (e) { if (String(e.message) === "aborted") throw e; fallbackWhy = String(e.message || e).slice(0, 80); }
+        if (!out) { // لا تخفيض صامت: نُعلم التاجر أن المسار البديل قد يعطي دقة أقل
+          if (!pickVideoMime()) { setError(t.errVid); return; }
+          setProgress(0);
+          out = await recordSceneVideo({ ...common, quality: vq, audioCtx });
+          out.diag.exportFallback = fallbackWhy;
+        }
+        const { blob, mime, width, height, seconds: realSec, diag } = out;
+        const exact = diag.mode === "webcodecs-offline";
+        const lowRes = !exact && diag.file && !String(diag.file).startsWith(String(width));
+        setVideo({ blob, mime, url: URL.createObjectURL(blob), info: `${diag.file || `${width}×${height}`} · ${Math.round(realSec)}${t.sec}`, diag: exact ? `export ${diag.file} · ${diag.engine} · ${diag.vcodec}/${diag.acodec} · ${diag.renderMs}ms · ${diag.fileMB}MB${diag.heapMB ? ` · heap ${diag.heapMB}MB` : ""}` : `${diagText(diag, lang === "ar")} · fallback: ${fallbackWhy}`, warn: !exact || diag.engine !== "3d-webgl2" || lowRes });
+        if (!exact) setError(lang === "en" ? "This device can't do full-quality export; a faster recorder was used and resolution may be lower than requested." : "هذا الجهاز لا يدعم التصدير بالجودة الكاملة، استُخدم مسجّل أسرع وقد تكون الدقة أقل من المطلوبة.");
       } else {
         if (!cutImage) { setError(t.errCut); return; }
         const cv = canvasRef.current, ctx = cv.getContext("2d");

@@ -59,7 +59,7 @@ export default function AdminVoicesPage() {
     const p = { name_ar: form.name_ar, name_en: form.name_en, lang: form.lang, gender: form.gender, engine_id: form.engine_id, dialect: String(form.dialect || "").split(",").map((x) => x.trim()).filter(Boolean), styles: String(form.styles || "").split(",").map((x) => x.trim()).filter(Boolean),
       default_speed: Number(form.default_speed), sample_rate: form.sample_rate ? Number(form.sample_rate) : null, files, needs_tashkeel: !!form.needs_tashkeel, sample_url: form.sample_url || null, source_url: form.source_url || null,
       model_license: form.model_license, training_data_license: form.training_data_license, libs_license: form.libs_license, license_evidence: form.license_evidence, notes: form.notes,
-      supported_devices: form.supported_devices, supported_browsers: form.supported_browsers, min_ram_mb: form.min_ram_mb === "" ? null : Number(form.min_ram_mb), sort_order: Number(form.sort_order) };
+      supported_devices: form.supported_devices, supported_browsers: form.supported_browsers, min_ram_mb: form.min_ram_mb === "" ? null : Number(form.min_ram_mb), engine_version: form.engine_version || null, runtime_components: JSON.parse(form.runtime_text ?? JSON.stringify(form.runtime_components || {})), sort_order: Number(form.sort_order) };
     if (includeApprovals) Object.assign(p, { license_verified: !!form.license_verified, quality_approved: !!form.quality_approved, tech_approved: !!form.tech_approved, status: form.status, is_active: !!form.is_active });
     return p;
   }
@@ -127,6 +127,8 @@ export default function AdminVoicesPage() {
           <Field label="معدل العينات (Hz)"><input style={st.input} type="number" value={v.sample_rate ?? ""} onChange={(e) => set("sample_rate", e.target.value)} /></Field>
           <Field label="ترتيب الظهور"><input style={st.input} type="number" value={v.sort_order} onChange={(e) => set("sort_order", e.target.value)} /></Field>
           <Field label="الحد الأدنى للذاكرة (MB)"><input style={st.input} type="number" value={v.min_ram_mb ?? ""} onChange={(e) => set("min_ram_mb", e.target.value)} /></Field>
+          <Field label="إصدار المحرك المُختبَر (تغييره يُسقط اعتماد التوافق)"><input style={st.input} dir="ltr" value={v.engine_version ?? ""} onChange={(e) => set("engine_version", e.target.value)} /></Field>
+          <Field label="مكوّنات التشغيل JSON (تغييرها يُسقط اعتماد التوافق)"><input style={st.input} dir="ltr" value={v.runtime_text ?? JSON.stringify(v.runtime_components || {})} onChange={(e) => set("runtime_text", e.target.value)} /></Field>
         </div>
         <label style={{ ...st.label, display: "flex", gap: 8, alignItems: "center" }}><input type="checkbox" checked={!!v.needs_tashkeel} onChange={(e) => set("needs_tashkeel", e.target.checked)} /> يحتاج تشكيلاً تلقائياً</label>
 
