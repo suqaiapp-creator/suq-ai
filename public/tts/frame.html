@@ -1,0 +1,23 @@
+<!doctype html><meta charset="utf-8"><title>tts</title>
+<script>
+// يحمّل حزمة sherpa-onnx WASM لصوت واحد من ?base=/tts/<voice>/ ويخدم طلبات postMessage { type:"speak", id, text, speed }
+const q = new URLSearchParams(location.search);
+const base = q.get("base") || "/tts/voice/", sid = +(q.get("sid") || 0);
+let tts = null;
+const post = (m, t) => parent.postMessage(m, "*", t || []);
+var Module = {
+  locateFile: (p) => base + p,
+  onRuntimeInitialized() { try { tts = createOfflineTts(Module); post({ type: "ready" }); } catch (e) { post({ type: "error", message: String(e) }); } },
+};
+const load = (src) => new Promise((ok, no) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => no(new Error("missing " + src)); document.head.appendChild(s); });
+load(base + "sherpa-onnx-tts.js").then(() => load(base + "sherpa-onnx-wasm-main-tts.js")).catch((e) => post({ type: "error", message: String(e.message) }));
+window.addEventListener("message", (e) => {
+  const d = e.data || {}; if (d.type !== "speak") return;
+  try {
+    if (!tts) throw new Error("not_ready");
+    const a = tts.generate({ text: d.text, sid, speed: d.speed || 1 });
+    const samples = new Float32Array(a.samples).buffer;
+    post({ type: "audio", id: d.id, samples, sampleRate: a.sampleRate }, [samples]);
+  } catch (err) { post({ type: "error", id: d.id, message: String(err) }); }
+});
+</script>
