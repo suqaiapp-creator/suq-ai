@@ -150,6 +150,7 @@ export async function POST(request) {
       features,
       price: priceNumber ? `${priceNumber} ${currency === "AED" ? (language === "en" ? "AED" : "د.إ") : currency}` : "",
       discount: cleanText(body?.discount, 24),
+      oldPrice: cleanText(body?.old_price, 14),
       cta: cleanText(body?.cta ?? (language === "en" ? "Order now" : "اطلبه الحين"), 24),
       shopName: cleanText(shop.name, 40),
       whatsapp: showC("whatsapp") ? cleanText(shop.whatsapp || shop.phone, 24) : "",
@@ -171,7 +172,7 @@ export async function POST(request) {
 
     // ---------- المعالجة ----------
     const { buffer: original } = await fetchImageSafely(product.image_url);
-    const cut = await cutoutProduct(original);
+    const cut = await cutoutProduct(original, { keepOriginal: body?.cut_mode === "original" });
     const logo = await loadLogo(shop);
     const luminance = await productLuminance(cut.buffer);
     const hasContact = !!(copy.whatsapp || copy.instagram || copy.location || copy.website);

@@ -17,3 +17,10 @@ macro camera moves and light/whip/zoom/wipe transitions. No OpenAI/Runway/FLUX/a
 - `next build` not runnable (no npm network). package-lock.json must be generated locally: `npm install --package-lock-only`.
 - Cutout quality still depends on the photo (white-on-white, glass, busy cloth can leave specks); `cut_uncertain` is returned.
 - Zoom depth is capped by the source photo resolution (low-res photos zoom less).
+
+## محرك 3D (studio-v3)
+- الاستوديو الآن مشهد ثلاثي الأبعاد حقيقي (WebGL2 shader مكتوب يدوياً، بدون Three.js وبدون أي مكتبة جديدة): كاميرا منظورية، أرضية/جدار/منصة، خامات إجرائية، ظل مساحي لين، انعكاس فريزنل، حبيبات 1.2% فقط.
+- يعمل على جهاز المستخدم (GPU الجهاز) — لا GPU سحابي ولا خدمة مدفوعة. السيرفر لا يملك GPU، لذلك صورة السيرفر المحفوظة في قاعدة البيانات تبقى بتصميم v2 (Canvas)، والصورة المعروضة/المحفوظة من الجهاز تكون 3D عند دعم WebGL2، وإلا تُستخدم صورة السيرفر.
+- المنتج «لوح» ثنائي الأبعاد واقف في مشهد ثلاثي الأبعاد: لا يمكن تدويره حقيقياً (لا توجد جوانب خلفية في الصورة).
+- لم يُختبر على آيفون حقيقي؛ الاختبار تم في Chrome بمحاكي GPU برمجي (SwiftShader): فيديو 1080×1080 MP4 تم تسجيله فعلاً لكن بمعدل ~12 إطار/ث بسبب المحاكاة البرمجية. على GPU حقيقي المتوقع أسرع، والجهاز البطيء ينزل تلقائياً بالدقة.
+- `cut_mode: "original"` يبقي الصورة الأصلية كاملة بلا قص.

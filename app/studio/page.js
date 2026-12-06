@@ -6,7 +6,7 @@ import { createClient } from "../../lib/supabase/client";
 import { PALETTES, FORMATS } from "../../lib/studio/themes";
 import { drawAdFrame, recordAdVideo, VIDEO_SECONDS } from "../../lib/studio/video-draw";
 import { drawScene } from "../../lib/studio/scene/draw";
-import { recordSceneVideo, loadStudioFonts, pickVideoMime, loadImage, BROWSER_FONTS } from "../../lib/studio/scene/video";
+import { recordSceneVideo, renderStill3D, loadStudioFonts, pickVideoMime, loadImage, BROWSER_FONTS } from "../../lib/studio/scene/video";
 
 /* استوديو الإعلانات المجاني: صورة بالسيرفر (بدون ذكاء اصطناعي) وفيديو في المتصفح — عربي / English */
 
@@ -21,7 +21,7 @@ const T = {
     contactTitle: "بيانات التواصل في الإعلان", cWhatsapp: "واتساب", cInstagram: "انستقرام", cLocation: "الموقع", cWebsite: "الموقع الإلكتروني",
     respTitle: "تأكيد المسؤولية", respText: "بعض معلومات المنتج غير مكتملة أو لم يتم التحقق منها بشكل كافٍ. يمكنك المتابعة بعد تأكيد مسؤوليتك عن صحة معلومات المنتج ومشروعيته.", respBtn: "☑️ أؤكد المسؤولية ويمكنني المتابعة", respOk: "✓ تم تأكيد المسؤولية، أعد إنشاء الصورة.", respBusy: "جاري الحفظ...",
     s3: "3. النصوص (اختياري، نكمّلها تلقائياً من بيانات المنتج)",
-    ph: { title: "العنوان", subtitle: "وصف قصير", f1: "ميزة 1", f2: "ميزة 2", f3: "ميزة 3", discount: "الخصم (مثال: خصم 20%)", cta: "نص الزر (اطلبه الحين)", location: "الموقع (مثال: دبي، الإمارات)" },
+    ph: { title: "العنوان", subtitle: "وصف قصير", f1: "ميزة 1", f2: "ميزة 2", f3: "ميزة 3", discount: "الخصم (خصم 20% · وفر 50 د.إ · توصيل مجاني · 1+1)", oldPrice: "السعر قبل الخصم (اختياري)", cta: "نص الزر (اطلبه الحين)", location: "الموقع (مثال: دبي، الإمارات)" },
     shopNote: "الشعار والواتساب والانستقرام تُؤخذ من بيانات المحل.",
     gen: "إنشاء الصورة (مجاناً)", genBusy: "جاري إنشاء التصميم...", result: "النتيجة",
     noCut: "ما انفصلت الخلفية تلقائياً، فعرضنا الصورة بإطار. جرّب صورة أوضح للمنتج.",
@@ -40,7 +40,7 @@ const T = {
     contactTitle: "Contact details on the ad", cWhatsapp: "WhatsApp", cInstagram: "Instagram", cLocation: "Location", cWebsite: "Website",
     respTitle: "Responsibility confirmation", respText: "Some product information is incomplete or not fully verified. You can continue after confirming you are responsible for the accuracy and legality of the product information.", respBtn: "☑️ I confirm responsibility and want to continue", respOk: "✓ Responsibility confirmed. Create the image again.", respBusy: "Saving...",
     s3: "3. Text (optional — auto-filled from the product)",
-    ph: { title: "Headline", subtitle: "Short description", f1: "Feature 1", f2: "Feature 2", f3: "Feature 3", discount: "Discount (e.g. 20% OFF)", cta: "Button text (Order now)", location: "Location (e.g. Dubai, UAE)" },
+    ph: { title: "Headline", subtitle: "Short description", f1: "Feature 1", f2: "Feature 2", f3: "Feature 3", discount: "Discount (20% OFF · Save AED 50 · Free delivery · 1+1)", oldPrice: "Price before discount (optional)", cta: "Button text (Order now)", location: "Location (e.g. Dubai, UAE)" },
     shopNote: "Logo, WhatsApp and Instagram come from your shop details.",
     gen: "Create image (free)", genBusy: "Creating design...", result: "Result",
     noCut: "The background could not be removed automatically, so the photo is shown in a frame. Try a clearer product photo.",
@@ -98,6 +98,7 @@ export default function StudioPage() {
   const [productId, setProductId] = useState("");
   const [format, setFormat] = useState("1:1");
   const [layout, setLayout] = useState("auto");
+  const [keepOrig, setKeepOrig] = useState(false);
   const [seconds, setSeconds] = useState(5);
   const [progress, setProgress] = useState(0);
   const assetsRef = useRef(null);
@@ -106,10 +107,11 @@ export default function StudioPage() {
   const [respDone, setRespDone] = useState(false);
   const [userId, setUserId] = useState(null);
   const [shopId, setShopId] = useState(null);
-  const [f, setF] = useState({ title: "", subtitle: "", f1: "", f2: "", f3: "", discount: "", cta: "", location: "" });
+  const [f, setF] = useState({ title: "", subtitle: "", f1: "", f2: "", f3: "", discount: "", oldPrice: "", cta: "", location: "" });
   const [busy, setBusy] = useState("");
   const [result, setResult] = useState(null);
   const [cutImage, setCutImage] = useState(null);
+  const [still3d, setStill3d] = useState(null);
   const [video, setVideo] = useState(null); // {blob, mime, url}
   const t = T[lang];
 
@@ -150,7 +152,7 @@ export default function StudioPage() {
     try {
       const res = await fetch("/api/studio/render", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ product_id: productId, format, ...(layout !== "auto" ? { composition: layout } : {}), language: lang, contact, title: f.title, subtitle: f.subtitle, features: [f.f1, f.f2, f.f3], discount: f.discount, ...(f.cta.trim() ? { cta: f.cta } : {}), location: f.location }),
+        body: JSON.stringify({ product_id: productId, format, ...(layout !== "auto" ? { composition: layout } : {}), language: lang, contact, title: f.title, subtitle: f.subtitle, features: [f.f1, f.f2, f.f3], discount: f.discount, old_price: f.oldPrice, ...(keepOrig ? { cut_mode: "original" } : {}), ...(f.cta.trim() ? { cta: f.cta } : {}), location: f.location }),
       });
       const data = await res.json();
       if (res.status === 409 && data.code === "RESPONSIBILITY_ACCEPTANCE_REQUIRED") { setNeedResp(true); setRespDone(false); return; }
@@ -166,6 +168,15 @@ export default function StudioPage() {
       }
     } catch (e) { setError(e.message); } finally { setBusy(""); }
   }
+
+  // الصورة الثابتة بمحرك 3D (على جهاز المستخدم): بديلها صورة السيرفر
+  useEffect(() => {
+    setStill3d(null);
+    if (!result?.plan || !cutImage) return;
+    let off = false;
+    renderStill3D({ plan: result.plan, productImage: cutImage, logoUrl: result.logo_data_url || null }).then((r) => { if (!off && r) setStill3d(r); });
+    return () => { off = true; };
+  }, [result, cutImage]);
 
   const frameArgs = () => ({ palette: result.palette, layout: result.layout, format: result.format, language: result.language || "ar", copy: result.copy, image: cutImage });
 
@@ -233,7 +244,7 @@ export default function StudioPage() {
   }
 
   async function saveImage() {
-    try { await shareOrSave(await (await fetch(result.image_url)).blob(), "suq-ad.png", "image/png"); }
+    try { await shareOrSave(still3d?.blob || (await (await fetch(result.image_url)).blob()), "suq-ad.png", "image/png"); }
     catch { window.open(result.image_url, "_blank", "noopener"); }
   }
   const saveVideo = () => video && shareOrSave(video.blob, `suq-ad.${video.mime.includes("mp4") ? "mp4" : "webm"}`, video.mime);
@@ -266,6 +277,7 @@ export default function StudioPage() {
         <h2 style={S.h2}>{t.s2}</h2>
         <div style={S.seg}>{Object.keys(FORMATS).map((k) => <button key={k} onClick={() => setFormat(k)} style={segBtn(format === k)}>{k === "1:1" ? t.f11 : k === "4:5" ? t.f45 : t.f916}</button>)}</div>
         <div style={{ ...S.seg, marginTop: 8, flexWrap: "wrap" }}>{["auto", "hero", "behind", "split"].map((k) => <button key={k} onClick={() => setLayout(k)} style={{ ...segBtn(layout === k), minWidth: 72 }}>{t[k]}</button>)}</div>
+        <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 10, fontSize: 13.5, color: "#4a4270" }}><input type="checkbox" checked={keepOrig} onChange={(e) => setKeepOrig(e.target.checked)} /> {lang === "en" ? "Keep the original photo (no cutout)" : "إبقاء الصورة الأصلية كاملة (بدون قص)"}</label>
         <p style={{ fontSize: 12, color: "#6d6590", margin: "8px 0 0" }}>{t.autoNote}</p>
       </div>
 
@@ -274,6 +286,7 @@ export default function StudioPage() {
         <input style={S.input} placeholder={t.ph.title} value={f.title} onChange={set("title")} maxLength={70} />
         <input style={S.input} placeholder={t.ph.subtitle} value={f.subtitle} onChange={set("subtitle")} maxLength={90} />
         <input style={S.input} placeholder={t.ph.f1} value={f.f1} onChange={set("f1")} maxLength={24} />
+          <input style={S.input} placeholder={t.ph.oldPrice} value={f.oldPrice} onChange={set("oldPrice")} maxLength={14} />
         <input style={S.input} placeholder={t.ph.f2} value={f.f2} onChange={set("f2")} maxLength={24} />
         <input style={S.input} placeholder={t.ph.f3} value={f.f3} onChange={set("f3")} maxLength={24} />
         <div style={S.row2}>
@@ -306,7 +319,7 @@ export default function StudioPage() {
         <div style={S.card}>
           <h2 style={S.h2}>{t.result}</h2>
           {!result.cutout_processed && <p style={{ fontSize: 13, color: "#8a5a00", background: "#fff4d6", padding: 8, borderRadius: 10 }}>{t.noCut}</p>}
-          <img alt={t.alt} src={result.image_url} style={{ width: "100%", borderRadius: 12 }} />
+          <img alt={t.alt} src={still3d?.url || result.image_url} style={{ width: "100%", borderRadius: 12 }} />
           <button style={S.btn} onClick={saveImage}>{t.saveImg}</button>
           <button style={{ ...S.btn, ...S.alt, opacity: busy ? 0.6 : 1 }} disabled={!!busy} onClick={generateImage}>{busy === "image" ? t.genBusy : t.reroll}</button>
 
