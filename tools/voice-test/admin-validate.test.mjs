@@ -1,0 +1,18 @@
+import { validateVoiceInput, validateFiles, validateSlug, validateEngineInput } from '../../lib/studio/voice/admin-validate.js';
+const t=(n,ok)=>console.log(ok?'OK  ':'FAIL',n);
+const good={name_ar:'ص',name_en:'v',lang:'ar',gender:'female',engine_id:'piper-ort',files:[{role:'model',url:'https://huggingface.co/x',bytes:10,sha256:'a'.repeat(64)}]};
+let r=validateVoiceInput(good); t('valid create + size computed', r.value?.model_size_bytes===10);
+t('rejects http url', !!validateFiles([{role:'model',url:'http://x.com/a',bytes:1,sha256:'a'.repeat(64)}]).error);
+t('rejects javascript: url', !!validateFiles([{role:'model',url:'javascript:alert(1)',bytes:1,sha256:'a'.repeat(64)}]).error);
+t('rejects short sha', !!validateFiles([{role:'model',url:'https://a.com/x',bytes:1,sha256:'abc'}]).error);
+t('rejects bad lang', !!validateVoiceInput({...good,lang:'fr'}).error);
+t('rejects speed 3', !!validateVoiceInput({...good,default_speed:3}).error);
+t('sample_url local ok', validateVoiceInput({sample_url:'/tts/samples/a.mp3'},{partial:true}).value?.sample_url==='/tts/samples/a.mp3');
+t('sample_url traversal rejected', !!validateVoiceInput({sample_url:'/tts/samples/../../etc'},{partial:true}).error);
+t('unknown fields dropped', !('evil' in validateVoiceInput({...good,evil:1}).value));
+t('partial status invalid', !!validateVoiceInput({status:'live'},{partial:true}).error);
+t('device state validated', !!validateVoiceInput({supported_devices:{ios:'maybe'}},{partial:true}).error);
+t('slug', validateSlug('en-us-joe-piper') && !validateSlug('Bad Slug') && !validateSlug('a'));
+t('engine enabled', validateEngineInput({enabled:true}).value.enabled===true);
+t('missing required (create)', !!validateVoiceInput({name_ar:'x'}).error);
+t('bidi chars stripped', validateVoiceInput({name_ar:'a‮b'},{partial:true}).value.name_ar==='ab');
