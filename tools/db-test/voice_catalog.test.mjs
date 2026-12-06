@@ -44,3 +44,10 @@ await db.exec(`reset role; set role anon;`);
 await t('anon view (must fail)', async()=> (await q(`select * from voice_catalog_public`)));
 await db.exec(`reset role;`);
 await t('engine disabled hides voices', async()=>{ await db.exec(`update voice_engines set enabled=false where id='piper-ort'`); return (await q(`select count(*)::int c from voice_catalog_public`))[0].c; });
+
+// إصدارات النماذج: تغيير files يزيد model_version ويسقط الاعتماد
+await db.exec(`update voice_engines set enabled=true where id='piper-ort'`);
+await t('model_version starts at 1', async()=> (await q(`select model_version v from voice_catalog where slug='en-us-joe-piper'`))[0].v);
+await t('files change bumps version + resets approval', async()=>{ await db.exec(`update voice_catalog set files = jsonb_set(files,'{0,sha256}','"${'b'.repeat(64)}"') where slug='en-us-joe-piper'`); return (await q(`select model_version v,status,is_active from voice_catalog where slug='en-us-joe-piper'`))[0]; });
+await t('non-file change keeps version', async()=>{ await db.exec(`update voice_catalog set sort_order=77 where slug='en-us-joe-piper'`); return (await q(`select model_version v from voice_catalog where slug='en-us-joe-piper'`))[0].v; });
+// إعادة تشغيل شقّ السياسات (idempotent) لا يجب أن يفشل — يُختبر خارج هذا الملف بإعادة تنفيذ الـ migration

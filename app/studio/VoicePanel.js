@@ -9,7 +9,7 @@ import { buildVoiceScript } from "../../lib/studio/voice/script";
 import { renderVoiceover } from "../../lib/studio/voice/plan";
 import { loadVoiceCatalog, DIALECT_LABEL, scriptDialect } from "../../lib/studio/voice/catalog";
 import { createVoiceSession, unloadVoice, isRunnable } from "../../lib/studio/voice/engines";
-import { cachedState, deleteVoiceFiles, fmtMB, voiceBytes } from "../../lib/studio/voice/engines/store";
+import { cachedState, deleteVoiceFiles, fmtMB, voiceBytes, pruneStaleFiles } from "../../lib/studio/voice/engines/store";
 import { checkVoiceDevice, reasonText } from "../../lib/studio/voice/engines/device";
 import { createAudioContext } from "../../lib/studio/scene/audio";
 
@@ -67,7 +67,7 @@ const VoicePanel = forwardRef(function VoicePanel({ lang = "ar", result, seconds
   const audioRef = useRef(null);
   const [playing, setPlaying] = useState("");
 
-  useEffect(() => { loadVoiceCatalog().then(setCatalog); }, []);
+  useEffect(() => { loadVoiceCatalog().then((c) => { setCatalog(c); if (c.catalog !== "unavailable") pruneStaleFiles(c.voices).catch(() => {}); }); }, []);
   useEffect(() => () => { audioRef.current?.pause(); unloadVoice(); }, []);
 
   const vLang = mode === "none" ? null : mode;

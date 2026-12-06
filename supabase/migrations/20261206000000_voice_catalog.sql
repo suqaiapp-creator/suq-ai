@@ -73,6 +73,7 @@ create table if not exists public.voice_catalog (
   -- [{"role":"model","url":"https://…","bytes":63516686,"sha256":"…64 hex…"}, …]
   files               jsonb not null default '[]'::jsonb,
   model_size_bytes    bigint not null default 0 check (model_size_bytes >= 0),
+  model_version       integer not null default 1 check (model_version >= 1),  -- يزيد تلقائياً عند تغيير الملفات؛ الجهاز يعيد التنزيل ويحذف القديم
   needs_tashkeel      boolean not null default false,        -- يحتاج تشكيلاً تلقائياً (Nabra)
   sample_url          text,                                  -- عينة صوتية قصيرة للتاجر (يُحمَّل بدون تنزيل النموذج)
 
@@ -179,6 +180,9 @@ begin
   new.updated_at := now(); new.updated_by := uid;
   new.created_by := old.created_by; new.created_at := old.created_at;
 
+  new.model_version := old.model_version;
+  if new.files is distinct from old.files then new.model_version := old.model_version + 1; end if;
+
   -- تغيير أي حقل مؤثر على الترخيص/الملفات يسقط الاعتماد ويوقف الصوت
   foreach k in array watched loop
     if to_jsonb(new) -> k is distinct from to_jsonb(old) -> k then reset_needed := true; end if;
@@ -255,15 +259,22 @@ grant select, insert, update on public.voice_catalog  to authenticated;
 grant select on public.voice_catalog_audit            to authenticated;
 
 drop policy if exists voice_engines_admin_all on public.voice_engines;
+drop policy if exists voice_engines_admin_select on public.voice_engines;
 create policy voice_engines_admin_select on public.voice_engines for select to authenticated using (public.zahla_is_super_admin());
+drop policy if exists voice_engines_admin_insert on public.voice_engines;
 create policy voice_engines_admin_insert on public.voice_engines for insert to authenticated with check (public.zahla_is_super_admin());
+drop policy if exists voice_engines_admin_update on public.voice_engines;
 create policy voice_engines_admin_update on public.voice_engines for update to authenticated using (public.zahla_is_super_admin()) with check (public.zahla_is_super_admin());
 
+drop policy if exists voice_catalog_admin_select on public.voice_catalog;
 create policy voice_catalog_admin_select on public.voice_catalog for select to authenticated using (public.zahla_is_super_admin());
+drop policy if exists voice_catalog_admin_insert on public.voice_catalog;
 create policy voice_catalog_admin_insert on public.voice_catalog for insert to authenticated with check (public.zahla_is_super_admin());
+drop policy if exists voice_catalog_admin_update on public.voice_catalog;
 create policy voice_catalog_admin_update on public.voice_catalog for update to authenticated using (public.zahla_is_super_admin()) with check (public.zahla_is_super_admin());
 -- لا سياسة delete عمداً.
 
+drop policy if exists voice_audit_admin_select on public.voice_catalog_audit;
 create policy voice_audit_admin_select on public.voice_catalog_audit for select to authenticated using (public.zahla_is_super_admin());
 -- لا سياسة insert/update/delete: الكتابة من الـ trigger فقط (security definer).
 
@@ -275,7 +286,7 @@ create or replace view public.voice_catalog_public
 with (security_invoker = false) as
 select
   v.slug, v.name_ar, v.name_en, v.lang, v.dialect, v.gender, v.engine_id,
-  v.styles, v.default_speed, v.sample_rate, v.files, v.model_size_bytes,
+  v.styles, v.default_speed, v.sample_rate, v.files, v.model_size_bytes, v.model_version,
   v.needs_tashkeel, v.sample_url, v.supported_devices, v.supported_browsers,
   v.min_ram_mb, v.sort_order
 from public.voice_catalog v
