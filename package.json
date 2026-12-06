@@ -3,20 +3,23 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
-    "build": "npm run prepare:birefnet && next build",
+    "dev": "npm run prepare:voice && next dev",
+    "build": "npm run prepare:birefnet && npm run prepare:voice && next build",
     "start": "next start",
-    "prepare:birefnet": "node scripts/prepare-birefnet.mjs"
+    "prepare:birefnet": "node scripts/prepare-birefnet.mjs",
+    "prepare:voice": "node scripts/prepare-voice-assets.mjs"
   },
   "dependencies": {
-    "next": "15.5.29",
-    "react": "19.2.0",
-    "react-dom": "19.2.0",
+    "@diffusionstudio/piper-wasm": "1.0.0",
     "@napi-rs/canvas": "^0.1.80",
     "@supabase/ssr": "^0.7.0",
     "@supabase/supabase-js": "^2.57.0",
+    "next": "15.5.29",
     "onnxruntime-node": "1.31.1",
+    "onnxruntime-web": "1.23.0",
     "openai": "^6.9.0",
+    "react": "19.2.0",
+    "react-dom": "19.2.0",
     "server-only": "^0.0.1",
     "sharp": "^0.34.5"
   }
