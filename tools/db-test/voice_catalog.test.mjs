@@ -12,7 +12,7 @@ await db.exec(`
  insert into auth.users values ('11111111-1111-1111-1111-111111111111'),('22222222-2222-2222-2222-222222222222');
  insert into public.profiles values ('11111111-1111-1111-1111-111111111111',true,'active'),('22222222-2222-2222-2222-222222222222',false,'active');
 `);
-const sql = fs.readFileSync('../../supabase/migrations/20261206000000_voice_catalog.sql','utf8');
+const sql = fs.readFileSync(new URL('../../supabase/migrations/20261206000000_voice_catalog.sql', import.meta.url),'utf8');
 await db.exec(sql);
 const q = async (s)=> (await db.query(s)).rows;
 console.log('seed', await q(`select slug,status,is_active,license_verified from voice_catalog order by sort_order`));
