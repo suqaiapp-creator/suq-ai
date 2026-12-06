@@ -6,7 +6,8 @@ import { createClient } from "../../lib/supabase/client";
 import { PALETTES, FORMATS } from "../../lib/studio/themes";
 import { drawAdFrame, recordAdVideo, VIDEO_SECONDS } from "../../lib/studio/video-draw";
 import { drawScene } from "../../lib/studio/scene/draw";
-import { recordSceneVideo, renderStill3D, loadStudioFonts, pickVideoMime, loadImage, BROWSER_FONTS } from "../../lib/studio/scene/video";
+import { createAudioContext } from "../../lib/studio/scene/audio";
+import { recordSceneVideo, renderStill3D, diagText, loadStudioFonts, pickVideoMime, loadImage, BROWSER_FONTS } from "../../lib/studio/scene/video";
 
 /* استوديو الإعلانات المجاني: صورة بالسيرفر (بدون ذكاء اصطناعي) وفيديو في المتصفح — عربي / English */
 
@@ -112,6 +113,8 @@ export default function StudioPage() {
   const [result, setResult] = useState(null);
   const [cutImage, setCutImage] = useState(null);
   const [still3d, setStill3d] = useState(null);
+  const [vq, setVq] = useState("auto");
+  const [music, setMusic] = useState(false);
   const [video, setVideo] = useState(null); // {blob, mime, url}
   const t = T[lang];
 
@@ -216,11 +219,12 @@ export default function StudioPage() {
     if (!result) return;
     if (!pickVideoMime()) { setError(t.errVid); return; }
     setBusy("video"); setError(""); setVideo(null); setProgress(0);
+    const audioCtx = music ? createAudioContext() : null; // يُنشأ داخل نقرة المستخدم (شرط iOS)
     cancelAnimationFrame(rafRef.current);
     try {
       if (result.plan && result.cutout_url) {
-        const { blob, mime, width, height, seconds: realSec } = await recordSceneVideo({ plan: result.plan, productUrl: result.cutout_url, logoUrl: result.logo_data_url || null, seconds, fps: 30, onProgress: setProgress });
-        setVideo({ blob, mime, url: URL.createObjectURL(blob), info: `${width}×${height} · ${Math.round(realSec)}${t.sec}` });
+        const { blob, mime, width, height, seconds: realSec, diag } = await recordSceneVideo({ plan: result.plan, productUrl: result.cutout_url, logoUrl: result.logo_data_url || null, seconds, fps: 30, onProgress: setProgress, quality: vq, audioCtx, music, sfx: music });
+        setVideo({ blob, mime, url: URL.createObjectURL(blob), info: `${diag.file || `${width}×${height}`} · ${Math.round(realSec)}${t.sec}`, diag: diagText(diag, lang === "ar"), warn: diag.engine !== "3d-webgl2" || (diag.file && !String(diag.file).startsWith(String(width))) });
       } else {
         if (!cutImage) { setError(t.errCut); return; }
         const cv = canvasRef.current, ctx = cv.getContext("2d");
@@ -320,6 +324,7 @@ export default function StudioPage() {
           <h2 style={S.h2}>{t.result}</h2>
           {!result.cutout_processed && <p style={{ fontSize: 13, color: "#8a5a00", background: "#fff4d6", padding: 8, borderRadius: 10 }}>{t.noCut}</p>}
           <img alt={t.alt} src={still3d?.url || result.image_url} style={{ width: "100%", borderRadius: 12 }} />
+          <p style={{ fontSize: 11, margin: "4px 0 0", textAlign: "center", color: still3d?.url ? "#6d6590" : "#b3261e", wordBreak: "break-word" }} dir="ltr">{still3d?.url ? `3D · WebGL2 · GPU: ${still3d.gpu || "?"} · ${still3d.width}×${still3d.height}` : still3d?.fallback ? `${lang === "en" ? "⚠ fallback server image" : "⚠ صورة السيرفر الاحتياطية"} · ${still3d.reason}` : (lang === "en" ? "rendering 3D…" : "جاري التصيير ثلاثي الأبعاد…")} · {result.engine || ""}</p>
           <button style={S.btn} onClick={saveImage}>{t.saveImg}</button>
           <button style={{ ...S.btn, ...S.alt, opacity: busy ? 0.6 : 1 }} disabled={!!busy} onClick={generateImage}>{busy === "image" ? t.genBusy : t.reroll}</button>
 
@@ -332,9 +337,15 @@ export default function StudioPage() {
               : <canvas ref={canvasRef} style={{ maxWidth: "100%", maxHeight: "60vh", borderRadius: 8 }} />}
           </div>
           {video?.info && <p style={{ fontSize: 12, color: "#6d6590", margin: "6px 0 0", textAlign: "center" }} dir="ltr">{video.info}</p>}
+          {video?.diag && <p style={{ fontSize: 11, color: video.warn ? "#b3261e" : "#6d6590", margin: "4px 0 0", textAlign: "center", wordBreak: "break-word" }} dir="ltr">{video.diag}</p>}
           {video
             ? <button style={S.btn} onClick={saveVideo}>{t.saveVid}</button>
-            : <button style={{ ...S.btn, ...S.alt, opacity: busy ? 0.6 : 1 }} disabled={!!busy} onClick={generateVideo}>{busy === "video" ? `${t.mkBusy} ${Math.round(progress * 100)}%` : t.mkVideo}</button>}
+            : <>
+              <div style={{ ...S.seg, marginTop: 8 }}>{[["auto", lang === "en" ? "Auto" : "تلقائي"], ["1080", "1080p"]].map(([k, l]) => <button key={k} onClick={() => setVq(k)} style={segBtn(vq === k)}>{l}</button>)}</div>
+        <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8, fontSize: 13.5, color: "#4a4270" }}><input type="checkbox" checked={music} onChange={(e) => setMusic(e.target.checked)} /> {lang === "en" ? "Music + sound effects (generated in-app, royalty-free)" : "موسيقى وتأثيرات صوتية (مولّدة داخل التطبيق، بلا حقوق)"}</label>
+        
+              <button style={{ ...S.btn, ...S.alt, opacity: busy ? 0.6 : 1 }} disabled={!!busy} onClick={generateVideo}>{busy === "video" ? `${t.mkBusy} ${Math.round(progress * 100)}%` : t.mkVideo}</button>
+            </>}
           <p style={{ fontSize: 12, color: "#6d6590", margin: "8px 0 0" }}>{t.vidNote}</p>
         </div>
       )}
