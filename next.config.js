@@ -1,5 +1,8 @@
 /** @type {import('next').NextConfig} */
 
+// Keep experimental model assets out of deployments while the lab is disabled.
+const birefnetEnabled = process.env.ZAHLA_BIREFNET_LAB_ENABLED === "1";
+
 const nextConfig = {
 
   reactStrictMode: true,
@@ -32,11 +35,19 @@ const nextConfig = {
     ],
 
     "/api/templates/birefnet-lab": [
-      "./lib/templates/models/birefnet-lite-512/model.onnx",
-      "./lib/templates/models/birefnet-lite-512/LICENSE",
+      ...(birefnetEnabled ? [
+        "./lib/templates/models/birefnet-lite-512/model.onnx",
+        "./lib/templates/models/birefnet-lite-512/LICENSE",
+      ] : []),
       "./node_modules/onnxruntime-node/bin/napi-v3/linux/x64/**/*",
     ],
   },
+
+  ...(birefnetEnabled ? {} : {
+    outputFileTracingExcludes: {
+      "/*": ["./lib/templates/models/birefnet-lite-512/**/*"],
+    },
+  }),
 
 };
 
