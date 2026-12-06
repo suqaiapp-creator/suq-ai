@@ -1,0 +1,17 @@
+<script src="ort.min.js"></script><body><script>
+ort.env.wasm.wasmPaths='/'; ort.env.wasm.numThreads=1;
+window.run=async function(){
+ const ids=await (await fetch('ids.json')).json(); const R={};
+ async function go(name,url,mk){
+  const r={}; try{
+   let t=performance.now(); const buf=new Uint8Array(await (await fetch(url)).arrayBuffer());
+   const s=await ort.InferenceSession.create(buf,{executionProviders:['wasm']}); r.load_ms=Math.round(performance.now()-t);
+   r.times=[]; r.dur=[];
+   for(let i=0;i<5;i++){ t=performance.now(); const o=await s.run(mk(i)); r.times.push(Math.round(performance.now()-t)); const a=o[Object.keys(o)[0]].data; r.dur.push(+(a.length/(name=='piper'?22050:24000)).toFixed(2)); }
+   r.heap_mb=Math.round((performance.memory?performance.memory.usedJSHeapSize:0)/1e6);
+  }catch(e){r.error=String(e).slice(0,300)} R[name]=r;}
+ await go('piper','piper.onnx',i=>{const p=ids.piper[i];return {input:new ort.Tensor('int64',BigInt64Array.from(p,BigInt),[1,p.length]),input_lengths:new ort.Tensor('int64',BigInt64Array.from([BigInt(p.length)]),[1]),scales:new ort.Tensor('float32',Float32Array.from([0.667,1,0.8]),[3])}});
+ for(const [n,u] of [['nabra_fp16','nabra16.onnx'],['nabra_fp32','nabra32.onnx']])
+  await go(n,u,i=>{const p=ids.nabra[i];return {input_ids:new ort.Tensor('int64',BigInt64Array.from(p.ids,BigInt),[1,p.ids.length]),style:new ort.Tensor('float32',Float32Array.from(p.style),[1,256]),speed:new ort.Tensor('float32',Float32Array.from([1]),[1])}});
+ return R;}
+</script>

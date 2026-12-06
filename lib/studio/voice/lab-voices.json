@@ -1,0 +1,193 @@
+[
+ {
+  "slug": "ar-emirati-female-piper",
+  "name_ar": "إماراتي نسائي",
+  "name_en": "Emirati (female)",
+  "lang": "ar",
+  "dialect": [
+   "gulf",
+   "emirati"
+  ],
+  "gender": "female",
+  "engine_id": "piper-ort",
+  "styles": [],
+  "default_speed": 1.0,
+  "sample_rate": 22050,
+  "files": [
+   {
+    "role": "model",
+    "url": "https://huggingface.co/vadimbelsky/arabic-emirati-female-piper/resolve/main/arabic-emirati-female-model.onnx",
+    "bytes": 63516686,
+    "sha256": "1578a9b27d01a0626227225b148179628b770607dd61bdbbc41865bd399106b1"
+   },
+   {
+    "role": "config",
+    "url": "https://huggingface.co/vadimbelsky/arabic-emirati-female-piper/resolve/main/arabic-emirati-female-model.onnx.json",
+    "bytes": 7076,
+    "sha256": "fe31710d91b1d3f7022cc2396d34ad8e2d22cd424cd861409f8c916b86f35049"
+   }
+  ],
+  "model_size_bytes": 63523762,
+  "needs_tashkeel": false,
+  "sample_url": "/tts/samples/ar-emirati-female-piper.mp3",
+  "supported_devices": {
+   "desktop": "tested",
+   "ios": "untested",
+   "android": "untested"
+  },
+  "supported_browsers": {
+   "chrome": "tested"
+  },
+  "min_ram_mb": 1500,
+  "sort_order": 10,
+  "status": "draft",
+  "lab": true
+ },
+ {
+  "slug": "ar-msa-nabra",
+  "name_ar": "عربي فصيح",
+  "name_en": "Arabic MSA",
+  "lang": "ar",
+  "dialect": [
+   "msa"
+  ],
+  "gender": "female",
+  "engine_id": "nabra-ort",
+  "styles": [],
+  "default_speed": 1.0,
+  "sample_rate": 24000,
+  "files": [
+   {
+    "role": "model",
+    "url": "https://huggingface.co/oddadmix/Nabra-7M-Distill-ONNX/resolve/main/onnx/model_fp16.onnx",
+    "bytes": 15969086,
+    "sha256": "cafb38ee0d39629c1e228fd7f120bb8dbec896342880f3ac8318cfc10e3f19ff"
+   },
+   {
+    "role": "voice",
+    "url": "https://huggingface.co/oddadmix/Nabra-7M-Distill-ONNX/resolve/main/voices/af_msa.bin",
+    "bytes": 522240,
+    "sha256": "129d447a7c9bdce1d5b6cb5ecb789bbfd9f427b7775131a97dfa5638583b3b92"
+   },
+   {
+    "role": "config",
+    "url": "https://huggingface.co/oddadmix/Nabra-7M-Distill-ONNX/resolve/main/config.json",
+    "bytes": 2155,
+    "sha256": "4e203206481813c0d3cb9e1b8c308d54c10f9e416dd6931036deb2c7e03b241e"
+   },
+   {
+    "role": "tashkeel",
+    "url": "https://huggingface.co/ichkil/ichkil/resolve/main/model.onnx",
+    "bytes": 22284311,
+    "sha256": "9779e1aca89cebc77a9b92037b7d700c422cdf6c3774d4883f4652f641f3f705"
+   },
+   {
+    "role": "tashkeel_config",
+    "url": "https://huggingface.co/ichkil/ichkil/resolve/main/config.json",
+    "bytes": 3060,
+    "sha256": "3d2621240e612d86cc483edeb84340f681b626b52eb992435e61b43e2b26731d"
+   }
+  ],
+  "model_size_bytes": 38780852,
+  "needs_tashkeel": true,
+  "sample_url": "/tts/samples/ar-msa-nabra.mp3",
+  "supported_devices": {
+   "desktop": "tested",
+   "ios": "untested",
+   "android": "untested"
+  },
+  "supported_browsers": {
+   "chrome": "tested"
+  },
+  "min_ram_mb": 1500,
+  "sort_order": 20,
+  "status": "draft",
+  "lab": true
+ },
+ {
+  "slug": "en-us-kristin-piper",
+  "name_ar": "إنجليزي نسائي (Kristin)",
+  "name_en": "English female (Kristin)",
+  "lang": "en",
+  "dialect": [
+   "en-us"
+  ],
+  "gender": "female",
+  "engine_id": "piper-ort",
+  "styles": [],
+  "default_speed": 1.0,
+  "sample_rate": 22050,
+  "files": [
+   {
+    "role": "model",
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/kristin/medium/en_US-kristin-medium.onnx",
+    "bytes": 63531379,
+    "sha256": "5849957f929cbf720c258f8458692d6103fff2f0e3d3b19c8259474bb06a18d4"
+   },
+   {
+    "role": "config",
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/kristin/medium/en_US-kristin-medium.onnx.json",
+    "bytes": 4968,
+    "sha256": "5681426d4aead22195de70531eeeeddb46493cfaffc5764b2ea3db73428b651c"
+   }
+  ],
+  "model_size_bytes": 63536347,
+  "needs_tashkeel": false,
+  "sample_url": "/tts/samples/en-us-kristin-piper.mp3",
+  "supported_devices": {
+   "desktop": "tested",
+   "ios": "untested",
+   "android": "untested"
+  },
+  "supported_browsers": {
+   "chrome": "tested"
+  },
+  "min_ram_mb": 1500,
+  "sort_order": 30,
+  "status": "draft",
+  "lab": true
+ },
+ {
+  "slug": "en-us-joe-piper",
+  "name_ar": "إنجليزي رجالي (Joe)",
+  "name_en": "English male (Joe)",
+  "lang": "en",
+  "dialect": [
+   "en-us"
+  ],
+  "gender": "male",
+  "engine_id": "piper-ort",
+  "styles": [],
+  "default_speed": 1.0,
+  "sample_rate": 22050,
+  "files": [
+   {
+    "role": "model",
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/joe/medium/en_US-joe-medium.onnx",
+    "bytes": 63221984,
+    "sha256": "abf4b998e34045cbd00eaf050de2de620f81ded6eb8b85a24b022a1c2b3f08d2"
+   },
+   {
+    "role": "config",
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/joe/medium/en_US-joe-medium.onnx.json",
+    "bytes": 6284,
+    "sha256": "9b91a652090ffa8a49e36569afa9acc8ead2b3a22a950e8e6ca11914f3e85d56"
+   }
+  ],
+  "model_size_bytes": 63228268,
+  "needs_tashkeel": false,
+  "sample_url": "/tts/samples/en-us-joe-piper.mp3",
+  "supported_devices": {
+   "desktop": "tested",
+   "ios": "untested",
+   "android": "untested"
+  },
+  "supported_browsers": {
+   "chrome": "tested"
+  },
+  "min_ram_mb": 1500,
+  "sort_order": 40,
+  "status": "draft",
+  "lab": true
+ }
+]

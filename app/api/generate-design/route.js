@@ -1,3 +1,4 @@
+import { fetchGeneratedImage } from "../../../lib/security/safe-url";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
@@ -6,6 +7,8 @@ import { cookies } from "next/headers";
 import { buildDesignPrompt } from "../../../lib/design-generator";
 import { generateDesignImage } from "../../../lib/image-generator";
 import { logAIUsage } from "../../../lib/ai-usage";
+import { rateLimit, tooManyRequests } from "../../../lib/security/rate-limit";
+import { lazyClient } from "../../../lib/security/lazy-client";
 
 export const runtime = "nodejs";
 
@@ -13,10 +16,10 @@ export const runtime = "nodejs";
 // Supabase
 // =========================================================
 
-const supabaseAdmin = createClient(
+const supabaseAdmin = lazyClient(() => createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL,
   process.env.SUPABASE_SERVICE_ROLE_KEY
-);
+));
 
 // =========================================================
 // Auth client
@@ -381,6 +384,12 @@ export async function POST(request) {
     }
 
     user = authenticatedUser;
+
+    const __rl = rateLimit(`gen-design:${user.id}`, { limit: 6, windowMs: 60000 });
+    if (!__rl.ok) {
+      return tooManyRequests(NextResponse, __rl.retryAfter);
+    }
+
 
     // =====================================================
     // Body
@@ -1053,9 +1062,7 @@ export async function POST(request) {
 
       try {
         imageResponse =
-          await fetch(
-            generatedUrl
-          );
+          await fetchGeneratedImage(generatedUrl);
       } catch (downloadError) {
         const errorMessage =
           downloadError?.message ||
@@ -2049,9 +2056,7 @@ export async function POST(request) {
 
     try {
       imageResponse =
-        await fetch(
-          generatedUrl
-        );
+        await fetchGeneratedImage(generatedUrl);
     } catch (downloadError) {
       const errorMessage =
         downloadError?.message ||

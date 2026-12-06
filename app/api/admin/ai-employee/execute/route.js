@@ -19,10 +19,10 @@ const GITHUB_TOKEN =
   process.env.GITHUB_TOKEN;
 
 const GITHUB_OWNER =
-  "suqaiapp-creator";
+  process.env.GITHUB_OWNER || "suqaiapp-creator";
 
 const GITHUB_REPO =
-  "suq-ai";
+  process.env.GITHUB_REPO || "suq-ai";
 
 const GITHUB_BRANCH =
   "main";
@@ -282,12 +282,22 @@ async function githubListDirectory(path, ref = GITHUB_BRANCH) {
   };
 }
 
+// ملفات حساسة لا يكتب عليها الموظف الذكي أبداً (حتى بأمر الأدمن): الأمان والإعدادات والتبعيات ولوحة الإدارة
+const WRITE_PROTECTED = [
+  /^\.github\//i, /^\.env/i, /^package(-lock)?\.json$/i, /^next\.config\./i, /^vercel\.json$/i,
+  /^middleware\.(js|ts)$/i, /^lib\/security\//i, /^lib\/ai-employee\/security\.js$/i,
+  /^lib\/supabase\//i, /^app\/api\/admin\//i, /^app\/admin\//i, /^scripts\//i,
+];
+
 async function githubWrite(
   path,
   content,
   sha,
   message
 ) {
+  if (WRITE_PROTECTED.some((re) => re.test(String(path || "")))) {
+    throw new Error("هذا الملف محمي ولا يمكن للموظف الذكي تعديله.");
+  }
   const encodedPath =
     path
       .split("/")
