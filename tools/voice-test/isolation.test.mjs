@@ -100,9 +100,10 @@ const mk = (keys, calls = [], over = {}) => async (u, init) => {
   if (over.all) return { status: over.all };
   if (U.hostname !== `${T}.supabase.co`) return { status: 500 };
   const k = keys.get(init.headers.apikey); if (!k) return { status: 401 };
-  return { status: U.pathname === "/rest/v1/" ? k.rest : k.auth };
+  return { status: U.pathname === "/rest/v1/" ? k.rest : U.pathname === "/auth/v1/health" ? (k.health ?? 200) : k.auth };
 };
-const ADM = { rest: 200, auth: 200 }, PBL = { rest: 403, auth: 200 };
+// القيم الفعلية المرصودة في سجل Vercel: المفتاح العام: rest=401 auth=200؛ السري: rest=200 auth=200؛ الوهمي: 401
+const ADM = { rest: 200, auth: 200, health: 200 }, PBL = { rest: 401, auth: 200, health: 200 };
 const tp = PUB(), ts = SEC(), anon = jwt(T, "anon"), svc = jwt(T, "service_role");
 const world = () => new Map([[tp, PBL], [ts, ADM], [anon, PBL], [svc, ADM]]);
 const sb = { ...base, NEXT_PUBLIC_SUPABASE_ANON_KEY: "", NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: tp, SUPABASE_SERVICE_ROLE_KEY: ts };
@@ -142,8 +143,24 @@ for (const [nm, st] of [["500", 500], ["429", 429], ["302", 302], ["403", 403], 
   rep("V2.1 mixed types: zero real keys sent", c.every((x) => !real.has(x.key)));
 }
 await a("LIVE server key answering 403 on rest fails", sb, mk(new Map([[tp, PBL], [ts, { rest: 403, auth: 200 }]])), true, /لم يعطِ النتيجة المتوقعة/);
-await a("LIVE public key with auth=403 rest=403 fails", sb, mk(new Map([[tp, { rest: 403, auth: 403 }], [ts, ADM]])), true, /لا يكفي 403/);
-await a("LIVE public key with admin rights (rest=200) fails", sb, mk(new Map([[tp, ADM], [ts, ADM]])), true, /لم يعطِ النتيجة/);
+// V2.2: المفتاح العام — يحاكي نتيجة Supabase الحقيقية (rest=401 auth=200) ويجب أن ينجح
+await a("V2.2 real Supabase shape: publishable rest=401 auth=200 health=200 passes", sb, mk(new Map([[tp, { rest: 401, auth: 200, health: 200 }], [ts, ADM]])), false);
+await a("V2.2 real Supabase shape: legacy anon rest=401 auth=200 passes", { ...sb, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "", NEXT_PUBLIC_SUPABASE_ANON_KEY: anon }, mk(new Map([[anon, { rest: 401, auth: 200, health: 200 }], [ts, ADM]])), false);
+await a("V2.2 publishable: rest=401 alone is NOT proof (auth/health 401) fails", sb, mk(new Map([[tp, { rest: 401, auth: 401, health: 401 }], [ts, ADM]])), true, /مرفوض/);
+for (const [nm, v] of [["500", 500], ["429", 429], ["302", 302], ["403", 403], ["401", 401], ["204", 204]]) {
+  await a(`V2.2 publishable auth=200 but health=${nm} fails`, sb, mk(new Map([[tp, { rest: 401, auth: 200, health: v }], [ts, ADM]])), true, /NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY/);
+  await a(`V2.2 publishable health=200 but auth=${nm} fails`, sb, mk(new Map([[tp, { rest: 401, auth: v, health: 200 }], [ts, ADM]])), true, /NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY/);
+}
+{ const f = async (u, init) => { const U = new URL(u); if (init.headers.apikey === tp && U.pathname === "/auth/v1/health") throw Object.assign(new Error("x"), { name: "TypeError" }); return mk(world())(u, init); };
+  await a("V2.2 publishable health network error fails", sb, f, true, /NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY/); }
+await a("V2.2 server key still verified by rest+auth (unchanged)", sb, mk(new Map([[tp, PBL], [ts, { rest: 200, auth: 200, health: 401 }]])), false);
+await a("V2.2 publishable key presented where server key expected fails (rest=401)", { ...sb, SUPABASE_SERVICE_ROLE_KEY: tp }, mk(world()), true);
+{ // نقطة health لا تميّز (تقبل المفاتيح الوهمية) → فشل المعايرة قبل إرسال أي مفتاح حقيقي
+  const real = new Set([tp, ts]), c = []; const inner = mk(world(), c);
+  const f = async (u, init) => (new URL(u).pathname === "/auth/v1/health" && !real.has(init.headers.apikey)) ? (c.push({ key: init.headers.apikey }), { status: 200 }) : inner(u, init);
+  await a("V2.2 health accepting fake keys fails calibration", sb, f, true, /معايرة/);
+  rep("V2.2 health calibration failure → no real key sent", c.every((x) => !real.has(x.key))); }
+await a("V2.2 prod/random publishable (401 everywhere) fails", { ...sb, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: prodPub }, mk(world()), true, /مرفوض/);
 await a("LIVE secret key placed in public var fails (static first)", { ...sb, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ts }, mk(world()), true);
 await a("LIVE endpoint accepting every key fails calibration", sb, mk(world(), [], { all: 200 }), true, /معايرة/);
 await a("LIVE endpoint returning 403 for fake keys fails calibration", sb, mk(world(), [], { all: 403 }), true, /معايرة/);

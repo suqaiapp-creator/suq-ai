@@ -173,19 +173,23 @@ function fakeKey(fmt, type, ref) {
   if (fmt === "sb") return `sb_${type}_${randTok(22)}_${randTok(8)}`;
   return `${b64url({ alg: "HS256", typ: "JWT" })}.${b64url({ iss: "supabase", ref, role: type, iat: 1700000000, exp: 4070908800 })}.${randTok(43)}`;
 }
-const REST = "/rest/v1/", AUTH = "/auth/v1/settings";
+const REST = "/rest/v1/", AUTH = "/auth/v1/settings", HEALTH = "/auth/v1/health";
+// نقاط الفحص لكل صنف. المفتاح العام: جذر REST يرفضه بـ 401 حتى لو كان صحيحاً (وثّقته Supabase: جذر OpenAPI للمفاتيح السرية فقط)، لذلك لا يُستخدم لفحصه.
+// النتائج الفعلية المرصودة في بناء Vercel: secret → rest 200 وauth/settings 200؛ publishable → rest 401 وauth/settings 200؛ المفتاح الوهمي → 401.
+const ENDPOINTS = { server: [REST, AUTH], public: [AUTH, HEALTH] };
 async function status(fetchImpl, ref, path, key, timeoutMs) {
   try { const r = await fetchImpl(`https://${ref}.supabase.co${path}`, { method: "GET", headers: { apikey: key }, redirect: "manual", signal: AbortSignal.timeout(timeoutMs) }); return r.status; }
   catch (e) { return `net:${e?.name || "error"}`; }
 }
+const probe = (fetchImpl, ref, cls, key, timeoutMs) => Promise.all(ENDPOINTS[cls].map((p) => status(fetchImpl, ref, p, key, timeoutMs)));
 
 /**
  * إثبات حي، على مشروع الاختبار فقط (المضيف مثبّت من الكود لا من البيئة)، ولا يُرسل أي مفتاح إلى الإنتاج.
- * معايرة: مفاتيح وهمية من نفس الصيغة والنوع يجب أن تُرفض 401 على نقطتي الفحص. وإلا لا يمكن الاعتماد على الفحص → فشل.
- * مفتاح الخادم (secret/service_role): GET /rest/v1/ (جذر OpenAPI، للمفاتيح الإدارية فقط حسب توثيق Supabase) = 200 بالضبط، وGET /auth/v1/settings = 200 بالضبط أيضاً؛ أي قيمة أخرى في أيٍّ منهما (500/429/302/403/انقطاع) = فشل.
- * المفتاح العام (publishable/anon): GET /auth/v1/settings يجب أن يعطي 200، وGET /rest/v1/ يجب أن يعطي 403 (مفتاح معروف غير إداري؛ وثّقه Supabase للمفاتيح العامة)؛ لا يكفي 403 وحده.
- * أي نتيجة أخرى (شبكة/5xx/429/تحويل/نتيجة غير متوقعة) = فشل (fail closed). لا يُفحص شيء إن وُجدت أخطاء ثابتة.
- * المعايرة كاملة أولاً لكل الأنواع؛ إن فشلت أي معايرة يتوقف الفحص بالكامل قبل إرسال أي مفتاح حقيقي.
+ * 1) معايرة أولاً لكل صنف/نوع: مفتاح وهمي بنفس الصيغة يجب أن يعطي 401 بالضبط على كل نقاط صنفه؛ أي فشل = إيقاف كامل قبل إرسال أي مفتاح حقيقي.
+ * 2) مفتاح الخادم (secret/service_role): GET /rest/v1/ = 200 و GET /auth/v1/settings = 200 بالضبط.
+ * 3) المفتاح العام (publishable/anon): GET /auth/v1/settings = 200 و GET /auth/v1/health = 200 بالضبط (health موثّقة رسمياً لفحص المفتاح العام). 401 وحده لا يُعدّ نجاحاً أبداً، ولا يُستخدم جذر REST للمفتاح العام.
+ * أي نتيجة أخرى (شبكة/5xx/429/تحويل/403/غير متوقع) = فشل (fail closed). لا يُفحص شيء إن وُجدت أخطاء ثابتة.
+ * الحدود: يثبت قبول المفتاح على مشروع الاختبار فقط؛ لا يثبت أنه غير مستخدم في مشروع آخر.
  */
 export async function verifyKeysLive(env, res, { fetchImpl = globalThis.fetch, timeoutMs = 8000 } = {}) {
   if (res.errors.length) { if (res.live.length) res.info.push("أُوقف الفحص الحي (لم يُرسل أي طلب شبكة) بسبب أخطاء ثابتة أعلاه."); return res; }
@@ -193,20 +197,17 @@ export async function verifyKeysLive(env, res, { fetchImpl = globalThis.fetch, t
   if (!res.strict) { res.warnings.push("مفاتيح Supabase لم تُفحص حياً (بناء محلي غير صارم). لفرض الفحص: ZAHLA_STRICT_ISOLATION=1"); return res; }
   if (typeof fetchImpl !== "function") { res.errors.push("تعذّر الفحص الحي: لا يوجد fetch في هذه البيئة."); return res; }
   const ref = res.pinned.test, calib = new Map();
-  for (const { fmt, type } of res.live) {
+  for (const { fmt, type, cls } of res.live) {
     const id = `${fmt}:${type}`; if (calib.has(id)) continue;
-    const f = fakeKey(fmt, type, ref), [a, b] = await Promise.all([status(fetchImpl, ref, REST, f, timeoutMs), status(fetchImpl, ref, AUTH, f, timeoutMs)]);
-    calib.set(id, a === 401 && b === 401);
-    if (a !== 401 || b !== 401) res.errors.push(`معايرة الفحص فشلت (${id}): مفتاح وهمي أعطى rest=${a} auth=${b} والمتوقع 401/401؛ لا يمكن الاعتماد على نقطة الفحص (أرسل لي الرقمين). لم يُرسل أي مفتاح حقيقي.`);
+    const f = fakeKey(fmt, type, ref), got = await probe(fetchImpl, ref, cls, f, timeoutMs), ok = got.every((x) => x === 401);
+    calib.set(id, ok);
+    if (!ok) res.errors.push(`معايرة الفحص فشلت (${id}): مفتاح وهمي أعطى [${got.join(",")}] على [${ENDPOINTS[cls].join(",")}] والمتوقع 401 على كلٍّ منها؛ لا يمكن الاعتماد على نقطة الفحص (أرسل لي الأرقام). لم يُرسل أي مفتاح حقيقي.`);
   }
   if (res.errors.length) return res;   // أي معايرة فاشلة = إيقاف كامل قبل إرسال أي مفتاح حقيقي
   for (const { name, cls, fmt, type } of res.live) {
-    if (!calib.get(`${fmt}:${type}`)) continue;
-    const k = env[name], [a, b] = await Promise.all([status(fetchImpl, ref, REST, k, timeoutMs), status(fetchImpl, ref, AUTH, k, timeoutMs)]);
-    if (a === 401 || b === 401) { res.errors.push(`${name}: مرفوض على مشروع الاختبار (rest=${a} auth=${b}): ليس من هذا المشروع، أو أُلغي/عُطِّل، أو مزوَّر.`); continue; }
-    if (cls === "server") {
-      if (a !== 200 || b !== 200) { res.errors.push(`${name}: مفتاح خادم لم يعطِ النتيجة المتوقعة على مشروع الاختبار (rest=${a} المتوقع 200، auth=${b} المتوقع 200).`); continue; }
-    } else if (!(b === 200 && a === 403)) { res.errors.push(`${name}: مفتاح عام لم يعطِ النتيجة المتوقعة على مشروع الاختبار (auth=${b} المتوقع 200، rest=${a} المتوقع 403). لا يكفي 403 وحده.`); continue; }
+    const got = await probe(fetchImpl, ref, cls, env[name], timeoutMs), eps = ENDPOINTS[cls];
+    if (got.some((x) => x === 401)) { res.errors.push(`${name}: مرفوض على مشروع الاختبار (${eps.map((e, i) => `${e}=${got[i]}`).join(" ")}): ليس من هذا المشروع، أو أُلغي/عُطِّل، أو مزوَّر.`); continue; }
+    if (!got.every((x) => x === 200)) { res.errors.push(`${name}: لم يعطِ النتيجة المتوقعة على مشروع الاختبار (${eps.map((e, i) => `${e}=${got[i]}`).join(" ")}، المتوقع 200 على كلٍّ منها).`); continue; }
     res.info.push(`${name} (${fmt === "sb" ? "sb_" + type : "JWT " + type}) → مثبَت على مشروع الاختبار ✓`);
   }
   return res;
