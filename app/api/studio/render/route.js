@@ -15,6 +15,8 @@ import { lazyClient } from "../../../../lib/security/lazy-client";
 import sharp from "sharp";
 import { analyzeProduct } from "../../../../lib/studio/scene/analysis";
 import { createPlan, COMPOSITIONS } from "../../../../lib/studio/scene/director";
+import { SCENES } from "../../../../lib/studio/scene/scenes";
+import { computeDiscount } from "../../../../lib/studio/scene/discount";
 import { makeSceneAssets, renderSceneImage } from "../../../../lib/studio/scene/server";
 
 /*
@@ -177,6 +179,9 @@ export async function POST(request) {
     const cut = await cutoutProduct(original, { keepOriginal: body?.cut_mode === "original" });
     const logo = await loadLogo(shop);
     const luminance = await productLuminance(cut.buffer);
+    // الخصم يُحسب من السعرين (لا نسبة مخترعة ولا سعر قديم أقل من الجديد)
+    { const dc = computeDiscount(copy.oldPrice, priceNumber, copy.discount); copy.discount = dc.discount; copy.oldPrice = dc.oldPrice; }
+    const reqScene = typeof body?.scene === "string" && Object.prototype.hasOwnProperty.call(SCENES, body.scene) ? body.scene : null;
     const hasContact = !!(copy.whatsapp || copy.instagram || copy.location || copy.website);
     const reqComposition = COMPOSITIONS.includes(body?.composition) ? body.composition : null;
     const seed = Number.isInteger(body?.seed) ? (body.seed >>> 0) : Math.floor(Math.random() * 2 ** 31); // كل ضغطة = تصميم مختلف
@@ -190,7 +195,7 @@ export async function POST(request) {
         analysis, copy, format, language, seed, variant, hasContact,
         productSize: { width: cut.width, height: cut.height },
         mode: cut.processed ? "cut" : "framed",
-        request: { composition: reqComposition },
+        request: { composition: reqComposition, scene: reqScene },
       });
       const assets = await makeSceneAssets({ productBuffer: cut.buffer, logoBuffer: logo });
       rendered = { buffer: await renderSceneImage(plan, assets) };

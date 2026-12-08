@@ -39,12 +39,12 @@ const L = {
     pick: "Pick a voice", fits: "The voice-over is fitted to the video length automatically.",
   },
 };
-const card = { background: "#faf8ff", border: "1px solid #e2dcf7", borderRadius: 12, padding: 10, marginTop: 8 };
-const seg = { display: "flex", gap: 6, background: "#ece7ff", padding: 4, borderRadius: 12, marginTop: 8 };
-const segBtn = (on) => ({ flex: 1, minHeight: 40, padding: "8px 4px", border: 0, borderRadius: 9, fontWeight: 700, fontSize: 13.5, cursor: "pointer", background: on ? "#fff" : "transparent", color: on ? "#6a4df0" : "#6d6590" });
-const btn = { display: "block", width: "100%", minHeight: 44, padding: 11, borderRadius: 12, border: 0, background: "#6a4df0", color: "#fff", fontWeight: 700, fontSize: 15, marginTop: 8, cursor: "pointer" };
-const alt = { background: "#ece7ff", color: "#6a4df0" };
-const input = { width: "100%", padding: 12, borderRadius: 12, border: "1px solid #d9d2f3", fontSize: 16, marginTop: 8, boxSizing: "border-box", background: "#fff", color: "#1d1440" };
+const card = { background: "#faf8ff", border: "1px solid #D3E2D6", borderRadius: 12, padding: 10, marginTop: 8 };
+const seg = { display: "flex", gap: 6, background: "#E6F0E8", padding: 4, borderRadius: 12, marginTop: 8 };
+const segBtn = (on) => ({ flex: 1, minHeight: 40, padding: "8px 4px", border: 0, borderRadius: 9, fontWeight: 700, fontSize: 13.5, cursor: "pointer", background: on ? "#fff" : "transparent", color: on ? "#0E5A3F" : "#56705F" });
+const btn = { display: "block", width: "100%", minHeight: 44, padding: 11, borderRadius: 12, border: 0, background: "#0E5A3F", color: "#fff", fontWeight: 700, fontSize: 15, marginTop: 8, cursor: "pointer" };
+const alt = { background: "#E6F0E8", color: "#0E5A3F" };
+const input = { width: "100%", padding: 12, borderRadius: 12, border: "1px solid #C6D8CA", fontSize: 16, marginTop: 8, boxSizing: "border-box", background: "#fff", color: "#0C2A1E" };
 
 const VoicePanel = forwardRef(function VoicePanel({ lang = "ar", result, seconds = 10, hidden = false, onError = () => {} }, ref) {
   const t = L[lang === "en" ? "en" : "ar"], ar = lang !== "en";
@@ -184,13 +184,13 @@ const VoicePanel = forwardRef(function VoicePanel({ lang = "ar", result, seconds
         {shown.map((v) => {
           const on = v.slug === slug, d = checkVoiceDevice(v);
           return (
-            <div key={v.slug} style={{ ...card, borderColor: on ? "#6a4df0" : "#e2dcf7", borderWidth: on ? 2 : 1 }}>
+            <div key={v.slug} style={{ ...card, borderColor: on ? "#0E5A3F" : "#D3E2D6", borderWidth: on ? 2 : 1 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <button onClick={() => setSlug(v.slug)} aria-pressed={on} style={{ flex: 1, textAlign: ar ? "right" : "left", background: "none", border: 0, padding: 0, cursor: "pointer", color: "#1d1440", minHeight: 44 }}>
+                <button onClick={() => setSlug(v.slug)} aria-pressed={on} style={{ flex: 1, textAlign: ar ? "right" : "left", background: "none", border: 0, padding: 0, cursor: "pointer", color: "#0C2A1E", minHeight: 44 }}>
                   <div style={{ fontWeight: 700, fontSize: 14.5 }}>{on ? "● " : "○ "}{ar ? v.name_ar : v.name_en}</div>
-                  <div style={{ fontSize: 12, color: "#6d6590" }}>{v.gender === "female" ? t.female : t.male} · {(v.dialect || []).map((x) => (DIALECT_LABEL[x] || [x, x])[ar ? 0 : 1]).join(" / ")}{v.model_size_bytes ? ` · ${t.size}: ${fmtMB(voiceBytes(v) || v.model_size_bytes)}` : ""}{cached[v.slug] ? ` · ✓ ${t.onDevice}` : ""}</div>
+                  <div style={{ fontSize: 12, color: "#56705F" }}>{v.gender === "female" ? t.female : t.male} · {(v.dialect || []).map((x) => (DIALECT_LABEL[x] || [x, x])[ar ? 0 : 1]).join(" / ")}{v.model_size_bytes ? ` · ${t.size}: ${fmtMB(voiceBytes(v) || v.model_size_bytes)}` : ""}{cached[v.slug] ? ` · ✓ ${t.onDevice}` : ""}</div>
                 </button>
-                {v.sample_url && <button onClick={() => playSample(v)} aria-label={t.sample} style={{ minWidth: 64, minHeight: 44, borderRadius: 12, border: 0, background: "#ece7ff", color: "#6a4df0", fontWeight: 700, cursor: "pointer" }}>{playing === v.slug ? "■" : "▶"} {t.sample}</button>}
+                {v.sample_url && <button onClick={() => playSample(v)} aria-label={t.sample} style={{ minWidth: 64, minHeight: 44, borderRadius: 12, border: 0, background: "#E6F0E8", color: "#0E5A3F", fontWeight: 700, cursor: "pointer" }}>{playing === v.slug ? "■" : "▶"} {t.sample}</button>}
               </div>
               {v.lab && <div style={{ fontSize: 11.5, color: "#b3261e", marginTop: 4 }}>⚠ {t.lab}</div>}
               {!d.ok && <div style={{ fontSize: 11.5, color: "#b3261e", marginTop: 4 }}>{reasonText(d.reason, lang)}</div>}
@@ -198,32 +198,32 @@ const VoicePanel = forwardRef(function VoicePanel({ lang = "ar", result, seconds
             </div>
           );
         })}
-        {shown.length > 0 && <p style={{ fontSize: 11.5, color: "#6d6590", margin: "6px 0 0" }}>{t.sampleHint}. {t.once}{voice && voiceBytes(voice) > 50e6 && !cached[voice.slug] ? " " + t.big : ""}</p>}
+        {shown.length > 0 && <p style={{ fontSize: 11.5, color: "#56705F", margin: "6px 0 0" }}>{t.sampleHint}. {t.once}{voice && voiceBytes(voice) > 50e6 && !cached[voice.slug] ? " " + t.big : ""}</p>}
 
         {scriptObj && <>
-          <div style={{ fontSize: 12.5, color: "#4a4270", marginTop: 8 }}>{t.textStyle}</div>
+          <div style={{ fontSize: 12.5, color: "#2E4D3D", marginTop: 8 }}>{t.textStyle}</div>
           <div style={seg}>{[["auto", t.auto], ["luxury", t.luxury], ["energetic", t.energetic], ["calm", t.calm]].map(([k, l]) => <button key={k} onClick={() => setStyle(k)} style={segBtn(style === k)}>{l}</button>)}</div>
-          <p style={{ fontSize: 11.5, color: "#6d6590", margin: "4px 0 0" }}>{t.textStyleNote} {t.fits}</p>
+          <p style={{ fontSize: 11.5, color: "#56705F", margin: "4px 0 0" }}>{t.textStyleNote} {t.fits}</p>
           <textarea style={{ ...input, minHeight: 100, direction: vLang === "ar" ? "rtl" : "ltr" }} value={text} onChange={(e) => setText(e.target.value)} placeholder={t.script} />
           <button style={{ ...btn, ...alt, minHeight: 40 }} onClick={() => setVariant((v) => v + 1)} disabled={busy}>{t.regenText}</button>
-          {vLang === "ar" && voice && <p style={{ fontSize: 11.5, color: "#6d6590", margin: "4px 0 0" }}>{needsTash ? t.tashkeelNeed : t.tashkeelNo}</p>}
+          {vLang === "ar" && voice && <p style={{ fontSize: 11.5, color: "#56705F", margin: "4px 0 0" }}>{needsTash ? t.tashkeelNeed : t.tashkeelNo}</p>}
           {vLang === "ar" && needsTash && <button style={{ ...btn, ...alt, minHeight: 40 }} onClick={diacritizeNow} disabled={busy}>{t.tashkeelNow}</button>}
         </>}
 
-        <label style={{ display: "block", fontSize: 13, color: "#4a4270", marginTop: 10 }}>{t.speed}: {speed.toFixed(2)}×
+        <label style={{ display: "block", fontSize: 13, color: "#2E4D3D", marginTop: 10 }}>{t.speed}: {speed.toFixed(2)}×
           <input type="range" min="0.8" max="1.25" step="0.05" value={speed} onChange={(e) => { setSpeed(+e.target.value); }} style={{ width: "100%" }} /></label>
-        <label style={{ display: "block", fontSize: 13, color: "#4a4270", marginTop: 6 }}>{t.volume}: {volume}%
+        <label style={{ display: "block", fontSize: 13, color: "#2E4D3D", marginTop: 6 }}>{t.volume}: {volume}%
           <input type="range" min="0" max="150" step="5" value={volume} onChange={(e) => setVolume(+e.target.value)} style={{ width: "100%" }} /></label>
 
         {prog && <div style={{ marginTop: 8 }}>
-          <div style={{ fontSize: 12, color: "#4a4270" }}>{prog.label}… {prog.pct}%</div>
-          <div style={{ height: 6, background: "#e2dcf7", borderRadius: 4, overflow: "hidden" }}><div style={{ width: `${prog.pct}%`, height: "100%", background: "#6a4df0" }} /></div>
+          <div style={{ fontSize: 12, color: "#2E4D3D" }}>{prog.label}… {prog.pct}%</div>
+          <div style={{ height: 6, background: "#D3E2D6", borderRadius: 4, overflow: "hidden" }}><div style={{ width: `${prog.pct}%`, height: "100%", background: "#0E5A3F" }} /></div>
         </div>}
 
         <button style={{ ...btn, opacity: busy || !voice || !scriptObj || (dev && !dev.ok) ? 0.5 : 1 }} disabled={busy || !voice || !scriptObj || (dev && !dev.ok)} onClick={() => listen(false)}>{busy ? "…" : t.listen}</button>
         <button style={{ ...btn, ...alt, minHeight: 40, opacity: busy || !voice || !scriptObj ? 0.5 : 1 }} disabled={busy || !voice || !scriptObj} onClick={() => listen(true)}>{t.regen}</button>
         {voice && cached[voice.slug] && <button style={{ ...btn, ...alt, minHeight: 40, color: "#b3261e" }} onClick={removeVoice} disabled={busy}>{t.del}</button>}
-        {msg && <p style={{ fontSize: 11.5, color: "#6d6590", margin: "6px 0 0", wordBreak: "break-word" }}>{msg}</p>}
+        {msg && <p style={{ fontSize: 11.5, color: "#56705F", margin: "6px 0 0", wordBreak: "break-word" }}>{msg}</p>}
       </>}
     </div>
   );

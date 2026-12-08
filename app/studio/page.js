@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "../../lib/supabase/client";
 import { PALETTES, FORMATS } from "../../lib/studio/themes";
+import { SCENES, SCENE_IDS } from "../../lib/studio/scene/scenes";
 import { drawAdFrame, recordAdVideo, VIDEO_SECONDS } from "../../lib/studio/video-draw";
 import { drawScene } from "../../lib/studio/scene/draw";
 import { createAudioContext } from "../../lib/studio/scene/audio";
@@ -55,17 +56,17 @@ const T = {
 };
 
 const S = {
-  page: { minHeight: "100dvh", background: "#f5f2ff", padding: "calc(16px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) calc(60px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left))", fontFamily: "system-ui, -apple-system, Tahoma, Arial, sans-serif", color: "#1d1440", boxSizing: "border-box" },
+  page: { minHeight: "100dvh", background: "#F2F6EE", padding: "calc(16px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) calc(60px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left))", fontFamily: "system-ui, -apple-system, Tahoma, Arial, sans-serif", color: "#0C2A1E", boxSizing: "border-box" },
   wrap: { maxWidth: 560, margin: "0 auto" },
-  card: { background: "#fff", border: "1px solid #e2dcf7", borderRadius: 16, padding: 14, marginTop: 12 },
+  card: { background: "#fff", border: "1px solid #D3E2D6", borderRadius: 16, padding: 14, marginTop: 12 },
   h2: { fontSize: 15, margin: "0 0 8px", fontWeight: 700 },
-  input: { width: "100%", padding: "12px", borderRadius: 12, border: "1px solid #d9d2f3", fontSize: 16, marginTop: 8, boxSizing: "border-box", background: "#fff", color: "#1d1440" },
-  btn: { display: "block", width: "100%", minHeight: 48, padding: 13, borderRadius: 14, border: 0, background: "#6a4df0", color: "#fff", fontWeight: 700, fontSize: 16, marginTop: 10, cursor: "pointer" },
-  alt: { background: "#ece7ff", color: "#6a4df0" },
-  seg: { display: "flex", gap: 6, background: "#ece7ff", padding: 4, borderRadius: 12 },
+  input: { width: "100%", padding: "12px", borderRadius: 12, border: "1px solid #C6D8CA", fontSize: 16, marginTop: 8, boxSizing: "border-box", background: "#fff", color: "#0C2A1E" },
+  btn: { boxShadow: "0 2px 0 #D9AE45", display: "block", width: "100%", minHeight: 48, padding: 13, borderRadius: 14, border: 0, background: "#0E5A3F", color: "#fff", fontWeight: 700, fontSize: 16, marginTop: 10, cursor: "pointer" },
+  alt: { background: "#E6F0E8", color: "#0E5A3F" },
+  seg: { display: "flex", gap: 6, background: "#E6F0E8", padding: 4, borderRadius: 12 },
   row2: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 },
 };
-const segBtn = (on) => ({ flex: 1, minHeight: 40, padding: "8px 4px", border: 0, borderRadius: 9, fontWeight: 700, fontSize: 13.5, cursor: "pointer", background: on ? "#fff" : "transparent", color: on ? "#6a4df0" : "#6d6590" });
+const segBtn = (on) => ({ flex: 1, minHeight: 40, padding: "8px 4px", border: 0, borderRadius: 9, fontWeight: 700, fontSize: 13.5, cursor: "pointer", background: on ? "#fff" : "transparent", color: on ? "#0E5A3F" : "#56705F" });
 
 function saveBlob(blob, name) {
   const url = URL.createObjectURL(blob);
@@ -101,6 +102,7 @@ export default function StudioPage() {
   const [productId, setProductId] = useState("");
   const [format, setFormat] = useState("1:1");
   const [layout, setLayout] = useState("auto");
+  const [scene, setScene] = useState("auto");
   const [keepOrig, setKeepOrig] = useState(false);
   const [seconds, setSeconds] = useState(5);
   const [progress, setProgress] = useState(0);
@@ -115,7 +117,8 @@ export default function StudioPage() {
   const [result, setResult] = useState(null);
   const [cutImage, setCutImage] = useState(null);
   const [still3d, setStill3d] = useState(null);
-  const [vq, setVq] = useState("auto");
+  const [vq, setVq] = useState("1080");
+  const [exportChoice, setExportChoice] = useState(null);
   const voiceRef = useRef(null);
   const [voiceMsg, setVoiceMsg] = useState("");
   const [music, setMusic] = useState(false);
@@ -172,7 +175,7 @@ export default function StudioPage() {
     try {
       const res = await fetch("/api/studio/render", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ product_id: productId, format, ...(layout !== "auto" ? { composition: layout } : {}), language: lang, contact, title: f.title, subtitle: f.subtitle, features: [f.f1, f.f2, f.f3], discount: f.discount, old_price: f.oldPrice, ...(useOrig ? { cut_mode: "original" } : {}), ...(f.cta.trim() ? { cta: f.cta } : {}), location: f.location }),
+        body: JSON.stringify({ product_id: productId, format, ...(layout !== "auto" ? { composition: layout } : {}), ...(scene !== "auto" ? { scene } : {}), language: lang, contact, title: f.title, subtitle: f.subtitle, features: [f.f1, f.f2, f.f3], discount: f.discount, old_price: f.oldPrice, ...(useOrig ? { cut_mode: "original" } : {}), ...(f.cta.trim() ? { cta: f.cta } : {}), location: f.location }),
       });
       const data = await res.json();
       if (res.status === 409 && data.code === "RESPONSIBILITY_ACCEPTANCE_REQUIRED") { setNeedResp(true); setRespDone(false); return; }
@@ -232,25 +235,38 @@ export default function StudioPage() {
     return () => { cancelled = true; cancelAnimationFrame(rafRef.current); };
   }, [result, cutImage, busy]);
 
-  async function generateVideo() {
+  async function generateVideo(opts = {}) {
     if (!result) return;
-    setBusy("video"); setError(""); setVideo(null); setProgress(0);
-    const wantVoice = !!voiceRef.current?.active?.();
-    const audioCtx = music || wantVoice ? createAudioContext() : null; // يُنشأ داخل نقرة المستخدم (شرط iOS)
+    setBusy("video"); setError(""); setVideo(null); setProgress(0); setExportChoice(null);
+    const wantVoice = !opts.silent && !!voiceRef.current?.active?.();
+    const wantMusic = music && !opts.silent;
+    const audioCtx = wantMusic || wantVoice ? createAudioContext() : null; // يُنشأ داخل نقرة المستخدم (شرط iOS)
     cancelAnimationFrame(rafRef.current);
     try {
       if (result.plan && result.cutout_url) {
         let voice = null;
         if (wantVoice) { setVoiceMsg(lang === "en" ? "Generating voice-over locally…" : "جاري توليد التعليق الصوتي محلياً…"); voice = await voiceRef.current.prepare(audioCtx, { release: true }); }
-        const common = { plan: result.plan, productUrl: result.cutout_url, logoUrl: result.logo_data_url || null, seconds, fps: 30, onProgress: setProgress, music, sfx: music, voice };
+        const common = { plan: result.plan, productUrl: result.cutout_url, logoUrl: result.logo_data_url || null, seconds, fps: 30, onProgress: setProgress, music: wantMusic, sfx: wantMusic, voice };
         let out = null, fallbackWhy = null;
-        try { out = await exportSceneVideo(common); } // المسار الأساسي: دقة ثابتة = مقاس الخطة تماماً، بلا تخفيض
-        catch (e) { if (String(e.message) === "aborted") throw e; fallbackWhy = String(e.message || e).slice(0, 80); }
-        if (!out) { // لا تخفيض صامت: نُعلم التاجر أن المسار البديل قد يعطي دقة أقل
+        if (!opts.recorder) {
+          try { out = await exportSceneVideo(common); } // المسار الأساسي: دقة ثابتة = مقاس الخطة تماماً، بلا تخفيض
+          catch (e) {
+            const msg = String(e.message || e); if (msg === "aborted") throw e;
+            // ملف صدّر لكنه فشل فحص الأبعاد/الصوت/المدة/التزامن: نعرض السبب ولا نعلن نجاحاً ولا نبدّل بصمت
+            if (msg.startsWith("export_invalid") || msg.startsWith("export_size_mismatch")) { setError((lang === "en" ? "Export failed verification: " : "فشل فحص الفيديو المصدَّر: ") + msg.slice(0, 120)); return; }
+            // الجهاز يدعم الفيديو بدقة كاملة لكن لا يدعم ترميز الصوت: القرار للتاجر (صامت بدقة كاملة، أو بصوت عبر مسجّل قد يخفّض الدقة)
+            if (msg === "export_unsupported:no_audio_encoder" && (wantMusic || wantVoice)) { setExportChoice({ why: msg }); return; }
+            fallbackWhy = msg.slice(0, 80);
+          }
+        }
+        if (!out) { // لا تخفيض صامت: المسار البديل يُعلَن ويُفحص، وعند اختيار 1080p لا يُقبل أقل منه
           if (!pickVideoMime()) { setError(t.errVid); return; }
           setProgress(0);
           out = await recordSceneVideo({ ...common, quality: vq, audioCtx });
-          out.diag.exportFallback = fallbackWhy;
+          out.diag.exportFallback = fallbackWhy || (opts.recorder ? "user_chose_recorder_with_audio" : null);
+          const real = String(out.diag.file || "");
+          if (vq === "1080" && (!real.startsWith(String(result.plan.W)) || out.width < result.plan.W)) { setError((lang === "en" ? `1080p was requested but this device produced ${real || out.width + "px"}. Not delivered.` : `طلبت 1080p لكن هذا الجهاز أنتج ${real || out.width + "px"}، لم يُسلَّم الملف.`)); return; }
+          if ((wantMusic || wantVoice) && out.diag.audio === "off") { setError(lang === "en" ? "Audio was requested but the recording has no audio track." : "طُلب صوت لكن التسجيل خرج بلا مسار صوت."); return; }
         }
         const { blob, mime, width, height, seconds: realSec, diag } = out;
         const exact = diag.mode === "webcodecs-offline";
@@ -290,11 +306,11 @@ export default function StudioPage() {
   return (
     <main dir={t.dir} lang={lang} style={S.page}><div style={S.wrap}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <Link href="/dashboard" style={{ color: "#6a4df0", fontWeight: 700, textDecoration: "none", padding: "8px 0" }}>{t.home}</Link>
-        <button onClick={toggleLang} style={{ border: "1px solid #d9d2f3", background: "#fff", color: "#6a4df0", borderRadius: 10, padding: "8px 14px", fontWeight: 700, minHeight: 40, cursor: "pointer" }}>{t.other}</button>
+        <Link href="/dashboard" style={{ color: "#0E5A3F", fontWeight: 700, textDecoration: "none", padding: "8px 0" }}>{t.home}</Link>
+        <button onClick={toggleLang} style={{ border: "1px solid #C6D8CA", background: "#fff", color: "#0E5A3F", borderRadius: 10, padding: "8px 14px", fontWeight: 700, minHeight: 40, cursor: "pointer" }}>{t.other}</button>
       </div>
       <h1 style={{ fontSize: 22, margin: "8px 0 2px" }}>{t.title}</h1>
-      <p style={{ margin: 0, color: "#6d6590", fontSize: 13 }}>{t.sub}</p>
+      <p style={{ margin: 0, color: "#56705F", fontSize: 13 }}>{t.sub}</p>
 
       {errText && <div style={{ ...S.card, borderColor: "#f5b5b5", color: "#b3261e" }} role="alert">{errText}</div>}
 
@@ -307,15 +323,17 @@ export default function StudioPage() {
           </select>
         )}
         {product?.image_url && <img alt={product.name} src={product.image_url} style={{ width: 96, height: 96, objectFit: "cover", borderRadius: 12, marginTop: 10 }} />}
-        <p style={{ fontSize: 12, color: "#6d6590", margin: "8px 0 0" }}>{t.tip}</p>
+        <p style={{ fontSize: 12, color: "#56705F", margin: "8px 0 0" }}>{t.tip}</p>
       </div>
 
       <div style={S.card}>
         <h2 style={S.h2}>{t.s2}</h2>
         <div style={S.seg}>{Object.keys(FORMATS).map((k) => <button key={k} onClick={() => setFormat(k)} style={segBtn(format === k)}>{k === "1:1" ? t.f11 : k === "4:5" ? t.f45 : t.f916}</button>)}</div>
         <div style={{ ...S.seg, marginTop: 8, flexWrap: "wrap" }}>{["auto", "hero", "behind", "split"].map((k) => <button key={k} onClick={() => setLayout(k)} style={{ ...segBtn(layout === k), minWidth: 72 }}>{t[k]}</button>)}</div>
-        <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 10, fontSize: 13.5, color: "#4a4270" }}><input type="checkbox" checked={keepOrig} onChange={(e) => setKeepOrig(e.target.checked)} /> {lang === "en" ? "Keep the original photo (no cutout)" : "إبقاء الصورة الأصلية كاملة (بدون قص)"}</label>
-        <p style={{ fontSize: 12, color: "#6d6590", margin: "8px 0 0" }}>{t.autoNote}</p>
+        <div style={{ fontSize: 13, color: "#56705F", margin: "10px 0 4px" }}>{lang === "en" ? "Scene" : "المشهد"}</div>
+        <div style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 4 }}>{["auto", ...SCENE_IDS].map((k) => <button key={k} onClick={() => setScene(k)} style={{ flex: "0 0 auto", minHeight: 40, padding: "8px 12px", borderRadius: 10, border: scene === k ? "2px solid #D9AE45" : "1px solid #C6D8CA", background: scene === k ? "#0E5A3F" : "#fff", color: scene === k ? "#FBF3D9" : "#0E5A3F", fontWeight: 700, fontSize: 13, cursor: "pointer", whiteSpace: "nowrap" }}>{k === "auto" ? (lang === "en" ? "Auto" : "تلقائي") : (lang === "en" ? SCENES[k].en : SCENES[k].ar)}</button>)}</div>
+        <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 10, fontSize: 13.5, color: "#2E4D3D" }}><input type="checkbox" checked={keepOrig} onChange={(e) => setKeepOrig(e.target.checked)} /> {lang === "en" ? "Keep the original photo (no cutout)" : "إبقاء الصورة الأصلية كاملة (بدون قص)"}</label>
+        <p style={{ fontSize: 12, color: "#56705F", margin: "8px 0 0" }}>{t.autoNote}</p>
       </div>
 
       <div style={S.card}>
@@ -331,11 +349,11 @@ export default function StudioPage() {
           <input style={S.input} placeholder={t.ph.cta} value={f.cta} onChange={set("cta")} maxLength={24} />
         </div>
         <input style={S.input} placeholder={t.ph.location} value={f.location} onChange={set("location")} maxLength={40} />
-        <p style={{ fontSize: 12, color: "#6d6590", margin: "8px 0 0" }}>{t.shopNote}</p>
+        <p style={{ fontSize: 12, color: "#56705F", margin: "8px 0 0" }}>{t.shopNote}</p>
         <h2 style={{ ...S.h2, marginTop: 14 }}>{t.contactTitle}</h2>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
           {[["whatsapp", t.cWhatsapp], ["instagram", t.cInstagram], ["location", t.cLocation], ["website", t.cWebsite]].map(([k, label]) => (
-            <label key={k} style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 44, padding: "0 12px", borderRadius: 12, border: "1px solid #d9d2f3", background: contact[k] ? "#ece7ff" : "#fff", cursor: "pointer", fontWeight: 700, fontSize: 14 }}>
+            <label key={k} style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 44, padding: "0 12px", borderRadius: 12, border: "1px solid #C6D8CA", background: contact[k] ? "#E6F0E8" : "#fff", cursor: "pointer", fontWeight: 700, fontSize: 14 }}>
               <input type="checkbox" checked={contact[k]} onChange={(e) => setContact((c) => ({ ...c, [k]: e.target.checked }))} style={{ width: 20, height: 20 }} />{label}
             </label>
           ))}
@@ -357,7 +375,7 @@ export default function StudioPage() {
           <h2 style={S.h2}>{t.result}</h2>
           {!result.cutout_processed && <p style={{ fontSize: 13, color: "#8a5a00", background: "#fff4d6", padding: 8, borderRadius: 10 }}>{t.noCut}</p>}
           <img alt={t.alt} src={still3d?.url || result.image_url} style={{ width: "100%", borderRadius: 12 }} />
-          <p style={{ fontSize: 11, margin: "4px 0 0", textAlign: "center", color: still3d?.url ? "#6d6590" : "#b3261e", wordBreak: "break-word" }} dir="ltr">{still3d?.url ? `3D · WebGL2 · GPU: ${still3d.gpu || "?"} · ${still3d.width}×${still3d.height}` : still3d?.fallback ? `${lang === "en" ? "⚠ fallback server image" : "⚠ صورة السيرفر الاحتياطية"} · ${still3d.reason}` : (lang === "en" ? "rendering 3D…" : "جاري التصيير ثلاثي الأبعاد…")} · {result.engine || ""}</p>
+          <p style={{ fontSize: 11, margin: "4px 0 0", textAlign: "center", color: still3d?.url ? "#56705F" : "#b3261e", wordBreak: "break-word" }} dir="ltr">{still3d?.url ? `3D · WebGL2 · GPU: ${still3d.gpu || "?"} · ${still3d.width}×${still3d.height}` : still3d?.fallback ? `${lang === "en" ? "⚠ fallback server image" : "⚠ صورة السيرفر الاحتياطية"} · ${still3d.reason}` : (lang === "en" ? "rendering 3D…" : "جاري التصيير ثلاثي الأبعاد…")} · {result.engine || ""}</p>
           <button style={S.btn} onClick={saveImage}>{t.saveImg}</button>
           <button style={{ ...S.btn, ...S.alt, opacity: busy ? 0.6 : 1 }} disabled={!!busy} onClick={() => generateImage()}>{busy === "image" ? t.genBusy : t.reroll}</button>
           {keepOrig
@@ -365,26 +383,31 @@ export default function StudioPage() {
             : <button style={{ ...S.btn, ...S.alt, opacity: busy ? 0.6 : 1 }} disabled={!!busy} onClick={() => generateImage({ original: true })}>{lang === "en" ? "↩ Undo cutout — keep the original photo" : "↩ تراجع عن إزالة الخلفية — أبقِ الصورة الأصلية"}</button>}
 
           <h2 style={{ ...S.h2, marginTop: 18 }}>{t.video}</h2>
-          <div style={{ fontSize: 13, color: "#6d6590", margin: "0 0 6px" }}>{t.dur}</div>
+          <div style={{ fontSize: 13, color: "#56705F", margin: "0 0 6px" }}>{t.dur}</div>
           <div style={{ ...S.seg, marginBottom: 10 }}>{[5, 10, 15].map((n) => <button key={n} onClick={() => setSeconds(n)} style={segBtn(seconds === n)}>{n} {t.sec}</button>)}</div>
-          <div style={{ display: "flex", justifyContent: "center", background: "#ece7ff", padding: 10, borderRadius: 12 }}>
+          <div style={{ display: "flex", justifyContent: "center", background: "#E6F0E8", padding: 10, borderRadius: 12 }}>
             {video
-              ? <video src={video.url} controls playsInline muted loop autoPlay style={{ maxWidth: "100%", maxHeight: "60vh", borderRadius: 8 }} />
+              ? <video src={video.url} controls playsInline loop style={{ maxWidth: "100%", maxHeight: "60vh", borderRadius: 8 }} />
               : <canvas ref={canvasRef} style={{ maxWidth: "100%", maxHeight: "60vh", borderRadius: 8 }} />}
           </div>
           <VoicePanel ref={voiceRef} lang={lang} result={result} seconds={seconds} hidden={!!video} onError={setError} />
-          {video?.info && <p style={{ fontSize: 12, color: "#6d6590", margin: "6px 0 0", textAlign: "center" }} dir="ltr">{video.info}</p>}
-          {video?.diag && <p style={{ fontSize: 11, color: video.warn ? "#b3261e" : "#6d6590", margin: "4px 0 0", textAlign: "center", wordBreak: "break-word" }} dir="ltr">{video.diag}</p>}
+          {exportChoice && <div style={{ marginTop: 10, border: "1px solid #D9AE45", background: "#FFF9E6", borderRadius: 12, padding: 12 }} role="alert">
+            <div style={{ fontSize: 14, marginBottom: 6 }}>{lang === "en" ? "This device can't encode audio at full quality. Choose:" : "هذا الجهاز لا يدعم ترميز الصوت بالجودة الكاملة. اختر:"}</div>
+            <button style={S.btn} onClick={() => generateVideo({ silent: true })}>{lang === "en" ? `Full ${result?.plan?.W}p video, no sound` : `فيديو بدقة كاملة ${result?.plan?.W}p بدون صوت`}</button>
+            <button style={{ ...S.btn, ...S.alt }} onClick={() => generateVideo({ recorder: true })}>{lang === "en" ? "With sound (recorder — resolution is checked, not lowered silently)" : "مع الصوت (مسجّل — تُفحص الدقة ولا تُخفَّض بصمت)"}</button>
+          </div>}
+          {video?.info && <p style={{ fontSize: 12, color: "#56705F", margin: "6px 0 0", textAlign: "center" }} dir="ltr">{video.info}</p>}
+          {video?.diag && <p style={{ fontSize: 11, color: video.warn ? "#b3261e" : "#56705F", margin: "4px 0 0", textAlign: "center", wordBreak: "break-word" }} dir="ltr">{video.diag}</p>}
           {video
             ? <button style={S.btn} onClick={saveVideo}>{t.saveVid}</button>
             : <>
               <div style={{ ...S.seg, marginTop: 8 }}>{[["auto", lang === "en" ? "Auto" : "تلقائي"], ["1080", "1080p"]].map(([k, l]) => <button key={k} onClick={() => setVq(k)} style={segBtn(vq === k)}>{l}</button>)}</div>
-        <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8, fontSize: 13.5, color: "#4a4270" }}><input type="checkbox" checked={music} onChange={(e) => setMusic(e.target.checked)} /> {lang === "en" ? "Music + sound effects (generated in-app, royalty-free)" : "موسيقى وتأثيرات صوتية (مولّدة داخل التطبيق، بلا حقوق)"}</label>
+        <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8, fontSize: 13.5, color: "#2E4D3D" }}><input type="checkbox" checked={music} onChange={(e) => setMusic(e.target.checked)} /> {lang === "en" ? "Music + sound effects (generated in-app, royalty-free)" : "موسيقى وتأثيرات صوتية (مولّدة داخل التطبيق، بلا حقوق)"}</label>
         
-              {busy === "video" && voiceMsg && <p style={{ fontSize: 12, color: "#6d6590", margin: "6px 0 0", textAlign: "center" }}>{voiceMsg}</p>}
-              <button style={{ ...S.btn, ...S.alt, opacity: busy ? 0.6 : 1 }} disabled={!!busy} onClick={generateVideo}>{busy === "video" ? `${t.mkBusy} ${Math.round(progress * 100)}%` : t.mkVideo}</button>
+              {busy === "video" && voiceMsg && <p style={{ fontSize: 12, color: "#56705F", margin: "6px 0 0", textAlign: "center" }}>{voiceMsg}</p>}
+              <button style={{ ...S.btn, ...S.alt, opacity: busy ? 0.6 : 1 }} disabled={!!busy} onClick={() => generateVideo()}>{busy === "video" ? `${t.mkBusy} ${Math.round(progress * 100)}%` : t.mkVideo}</button>
             </>}
-          <p style={{ fontSize: 12, color: "#6d6590", margin: "8px 0 0" }}>{t.vidNote}</p>
+          <p style={{ fontSize: 12, color: "#56705F", margin: "8px 0 0" }}>{t.vidNote}</p>
         </div>
       )}
     </div></main>
