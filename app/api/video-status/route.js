@@ -1,3 +1,4 @@
+import { paidProviderBlockResponse } from "../../../lib/security/paid-providers";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
@@ -47,6 +48,8 @@ async function updateCurrentVideo(video, changes) {
 function changed() { return json({ success: false, retryable: true, error: "تغيرت حالة الفيديو، يرجى تحديث الصفحة." }, 409); }
 
 export async function POST(request) {
+  const __paidBlock = paidProviderBlockResponse();
+  if (__paidBlock) return __paidBlock;
   try {
     const cookieStore = await cookies();
     const auth = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, {

@@ -870,6 +870,23 @@ function ProductCard({ product, onDelete }) {
               >
                 🎨 إنشاء تصميم
               </Link>
+
+              <Link
+                href={`/studio?product=${product.id}`}
+                style={{
+                  textDecoration: "none",
+                  textAlign: "center",
+                  padding: "11px 8px",
+                  borderRadius: "10px",
+                  background: "#15803d",
+                  color: "#ffffff",
+                  fontSize: "13px",
+                  fontWeight: "bold",
+                  gridColumn: "1 / -1",
+                }}
+              >
+                🆓 استوديو مجاني (بدون نقاط)
+              </Link>
             </>
           )}
 

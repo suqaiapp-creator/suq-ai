@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "npm run prepare:voice && next dev",
-    "build": "node scripts/check-env-isolation.mjs && npm run prepare:birefnet && npm run prepare:voice && next build",
+    "build": "node scripts/check-env-isolation.mjs && node scripts/check-paid-providers.mjs && npm run prepare:birefnet && npm run prepare:voice && next build",
     "start": "next start",
     "prepare:birefnet": "node scripts/prepare-birefnet.mjs",
     "prepare:voice": "node scripts/prepare-voice-assets.mjs"

@@ -143,7 +143,17 @@ export default function StudioPage() {
     if (!shop) return router.replace("/setup-shop");
     setShopId(shop.id);
     const { data, error: e } = await supabase.from("products").select("id, name, price, image_url").eq("shop_id", shop.id).order("created_at", { ascending: false });
-    if (e) setError("load"); else { setProducts(data || []); if (data?.[0]) setProductId(data[0].id); }
+    if (e) setError("load"); else {
+      setProducts(data || []);
+      let wanted = "";
+      try { wanted = new URLSearchParams(window.location.search).get("product") || ""; } catch {}
+      if (wanted) {
+        // لا نختار منتجاً مختلفاً بصمت: إن كان المعرّف غير صالح أو غير متاح يظهر تنبيه ويختار التاجر بنفسه
+        const ok = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(wanted) && (data || []).some((p) => p.id === wanted);
+        if (ok) setProductId(wanted);
+        else setError("badProduct");
+      } else if (data?.[0]) setProductId(data[0].id);
+    }
     setLoading(false);
   })(); }, []);
 
@@ -151,15 +161,18 @@ export default function StudioPage() {
 
   const set = (k) => (e) => setF((p) => ({ ...p, [k]: e.target.value }));
   const product = products.find((p) => p.id === productId);
-  const errText = error === "load" ? t.loadErr : error;
+  const errText = error === "load" ? t.loadErr : error === "badProduct" ? (lang === "en" ? "The requested product is invalid or not available in your shop. Please choose a product below." : "المنتج المطلوب غير صالح أو غير متاح في محلك. اختر المنتج من القائمة.") : error;
 
-  async function generateImage() {
+  async function generateImage(override) {
     if (!productId) return;
+    const forceOrig = override && typeof override === "object" && "original" in override ? !!override.original : null;
+    const useOrig = forceOrig === null ? keepOrig : forceOrig;
+    if (forceOrig !== null) setKeepOrig(forceOrig);
     setBusy("image"); setError(""); setNeedResp(false); setResult(null); setCutImage(null); setVideo(null);
     try {
       const res = await fetch("/api/studio/render", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ product_id: productId, format, ...(layout !== "auto" ? { composition: layout } : {}), language: lang, contact, title: f.title, subtitle: f.subtitle, features: [f.f1, f.f2, f.f3], discount: f.discount, old_price: f.oldPrice, ...(keepOrig ? { cut_mode: "original" } : {}), ...(f.cta.trim() ? { cta: f.cta } : {}), location: f.location }),
+        body: JSON.stringify({ product_id: productId, format, ...(layout !== "auto" ? { composition: layout } : {}), language: lang, contact, title: f.title, subtitle: f.subtitle, features: [f.f1, f.f2, f.f3], discount: f.discount, old_price: f.oldPrice, ...(useOrig ? { cut_mode: "original" } : {}), ...(f.cta.trim() ? { cta: f.cta } : {}), location: f.location }),
       });
       const data = await res.json();
       if (res.status === 409 && data.code === "RESPONSIBILITY_ACCEPTANCE_REQUIRED") { setNeedResp(true); setRespDone(false); return; }
@@ -288,7 +301,8 @@ export default function StudioPage() {
       <div style={S.card}>
         <h2 style={S.h2}>{t.s1}</h2>
         {products.length === 0 ? <p>{t.noProducts} <Link href="/add-product">{t.addProduct}</Link></p> : (
-          <select value={productId} onChange={(e) => { setProductId(e.target.value); setNeedResp(false); setRespDone(false); }} style={S.input}>
+          <select value={productId} onChange={(e) => { setProductId(e.target.value); setNeedResp(false); setRespDone(false); if (error === "badProduct") setError(""); }} style={S.input}>
+            {!productId && <option value="">{lang === "en" ? "— Choose a product —" : "— اختر المنتج —"}</option>}
             {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
         )}
@@ -335,7 +349,7 @@ export default function StudioPage() {
               : <button style={{ ...S.btn, background: "#15803d", marginTop: 0 }} disabled={busy === "resp"} onClick={acceptResponsibility}>{busy === "resp" ? t.respBusy : t.respBtn}</button>}
           </div>
         )}
-        <button style={{ ...S.btn, opacity: busy ? 0.6 : 1 }} disabled={!!busy || !productId} onClick={generateImage}>{busy === "image" ? t.genBusy : t.gen}</button>
+        <button style={{ ...S.btn, opacity: busy ? 0.6 : 1 }} disabled={!!busy || !productId} onClick={() => generateImage()}>{busy === "image" ? t.genBusy : t.gen}</button>
       </div>
 
       {result && (
@@ -345,7 +359,10 @@ export default function StudioPage() {
           <img alt={t.alt} src={still3d?.url || result.image_url} style={{ width: "100%", borderRadius: 12 }} />
           <p style={{ fontSize: 11, margin: "4px 0 0", textAlign: "center", color: still3d?.url ? "#6d6590" : "#b3261e", wordBreak: "break-word" }} dir="ltr">{still3d?.url ? `3D · WebGL2 · GPU: ${still3d.gpu || "?"} · ${still3d.width}×${still3d.height}` : still3d?.fallback ? `${lang === "en" ? "⚠ fallback server image" : "⚠ صورة السيرفر الاحتياطية"} · ${still3d.reason}` : (lang === "en" ? "rendering 3D…" : "جاري التصيير ثلاثي الأبعاد…")} · {result.engine || ""}</p>
           <button style={S.btn} onClick={saveImage}>{t.saveImg}</button>
-          <button style={{ ...S.btn, ...S.alt, opacity: busy ? 0.6 : 1 }} disabled={!!busy} onClick={generateImage}>{busy === "image" ? t.genBusy : t.reroll}</button>
+          <button style={{ ...S.btn, ...S.alt, opacity: busy ? 0.6 : 1 }} disabled={!!busy} onClick={() => generateImage()}>{busy === "image" ? t.genBusy : t.reroll}</button>
+          {keepOrig
+            ? <button style={{ ...S.btn, ...S.alt, opacity: busy ? 0.6 : 1 }} disabled={!!busy} onClick={() => generateImage({ original: false })}>{lang === "en" ? "✂️ Try background removal again" : "✂️ جرّب إزالة الخلفية مرة أخرى"}</button>
+            : <button style={{ ...S.btn, ...S.alt, opacity: busy ? 0.6 : 1 }} disabled={!!busy} onClick={() => generateImage({ original: true })}>{lang === "en" ? "↩ Undo cutout — keep the original photo" : "↩ تراجع عن إزالة الخلفية — أبقِ الصورة الأصلية"}</button>}
 
           <h2 style={{ ...S.h2, marginTop: 18 }}>{t.video}</h2>
           <div style={{ fontSize: 13, color: "#6d6590", margin: "0 0 6px" }}>{t.dur}</div>

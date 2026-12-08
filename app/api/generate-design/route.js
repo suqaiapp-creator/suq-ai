@@ -1,3 +1,4 @@
+import { paidProviderBlockResponse, isUuid } from "../../../lib/security/paid-providers";
 import { fetchGeneratedImage } from "../../../lib/security/safe-url";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
@@ -348,6 +349,8 @@ async function chargeDesignPoints({
 // =========================================================
 
 export async function POST(request) {
+  const __paidBlock = paidProviderBlockResponse();
+  if (__paidBlock) return __paidBlock;
   let user = null;
   let shop = null;
   let product = null;
@@ -402,7 +405,9 @@ export async function POST(request) {
       operation: requestedOperation,
 
       design_id,
-      product_id,
+      product_id: bodyProductId,
+      productId: bodyProductIdCamel,
+      description: bodyDescription,
 
       template,
       template_id,
@@ -414,8 +419,30 @@ export async function POST(request) {
       price,
       discount,
       cta,
-      custom_text,
+      custom_text: bodyCustomText,
     } = body || {};
+
+    // توافق مع واجهات الإرسال: product_id أو productId، و custom_text أو description
+    if (
+      bodyProductId &&
+      bodyProductIdCamel &&
+      String(bodyProductId) !== String(bodyProductIdCamel)
+    ) {
+      return NextResponse.json(
+        { success: false, error: "تعارض في معرّف المنتج: القيمتان غير متطابقتين" },
+        { status: 400 }
+      );
+    }
+
+    const product_id = bodyProductId || bodyProductIdCamel || null;
+
+    if (product_id && !isUuid(product_id)) {
+      return NextResponse.json(
+        { success: false, error: "معرّف المنتج غير صالح" },
+        { status: 400 }
+      );
+    }
+    const custom_text = bodyCustomText ?? bodyDescription ?? null;
 
     // =====================================================
     // Determine operation

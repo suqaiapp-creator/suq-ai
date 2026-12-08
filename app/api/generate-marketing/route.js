@@ -1,3 +1,4 @@
+import { paidProviderBlockResponse } from "../../../lib/security/paid-providers";
 import OpenAI from "openai";
 import { createClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
@@ -228,6 +229,8 @@ async function resolvePointsTransaction({
 // =========================================================
 
 export async function POST(request) {
+  const __paidBlock = paidProviderBlockResponse();
+  if (__paidBlock) return __paidBlock;
   let userId = null;
   let shopId = null;
   let productId = null;

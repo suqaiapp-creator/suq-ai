@@ -1,3 +1,4 @@
+import { paidProviderBlockResponse } from "../../../lib/security/paid-providers";
 import { NextResponse } from "next/server";
 import OpenAI from "openai";
 import { createServerClient } from "@supabase/ssr";
@@ -27,6 +28,8 @@ const supabaseAdmin = lazyClient(() => createClient(
 export const runtime = "nodejs";
 
 export async function POST(request) {
+  const __paidBlock = paidProviderBlockResponse();
+  if (__paidBlock) return __paidBlock;
   let userId = null, shopId = null, productId = null;
   let response = null, attempted = false, logged = false;
   const operationReferenceId = randomUUID();

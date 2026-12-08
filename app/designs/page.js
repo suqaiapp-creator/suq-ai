@@ -6,6 +6,7 @@ import {
   useMemo,
   useState,
 } from "react";
+import Link from "next/link";
 import { createClient } from "../../lib/supabase/client";
 import {
   useRouter,
@@ -494,6 +495,12 @@ function DesignsPageContent() {
         setSelectedProductId(
           productFromUrl
         );
+      } else if (productFromUrl) {
+        // معرّف غير صالح أو غير متاح: لا نختار منتجاً مختلفاً بصمت
+        setSelectedProductId("");
+        setError(
+          "المنتج المطلوب غير صالح أو غير متاح في محلك. اختر المنتج من القائمة."
+        );
       } else if (productData?.length) {
         setSelectedProductId(
           productData[0].id
@@ -788,6 +795,8 @@ function DesignsPageContent() {
             Authorization: `Bearer ${session.access_token}`,
           },
           body: JSON.stringify({
+            product_id:
+              selectedProduct.id,
             productId:
               selectedProduct.id,
             mode,
@@ -1421,6 +1430,13 @@ function DesignsPageContent() {
                       لا توجد منتجات
                     </option>
                   )}
+
+                  {products.length > 0 &&
+                    !selectedProductId && (
+                      <option value="">
+                        — اختر المنتج —
+                      </option>
+                    )}
 
                   {products.map(
                     (product) => (
@@ -2109,6 +2125,26 @@ function DesignsPageContent() {
                   ? "جاري تجهيز التصميم..."
                   : "🎨 إنشاء التصميم"}
               </button>
+
+              {selectedProduct && (
+                <Link
+                  href={`/studio?product=${selectedProduct.id}`}
+                  style={{
+                    display: "block",
+                    marginTop: 10,
+                    textAlign: "center",
+                    textDecoration: "none",
+                    borderRadius: 16,
+                    padding: 14,
+                    background: "#111827",
+                    color: "#fff",
+                    fontSize: 15,
+                    fontWeight: 900,
+                  }}
+                >
+                  🆓 جرّب الاستوديو المجاني (بدون نقاط)
+                </Link>
+              )}
             </section>
 
             <aside>

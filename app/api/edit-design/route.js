@@ -1,3 +1,4 @@
+import { paidProviderBlockResponse } from "../../../lib/security/paid-providers";
 import { fetchGeneratedImage } from "../../../lib/security/safe-url";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
@@ -261,6 +262,8 @@ async function resolvePointsTransaction({
 // =========================================================
 
 export async function POST(request) {
+  const __paidBlock = paidProviderBlockResponse();
+  if (__paidBlock) return __paidBlock;
   let userId = null;
   let shopId = null;
   let productId = null;

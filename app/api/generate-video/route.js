@@ -1,3 +1,4 @@
+import { paidProviderBlockResponse } from "../../../lib/security/paid-providers";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
@@ -199,6 +200,8 @@ async function refundVideoPoints({
 // =========================================================
 
 export async function POST(request) {
+  const __paidBlock = paidProviderBlockResponse();
+  if (__paidBlock) return __paidBlock;
   let videoId = null;
   let userId = null;
   let shopId = null;

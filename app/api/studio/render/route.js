@@ -116,7 +116,9 @@ export async function POST(request) {
     const unclear =
       product.ai_status === "unclear" ||
       product.verification_status === "review" ||
-      (confidence > 0 && confidence < 0.7);
+      (confidence > 0 && confidence < 0.7) ||
+      // منتج أُضيف يدوياً ولم يُحلَّل ولم يُتحقق منه: يلزم إقرار المسؤولية
+      (product.ai_status === "pending" && product.verification_status === "unverified");
     if (unclear) {
       const { data: acceptance, error: accErr } = await admin
         .from("product_responsibility_acceptances")

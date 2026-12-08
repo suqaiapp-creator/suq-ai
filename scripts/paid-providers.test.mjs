@@ -1,0 +1,11 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { checkPaidProviders } from "./lib/paid-providers-check.mjs";
+test("production (main) unaffected even with keys", () => { const r = checkPaidProviders({ VERCEL_GIT_COMMIT_REF: "main", OPENAI_API_KEY: "sk-x" }); assert.equal(r.errors.length, 0); });
+test("no env unaffected", () => { assert.equal(checkPaidProviders({ OPENAI_API_KEY: "sk-x" }).errors.length, 0); });
+test("test branch with OpenAI key fails", () => { assert.equal(checkPaidProviders({ VERCEL_GIT_COMMIT_REF: "zahla-final-test", OPENAI_API_KEY: "sk-x" }).errors.length, 1); });
+test("test branch with Runway key fails", () => { assert.equal(checkPaidProviders({ VERCEL_GIT_COMMIT_REF: "zahla-final-test", RUNWAYML_API_SECRET: "k" }).errors.length, 1); });
+test("test branch clean passes with warning when flag missing", () => { const r = checkPaidProviders({ VERCEL_GIT_COMMIT_REF: "zahla-final-test" }); assert.equal(r.errors.length, 0); assert.equal(r.warnings.length, 1); });
+test("flag=1 clean passes silently", () => { const r = checkPaidProviders({ ZAHLA_DISABLE_PAID_PROVIDERS: "1" }); assert.equal(r.errors.length + r.warnings.length, 0); });
+test("flag=1 with key fails", () => { assert.equal(checkPaidProviders({ ZAHLA_DISABLE_PAID_PROVIDERS: "1", OPENAI_API_KEY: "k" }).errors.length, 1); });
+test("blank key ignored", () => { assert.equal(checkPaidProviders({ ZAHLA_DISABLE_PAID_PROVIDERS: "1", OPENAI_API_KEY: "  " }).errors.length, 0); });
