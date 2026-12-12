@@ -10,6 +10,7 @@ import { drawScene } from "../../lib/studio/scene/draw";
 import { createAudioContext } from "../../lib/studio/scene/audio";
 import VoicePanel from "./VoicePanel";
 import { exportSceneVideo } from "../../lib/studio/scene/export";
+import { createCampaignRenderer, sceneCountFor } from "../../lib/studio/scene/campaign";
 import { recordSceneVideo, renderStill3D, diagText, loadStudioFonts, pickVideoMime, loadImage, BROWSER_FONTS } from "../../lib/studio/scene/video";
 
 /* استوديو الإعلانات المجاني: صورة بالسيرفر (بدون ذكاء اصطناعي) وفيديو في المتصفح — عربي / English */
@@ -122,6 +123,8 @@ export default function StudioPage() {
   const voiceRef = useRef(null);
   const [voiceMsg, setVoiceMsg] = useState("");
   const [music, setMusic] = useState(false);
+  const [musicLevel, setMusicLevel] = useState(70);
+  const [previewing, setPreviewing] = useState(false);
   const [video, setVideo] = useState(null); // {blob, mime, url}
   const t = T[lang];
 
@@ -210,6 +213,28 @@ export default function StudioPage() {
     if (!result || !cv || busy === "video") return;
     let cancelled = false;
     const plan = result.plan;
+    if (previewing && plan && cutImage && result.plans?.length) {
+      // معاينة الحملة كاملة قبل التصدير: نفس المُركّب بدقة منخفضة وبدون صوت
+      let rend = null;
+      (async () => {
+        await loadStudioFonts();
+        let logo = null; if (result.logo_data_url) { try { logo = await loadImage(result.logo_data_url); } catch {} }
+        if (cancelled) return;
+        const dims = FORMATS[result.format];         const scale = (dims.width >= dims.height ? 540 : Math.round(540 * dims.width / dims.height)) / dims.width;
+        rend = createCampaignRenderer({ plans: result.plans, product: cutImage, logo, fonts: BROWSER_FONTS, makeCanvas: (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; }, D: seconds, scale, samples: 4, stageScale: 0.5 });
+        cv.width = rend.W; cv.height = rend.H;
+        const ctx = cv.getContext("2d"); let start = performance.now();
+        const loop = (now) => {
+          if (cancelled) return;
+          let tt = (now - start) / 1000;
+          if (tt >= seconds) { start = now; tt = 0; }
+          rend.frame(ctx, tt);
+          rafRef.current = requestAnimationFrame(loop);
+        };
+        rafRef.current = requestAnimationFrame(loop);
+      })();
+      return () => { cancelled = true; cancelAnimationFrame(rafRef.current); try { rend?.dispose(); } catch {} };
+    }
     (async () => {
       let assets = null;
       if (plan && cutImage) {
@@ -233,11 +258,11 @@ export default function StudioPage() {
       rafRef.current = requestAnimationFrame(loop);
     })();
     return () => { cancelled = true; cancelAnimationFrame(rafRef.current); };
-  }, [result, cutImage, busy]);
+  }, [result, cutImage, busy, previewing, seconds]);
 
   async function generateVideo(opts = {}) {
     if (!result) return;
-    setBusy("video"); setError(""); setVideo(null); setProgress(0); setExportChoice(null);
+    setPreviewing(false); setBusy("video"); setError(""); setVideo(null); setProgress(0); setExportChoice(null);
     const wantVoice = !opts.silent && !!voiceRef.current?.active?.();
     const wantMusic = music && !opts.silent;
     const audioCtx = wantMusic || wantVoice ? createAudioContext() : null; // يُنشأ داخل نقرة المستخدم (شرط iOS)
@@ -246,7 +271,7 @@ export default function StudioPage() {
       if (result.plan && result.cutout_url) {
         let voice = null;
         if (wantVoice) { setVoiceMsg(lang === "en" ? "Generating voice-over locally…" : "جاري توليد التعليق الصوتي محلياً…"); voice = await voiceRef.current.prepare(audioCtx, { release: true }); }
-        const common = { plan: result.plan, productUrl: result.cutout_url, logoUrl: result.logo_data_url || null, seconds, fps: 30, onProgress: setProgress, music: wantMusic, sfx: wantMusic, voice };
+        const common = { plan: result.plan, productUrl: result.cutout_url, logoUrl: result.logo_data_url || null, seconds, fps: 30, onProgress: setProgress, music: wantMusic, sfx: wantMusic, voice, plans: result.plans || null, musicLevel: musicLevel / 100 };
         let out = null, fallbackWhy = null;
         if (!opts.recorder) {
           try { out = await exportSceneVideo(common); } // المسار الأساسي: دقة ثابتة = مقاس الخطة تماماً، بلا تخفيض
@@ -328,7 +353,7 @@ export default function StudioPage() {
 
       <div style={S.card}>
         <h2 style={S.h2}>{t.s2}</h2>
-        <div style={S.seg}>{Object.keys(FORMATS).map((k) => <button key={k} onClick={() => setFormat(k)} style={segBtn(format === k)}>{k === "1:1" ? t.f11 : k === "4:5" ? t.f45 : t.f916}</button>)}</div>
+        <div style={S.seg}>{Object.keys(FORMATS).map((k) => <button key={k} onClick={() => setFormat(k)} style={segBtn(format === k)}>{k === "1:1" ? t.f11 : k === "4:5" ? t.f45 : k === "16:9" ? (lang === "en" ? "Wide 16:9" : "عريض 16:9") : t.f916}</button>)}</div>
         <div style={{ ...S.seg, marginTop: 8, flexWrap: "wrap" }}>{["auto", "hero", "behind", "split"].map((k) => <button key={k} onClick={() => setLayout(k)} style={{ ...segBtn(layout === k), minWidth: 72 }}>{t[k]}</button>)}</div>
         <div style={{ fontSize: 13, color: "#56705F", margin: "10px 0 4px" }}>{lang === "en" ? "Scene" : "المشهد"}</div>
         <div style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 4 }}>{["auto", ...SCENE_IDS].map((k) => <button key={k} onClick={() => setScene(k)} style={{ flex: "0 0 auto", minHeight: 40, padding: "8px 12px", borderRadius: 10, border: scene === k ? "2px solid #D9AE45" : "1px solid #C6D8CA", background: scene === k ? "#0E5A3F" : "#fff", color: scene === k ? "#FBF3D9" : "#0E5A3F", fontWeight: 700, fontSize: 13, cursor: "pointer", whiteSpace: "nowrap" }}>{k === "auto" ? (lang === "en" ? "Auto" : "تلقائي") : (lang === "en" ? SCENES[k].en : SCENES[k].ar)}</button>)}</div>
@@ -384,7 +409,7 @@ export default function StudioPage() {
 
           <h2 style={{ ...S.h2, marginTop: 18 }}>{t.video}</h2>
           <div style={{ fontSize: 13, color: "#56705F", margin: "0 0 6px" }}>{t.dur}</div>
-          <div style={{ ...S.seg, marginBottom: 10 }}>{[5, 10, 15].map((n) => <button key={n} onClick={() => setSeconds(n)} style={segBtn(seconds === n)}>{n} {t.sec}</button>)}</div>
+          <div style={{ ...S.seg, marginBottom: 10 }}>{[5, 10, 15, 30].map((n) => <button key={n} onClick={() => setSeconds(n)} style={segBtn(seconds === n)}>{n} {t.sec}</button>)}</div>
           <div style={{ display: "flex", justifyContent: "center", background: "#E6F0E8", padding: 10, borderRadius: 12 }}>
             {video
               ? <video src={video.url} controls playsInline loop style={{ maxWidth: "100%", maxHeight: "60vh", borderRadius: 8 }} />
@@ -402,6 +427,9 @@ export default function StudioPage() {
             ? <button style={S.btn} onClick={saveVideo}>{t.saveVid}</button>
             : <>
               <div style={{ ...S.seg, marginTop: 8 }}>{[["auto", lang === "en" ? "Auto" : "تلقائي"], ["1080", "1080p"]].map(([k, l]) => <button key={k} onClick={() => setVq(k)} style={segBtn(vq === k)}>{l}</button>)}</div>
+        <button style={{ ...S.btn, ...S.alt, marginTop: 8 }} disabled={!!busy || !result?.plans?.length} onClick={() => setPreviewing((v) => !v)}>{previewing ? (lang === "en" ? "⏹ Stop preview" : "⏹ إيقاف المعاينة") : (lang === "en" ? `▶ Preview the ${sceneCountFor(seconds)}-scene ad before export` : `▶ معاينة الإعلان (${sceneCountFor(seconds)} مشاهد) قبل التصدير`)}</button>
+        {music && <div style={{ marginTop: 8, fontSize: 13.5, color: "#2E4D3D" }}><label>{lang === "en" ? "Music level" : "مستوى الموسيقى"}: {musicLevel}%<input type="range" min="10" max="100" value={musicLevel} onChange={(e) => setMusicLevel(Number(e.target.value))} style={{ width: "100%" }} /></label></div>
+        }
         <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8, fontSize: 13.5, color: "#2E4D3D" }}><input type="checkbox" checked={music} onChange={(e) => setMusic(e.target.checked)} /> {lang === "en" ? "Music + sound effects (generated in-app, royalty-free)" : "موسيقى وتأثيرات صوتية (مولّدة داخل التطبيق، بلا حقوق)"}</label>
         
               {busy === "video" && voiceMsg && <p style={{ fontSize: 12, color: "#56705F", margin: "6px 0 0", textAlign: "center" }}>{voiceMsg}</p>}

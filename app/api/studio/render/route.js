@@ -15,7 +15,8 @@ import { lazyClient } from "../../../../lib/security/lazy-client";
 import sharp from "sharp";
 import { analyzeProduct } from "../../../../lib/studio/scene/analysis";
 import { createPlan, COMPOSITIONS } from "../../../../lib/studio/scene/director";
-import { SCENES } from "../../../../lib/studio/scene/scenes";
+import { SCENES, rankScenes } from "../../../../lib/studio/scene/scenes";
+import { COMPOSITION_CYCLE } from "../../../../lib/studio/scene/campaign";
 import { computeDiscount } from "../../../../lib/studio/scene/discount";
 import { makeSceneAssets, renderSceneImage } from "../../../../lib/studio/scene/server";
 
@@ -177,6 +178,16 @@ export async function POST(request) {
     // ---------- المعالجة ----------
     const { buffer: original } = await fetchImageSafely(product.image_url);
     const cut = await cutoutProduct(original, { keepOriginal: body?.cut_mode === "original" });
+    // صورة صغيرة: تكبير Lanczos مع شحذ خفيف (بلا ذكاء اصطناعي ولا تغيير للشكل) لتبقى اللقطات المقرّبة واضحة
+    try {
+      const longest = Math.max(cut.width || 0, cut.height || 0);
+      if (longest > 0 && longest < 1000) {
+        const k = Math.min(2, 2000 / longest);
+        const up = await sharp(cut.buffer).ensureAlpha().resize({ width: Math.round(cut.width * k), height: Math.round(cut.height * k), kernel: "lanczos3" }).sharpen({ sigma: 1.2, m1: 0.8, m2: 0.6 }).png().toBuffer();
+        const meta = await sharp(up).metadata();
+        if (meta.width && meta.height) { cut.buffer = up; cut.width = meta.width; cut.height = meta.height; cut.upscaled = true; }
+      }
+    } catch {}
     const logo = await loadLogo(shop);
     const luminance = await productLuminance(cut.buffer);
     // الخصم يُحسب من السعرين (لا نسبة مخترعة ولا سعر قديم أقل من الجديد)
@@ -187,7 +198,7 @@ export async function POST(request) {
     const seed = Number.isInteger(body?.seed) ? (body.seed >>> 0) : Math.floor(Math.random() * 2 ** 31); // كل ضغطة = تصميم مختلف
     const variant = Number.isInteger(body?.variant) ? clampInt(body.variant, 0, 2) : 0;
 
-    let rendered, plan = null, engine = "studio-v2", paletteId, layoutId, group;
+    let rendered, plan = null, plans = null, engine = "studio-v2", paletteId, layoutId, group;
     try {
       const analysis = await analyzeProduct(cut.buffer, { width: cut.width, height: cut.height });
       plan = createPlan({
@@ -197,13 +208,27 @@ export async function POST(request) {
         mode: cut.processed ? "cut" : "framed",
         request: { composition: reqComposition, scene: reqScene },
       });
+      // مشاهد الحملة (حتى 4): فئة المنتج تحدد ترتيب المشاهد، والتكوين يتنوع؛ التكوين اليدوي يُطبَّق على الجميع
+      const order = rankScenes({ group: plan.group, name: product.name, category: product.category, requested: reqScene, analysis, hasDiscount: !!copy.discount });
+      const top = order.slice(0, 3);
+      plans = [plan];
+      for (let i = 1; i < 4; i++) {
+        try {
+          plans.push(createPlan({
+            product: { id: product.id, name: product.name, category: product.category, description: product.description },
+            analysis, copy, format, language, seed: (seed + i * 7919) >>> 0, variant: i, hasContact,
+            productSize: { width: cut.width, height: cut.height }, mode: cut.processed ? "cut" : "framed",
+            request: { composition: reqComposition || (format === "9:16" && COMPOSITION_CYCLE[i % COMPOSITION_CYCLE.length] === "split" ? "hero" : COMPOSITION_CYCLE[i % COMPOSITION_CYCLE.length]), scene: top[(reqScene ? i : i) % top.length] },
+          }));
+        } catch { plans.push(plan); }
+      }
       const assets = await makeSceneAssets({ productBuffer: cut.buffer, logoBuffer: logo });
       rendered = { buffer: await renderSceneImage(plan, assets) };
       paletteId = plan.P.id; layoutId = plan.comp; group = plan.group;
     } catch (sceneError) {
       // خطة بديلة آمنة: المحرك السابق (قوالب) إن فشل محرك المشاهد لأي سبب
       console.error("STUDIO SCENE ENGINE FALLBACK:", sceneError?.message || sceneError);
-      engine = "template-fallback"; plan = null;
+      engine = "template-fallback"; plan = null; plans = null;
       const chosen = chooseStyle({
         category: product.category, name: product.name, description: product.description,
         productId: product.id, luminance: cut.processed ? luminance : null, format,
@@ -275,6 +300,7 @@ export async function POST(request) {
       layout: layoutId,
       engine,
       plan,
+      plans,
       seed,
       logo_data_url: logoDataUrl,
       cut_uncertain: cut.uncertain ?? null,
