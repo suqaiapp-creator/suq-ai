@@ -1,14 +1,17 @@
+import { paidProviderBlockResponse } from "../../../lib/security/paid-providers";
 import OpenAI from "openai";
 import { createClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { logAIUsage } from "../../../lib/ai-usage";
+import { rateLimit, tooManyRequests } from "../../../lib/security/rate-limit";
+import { lazyClient } from "../../../lib/security/lazy-client";
 
-const openai = new OpenAI({
+const openai = lazyClient(() => new OpenAI({
   apiKey: process.env.OPENAI_API_KEY,
-});
+}));
 
-const supabaseAdmin = createClient(
+const supabaseAdmin = lazyClient(() => createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL,
   process.env.SUPABASE_SERVICE_ROLE_KEY,
   {
@@ -17,7 +20,7 @@ const supabaseAdmin = createClient(
       persistSession: false,
     },
   }
-);
+));
 
 const MARKETING_OPERATION_KEY = "create_marketing";
 
@@ -226,6 +229,8 @@ async function resolvePointsTransaction({
 // =========================================================
 
 export async function POST(request) {
+  const __paidBlock = paidProviderBlockResponse();
+  if (__paidBlock) return __paidBlock;
   let userId = null;
   let shopId = null;
   let productId = null;
@@ -337,6 +342,12 @@ export async function POST(request) {
     }
 
     userId = user.id;
+
+    const __rl = rateLimit(`gen-marketing:${user.id}`, { limit: 8, windowMs: 60000 });
+    if (!__rl.ok) {
+      return tooManyRequests(Response, __rl.retryAfter);
+    }
+
 
     // =====================================================
     // 2. Read request

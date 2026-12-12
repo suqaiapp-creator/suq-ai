@@ -1,0 +1,10 @@
+import { labAllowed } from "../../lib/studio/voice/lab.js";
+let bad = 0; const T = (n, got, exp) => { const ok = got === exp; if (!ok) bad++; console.log(ok ? "OK  " : "FAIL", n); };
+T("preview + VOICE_LAB=1 + super admin → lab", labAllowed({ voiceLab: "1", vercelEnv: "preview", isSuperAdmin: true }), true);
+T("preview + VOICE_LAB=1 + merchant → no", labAllowed({ voiceLab: "1", vercelEnv: "preview", isSuperAdmin: false }), false);
+T("preview + VOICE_LAB unset + super admin → no", labAllowed({ voiceLab: undefined, vercelEnv: "preview", isSuperAdmin: true }), false);
+T("preview + VOICE_LAB=true (not '1') → no", labAllowed({ voiceLab: "true", vercelEnv: "preview", isSuperAdmin: true }), false);
+T("PRODUCTION + VOICE_LAB=1 + super admin → no (ignored)", labAllowed({ voiceLab: "1", vercelEnv: "production", isSuperAdmin: true }), false);
+T("local dev + VOICE_LAB=1 + super admin → lab", labAllowed({ voiceLab: "1", vercelEnv: undefined, isSuperAdmin: true }), true);
+T("isSuperAdmin undefined → no", labAllowed({ voiceLab: "1", vercelEnv: "preview", isSuperAdmin: undefined }), false);
+process.exit(bad ? 1 : 0);

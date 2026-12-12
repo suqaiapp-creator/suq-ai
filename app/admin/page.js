@@ -523,6 +523,12 @@ export default function AdminPage() {
                 description="تقارير الإدارة"
               />
               <AdminLink
+                href="/admin/voices"
+                icon="🎙️"
+                title="مكتبة الأصوات"
+                description="إدارة أصوات التعليق الصوتي والاعتماد"
+              />
+              <AdminLink
                 href="/admin/activity"
                 icon="📝"
                 title="سجل النشاط"

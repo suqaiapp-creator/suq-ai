@@ -596,6 +596,13 @@ export default function DashboardPage() {
             />
 
             <ActionLink
+              href="/studio"
+              icon="✨"
+              title="استوديو مجاني"
+              description="صورة وفيديو إعلاني بدون تكلفة"
+            />
+
+            <ActionLink
               href="/videos"
               icon="🎬"
               title="الفيديوهات"

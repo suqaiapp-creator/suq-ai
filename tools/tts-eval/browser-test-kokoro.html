@@ -1,0 +1,8 @@
+<script src="ort.min.js"></script><script>
+ort.env.wasm.wasmPaths='/'; ort.env.wasm.numThreads=1;
+window.run=async function(){const ids=await (await fetch('kids.json')).json();const r={times:[],dur:[]};
+ let t=performance.now(); const buf=new Uint8Array(await (await fetch('kq8.onnx')).arrayBuffer());
+ const s=await ort.InferenceSession.create(buf,{executionProviders:['wasm']}); r.load_ms=Math.round(performance.now()-t);
+ for(const p of ids){t=performance.now();const o=await s.run({input_ids:new ort.Tensor('int64',BigInt64Array.from(p.ids,BigInt),[1,p.ids.length]),style:new ort.Tensor('float32',Float32Array.from(p.style),[1,256]),speed:new ort.Tensor('float32',Float32Array.from([1]),[1])});r.times.push(Math.round(performance.now()-t));r.dur.push(+(o[Object.keys(o)[0]].data.length/24000).toFixed(2));}
+ return r;}
+</script>

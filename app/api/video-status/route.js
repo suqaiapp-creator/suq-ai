@@ -1,10 +1,12 @@
+import { paidProviderBlockResponse } from "../../../lib/security/paid-providers";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
+import { lazyClient } from "../../../lib/security/lazy-client";
 
 export const runtime = "nodejs";
-const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, { auth: { autoRefreshToken: false, persistSession: false } });
+const supabase = lazyClient(() => createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, { auth: { autoRefreshToken: false, persistSession: false } }));
 const RUNWAY_API_URL = "https://api.dev.runwayml.com";
 const RUNWAY_VERSION = "2024-11-06";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -46,6 +48,8 @@ async function updateCurrentVideo(video, changes) {
 function changed() { return json({ success: false, retryable: true, error: "تغيرت حالة الفيديو، يرجى تحديث الصفحة." }, 409); }
 
 export async function POST(request) {
+  const __paidBlock = paidProviderBlockResponse();
+  if (__paidBlock) return __paidBlock;
   try {
     const cookieStore = await cookies();
     const auth = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, {

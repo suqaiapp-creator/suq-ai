@@ -1,3 +1,5 @@
+import { paidProviderBlockResponse, isUuid } from "../../../lib/security/paid-providers";
+import { fetchGeneratedImage } from "../../../lib/security/safe-url";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
@@ -6,6 +8,8 @@ import { cookies } from "next/headers";
 import { buildDesignPrompt } from "../../../lib/design-generator";
 import { generateDesignImage } from "../../../lib/image-generator";
 import { logAIUsage } from "../../../lib/ai-usage";
+import { rateLimit, tooManyRequests } from "../../../lib/security/rate-limit";
+import { lazyClient } from "../../../lib/security/lazy-client";
 
 export const runtime = "nodejs";
 
@@ -13,10 +17,10 @@ export const runtime = "nodejs";
 // Supabase
 // =========================================================
 
-const supabaseAdmin = createClient(
+const supabaseAdmin = lazyClient(() => createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL,
   process.env.SUPABASE_SERVICE_ROLE_KEY
-);
+));
 
 // =========================================================
 // Auth client
@@ -345,6 +349,8 @@ async function chargeDesignPoints({
 // =========================================================
 
 export async function POST(request) {
+  const __paidBlock = paidProviderBlockResponse();
+  if (__paidBlock) return __paidBlock;
   let user = null;
   let shop = null;
   let product = null;
@@ -382,6 +388,12 @@ export async function POST(request) {
 
     user = authenticatedUser;
 
+    const __rl = rateLimit(`gen-design:${user.id}`, { limit: 6, windowMs: 60000 });
+    if (!__rl.ok) {
+      return tooManyRequests(NextResponse, __rl.retryAfter);
+    }
+
+
     // =====================================================
     // Body
     // =====================================================
@@ -393,7 +405,9 @@ export async function POST(request) {
       operation: requestedOperation,
 
       design_id,
-      product_id,
+      product_id: bodyProductId,
+      productId: bodyProductIdCamel,
+      description: bodyDescription,
 
       template,
       template_id,
@@ -405,8 +419,30 @@ export async function POST(request) {
       price,
       discount,
       cta,
-      custom_text,
+      custom_text: bodyCustomText,
     } = body || {};
+
+    // توافق مع واجهات الإرسال: product_id أو productId، و custom_text أو description
+    if (
+      bodyProductId &&
+      bodyProductIdCamel &&
+      String(bodyProductId) !== String(bodyProductIdCamel)
+    ) {
+      return NextResponse.json(
+        { success: false, error: "تعارض في معرّف المنتج: القيمتان غير متطابقتين" },
+        { status: 400 }
+      );
+    }
+
+    const product_id = bodyProductId || bodyProductIdCamel || null;
+
+    if (product_id && !isUuid(product_id)) {
+      return NextResponse.json(
+        { success: false, error: "معرّف المنتج غير صالح" },
+        { status: 400 }
+      );
+    }
+    const custom_text = bodyCustomText ?? bodyDescription ?? null;
 
     // =====================================================
     // Determine operation
@@ -1053,9 +1089,7 @@ export async function POST(request) {
 
       try {
         imageResponse =
-          await fetch(
-            generatedUrl
-          );
+          await fetchGeneratedImage(generatedUrl);
       } catch (downloadError) {
         const errorMessage =
           downloadError?.message ||
@@ -2049,9 +2083,7 @@ export async function POST(request) {
 
     try {
       imageResponse =
-        await fetch(
-          generatedUrl
-        );
+        await fetchGeneratedImage(generatedUrl);
     } catch (downloadError) {
       const errorMessage =
         downloadError?.message ||
