@@ -295,8 +295,17 @@ export default function StudioPage() {
         }
         const { blob, mime, width, height, seconds: realSec, diag } = out;
         const exact = diag.mode === "webcodecs-offline";
-        const lowRes = !exact && diag.file && !String(diag.file).startsWith(String(width));
-        setVideo({ blob, mime, url: URL.createObjectURL(blob), info: `${diag.file || `${width}×${height}`} · ${Math.round(realSec)}${t.sec}`, diag: exact ? `export ${diag.file} · ${diag.engine} · ${diag.vcodec}/${diag.acodec} · ${diag.renderMs}ms · ${diag.fileMB}MB${diag.heapMB ? ` · heap ${diag.heapMB}MB` : ""}` : `${diagText(diag, lang === "ar")} · fallback: ${fallbackWhy}`, warn: !exact || diag.engine !== "3d-webgl2" || lowRes });
+        const realRes = String(diag.file || `${width}×${height}`);
+        const rw = parseInt(realRes, 10) || width;
+        const lowRes = rw < result.plan.W; // الدقة الفعلية للملف أقل من مقاس الخطة
+        const secsReal = diag.check?.movieDuration ? Math.round(diag.check.movieDuration * 10) / 10 : Math.round(realSec * 10) / 10;
+        const meta = {
+          res: realRes, want: `${result.plan.W}×${result.plan.H}`, secs: secsReal, wantSecs: seconds,
+          engine: (exact ? "WebCodecs (تصدير دقيق)" : "MediaRecorder (تسجيل مباشر)") + " · " + (diag.engine === "3d-webgl2" ? "3D WebGL2" : "2D احتياطي"),
+          mb: diag.fileMB ?? +(blob.size / 1048576).toFixed(1), scenes: diag.scenes || 1,
+          audio: diag.audio && diag.audio !== "off" ? `${diag.audio}${diag.acodec ? " · " + diag.acodec : ""}` : (lang === "en" ? "none" : "بدون"), lowRes, shortDur: Math.abs(secsReal - seconds) > 0.6,
+        };
+        setVideo({ blob, mime, url: URL.createObjectURL(blob), meta, info: "", diag: exact ? `export ${diag.file} · ${diag.engine} · ${diag.vcodec}/${diag.acodec} · ${diag.renderMs}ms${diag.heapMB ? ` · heap ${diag.heapMB}MB` : ""}` : `${diagText(diag, lang === "ar")} · fallback: ${fallbackWhy}`, warn: !exact || diag.engine !== "3d-webgl2" || lowRes });
         if (!exact) setError(lang === "en" ? "This device can't do full-quality export; a faster recorder was used and resolution may be lower than requested." : "هذا الجهاز لا يدعم التصدير بالجودة الكاملة، استُخدم مسجّل أسرع وقد تكون الدقة أقل من المطلوبة.");
       } else {
         if (!cutImage) { setError(t.errCut); return; }
@@ -398,6 +407,7 @@ export default function StudioPage() {
       {result && (
         <div style={S.card}>
           <h2 style={S.h2}>{t.result}</h2>
+          {result.discount_note && ["old_price_not_higher", "discount_implausible", "old_price_invalid", "price_invalid"].includes(result.discount_note) && <p style={{ fontSize: 13, color: "#8a5a00", background: "#fff4d6", padding: 8, borderRadius: 10 }}>{lang === "en" ? "The discount was not shown because the old price is missing, invalid or not higher than the current price." : "ما ظهر الخصم لأن السعر القديم غير صالح أو غير أعلى من السعر الحالي."}</p>}
           {!result.cutout_processed && <p style={{ fontSize: 13, color: "#8a5a00", background: "#fff4d6", padding: 8, borderRadius: 10 }}>{t.noCut}</p>}
           <img alt={t.alt} src={still3d?.url || result.image_url} style={{ width: "100%", borderRadius: 12 }} />
           <p style={{ fontSize: 11, margin: "4px 0 0", textAlign: "center", color: still3d?.url ? "#56705F" : "#b3261e", wordBreak: "break-word" }} dir="ltr">{still3d?.url ? `3D · WebGL2 · GPU: ${still3d.gpu || "?"} · ${still3d.width}×${still3d.height}` : still3d?.fallback ? `${lang === "en" ? "⚠ fallback server image" : "⚠ صورة السيرفر الاحتياطية"} · ${still3d.reason}` : (lang === "en" ? "rendering 3D…" : "جاري التصيير ثلاثي الأبعاد…")} · {result.engine || ""}</p>
@@ -421,10 +431,20 @@ export default function StudioPage() {
             <button style={S.btn} onClick={() => generateVideo({ silent: true })}>{lang === "en" ? `Full ${result?.plan?.W}p video, no sound` : `فيديو بدقة كاملة ${result?.plan?.W}p بدون صوت`}</button>
             <button style={{ ...S.btn, ...S.alt }} onClick={() => generateVideo({ recorder: true })}>{lang === "en" ? "With sound (recorder — resolution is checked, not lowered silently)" : "مع الصوت (مسجّل — تُفحص الدقة ولا تُخفَّض بصمت)"}</button>
           </div>}
-          {video?.info && <p style={{ fontSize: 12, color: "#56705F", margin: "6px 0 0", textAlign: "center" }} dir="ltr">{video.info}</p>}
+          {video?.meta && <div style={{ marginTop: 8, border: `1px solid ${video.meta.lowRes || video.meta.shortDur ? "#f5b5b5" : "#D3E2D6"}`, background: video.meta.lowRes || video.meta.shortDur ? "#fff1f0" : "#F2F6EE", borderRadius: 12, padding: 10, fontSize: 13, lineHeight: 1.9 }}>
+            <strong>{lang === "en" ? "Export details" : "معلومات الفيديو المصدَّر"}</strong>
+            <div>{lang === "en" ? "Actual resolution" : "الدقة الفعلية"}: <b dir="ltr">{video.meta.res}</b> {video.meta.lowRes ? `⚠ (${lang === "en" ? "requested" : "المطلوب"} ${video.meta.want})` : "✓"}</div>
+            <div>{lang === "en" ? "Duration" : "المدة"}: <b>{video.meta.secs} {t.sec}</b> {video.meta.shortDur ? `⚠ (${lang === "en" ? "requested" : "المطلوب"} ${video.meta.wantSecs})` : "✓"}</div>
+            <div>{lang === "en" ? "Engine" : "المحرك"}: <b>{video.meta.engine}</b></div>
+            <div>{lang === "en" ? "File size" : "حجم الملف"}: <b dir="ltr">{video.meta.mb} MB</b> · {lang === "en" ? "Scenes" : "المشاهد"}: <b>{video.meta.scenes}</b> · {lang === "en" ? "Audio" : "الصوت"}: <b dir="ltr">{video.meta.audio}</b></div>
+            {video.meta.lowRes && <div style={{ color: "#b3261e", fontWeight: 700 }}>{lang === "en" ? "This file is lower than the requested resolution. Do not publish it; re-export without sound for full resolution." : "هذا الملف بدقة أقل من المطلوب. لا تنشره؛ أعد التصدير بدون صوت للحصول على الدقة الكاملة."}</div>}
+          </div>}
           {video?.diag && <p style={{ fontSize: 11, color: video.warn ? "#b3261e" : "#56705F", margin: "4px 0 0", textAlign: "center", wordBreak: "break-word" }} dir="ltr">{video.diag}</p>}
           {video
-            ? <button style={S.btn} onClick={saveVideo}>{t.saveVid}</button>
+            ? <>
+              {video.meta?.lowRes && <button style={{ ...S.btn, background: "#0E5A3F" }} disabled={!!busy} onClick={() => generateVideo({ silent: true })}>{lang === "en" ? "Re-export full resolution (no sound)" : "إعادة التصدير بدقة كاملة (بدون صوت)"}</button>}
+              <button style={{ ...S.btn, ...(video.meta?.lowRes ? S.alt : {}) }} onClick={saveVideo}>{video.meta?.lowRes ? (lang === "en" ? `Save low-resolution copy (${video.meta.res})` : `حفظ نسخة منخفضة الدقة (${video.meta.res})`) : t.saveVid}</button>
+            </>
             : <>
               <div style={{ ...S.seg, marginTop: 8 }}>{[["auto", lang === "en" ? "Auto" : "تلقائي"], ["1080", "1080p"]].map(([k, l]) => <button key={k} onClick={() => setVq(k)} style={segBtn(vq === k)}>{l}</button>)}</div>
         <button style={{ ...S.btn, ...S.alt, marginTop: 8 }} disabled={!!busy || !result?.plans?.length} onClick={() => setPreviewing((v) => !v)}>{previewing ? (lang === "en" ? "⏹ Stop preview" : "⏹ إيقاف المعاينة") : (lang === "en" ? `▶ Preview the ${sceneCountFor(seconds)}-scene ad before export` : `▶ معاينة الإعلان (${sceneCountFor(seconds)} مشاهد) قبل التصدير`)}</button>

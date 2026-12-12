@@ -191,7 +191,8 @@ export async function POST(request) {
     const logo = await loadLogo(shop);
     const luminance = await productLuminance(cut.buffer);
     // الخصم يُحسب من السعرين (لا نسبة مخترعة ولا سعر قديم أقل من الجديد)
-    { const dc = computeDiscount(copy.oldPrice, priceNumber, copy.discount); copy.discount = dc.discount; copy.oldPrice = dc.oldPrice; }
+    let discountNote = null;
+    { const dc = computeDiscount(copy.oldPrice, priceNumber, copy.discount); copy.discount = dc.discount; copy.oldPrice = dc.oldPrice; discountNote = dc.note; }
     const reqScene = typeof body?.scene === "string" && Object.prototype.hasOwnProperty.call(SCENES, body.scene) ? body.scene : null;
     const hasContact = !!(copy.whatsapp || copy.instagram || copy.location || copy.website);
     const reqComposition = COMPOSITIONS.includes(body?.composition) ? body.composition : null;
@@ -218,7 +219,7 @@ export async function POST(request) {
             product: { id: product.id, name: product.name, category: product.category, description: product.description },
             analysis, copy, format, language, seed: (seed + i * 7919) >>> 0, variant: i, hasContact,
             productSize: { width: cut.width, height: cut.height }, mode: cut.processed ? "cut" : "framed",
-            request: { composition: reqComposition || (format === "9:16" && COMPOSITION_CYCLE[i % COMPOSITION_CYCLE.length] === "split" ? "hero" : COMPOSITION_CYCLE[i % COMPOSITION_CYCLE.length]), scene: top[(reqScene ? i : i) % top.length] },
+            request: { composition: reqComposition || (format === "9:16" && COMPOSITION_CYCLE[i % COMPOSITION_CYCLE.length] === "split" ? "hero" : format === "16:9" ? ["split", "hero", "split", "split"][i] : COMPOSITION_CYCLE[i % COMPOSITION_CYCLE.length]), scene: [null, top[1] || top[0], top[2] || top[0], copy.discount ? "commercial-burst" : top[0]][i] },
           }));
         } catch { plans.push(plan); }
       }
@@ -303,6 +304,7 @@ export async function POST(request) {
       plans,
       seed,
       logo_data_url: logoDataUrl,
+      discount_note: discountNote,
       cut_uncertain: cut.uncertain ?? null,
       cut_completed: cut.completed ?? 0,
       format,
