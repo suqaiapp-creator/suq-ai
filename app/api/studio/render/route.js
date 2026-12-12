@@ -192,7 +192,7 @@ export async function POST(request) {
     const luminance = await productLuminance(cut.buffer);
     // الخصم يُحسب من السعرين (لا نسبة مخترعة ولا سعر قديم أقل من الجديد)
     let discountNote = null;
-    { const dc = computeDiscount(copy.oldPrice, priceNumber, copy.discount); copy.discount = dc.discount; copy.oldPrice = dc.oldPrice; discountNote = dc.note; }
+    if (body?.show_discount === false) { copy.discount = ""; copy.oldPrice = ""; discountNote = "hidden_by_user"; } else { const dc = computeDiscount(copy.oldPrice, priceNumber, copy.discount); copy.discount = dc.discount; copy.oldPrice = dc.oldPrice; discountNote = dc.note; }
     const reqScene = typeof body?.scene === "string" && Object.prototype.hasOwnProperty.call(SCENES, body.scene) ? body.scene : null;
     const hasContact = !!(copy.whatsapp || copy.instagram || copy.location || copy.website);
     const reqComposition = COMPOSITIONS.includes(body?.composition) ? body.composition : null;

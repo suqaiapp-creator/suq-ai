@@ -65,6 +65,7 @@ const S = {
   btn: { boxShadow: "0 2px 0 #D9AE45", display: "block", width: "100%", minHeight: 48, padding: 13, borderRadius: 14, border: 0, background: "#0E5A3F", color: "#fff", fontWeight: 700, fontSize: 16, marginTop: 10, cursor: "pointer" },
   alt: { background: "#E6F0E8", color: "#0E5A3F" },
   seg: { display: "flex", gap: 6, background: "#E6F0E8", padding: 4, borderRadius: 12 },
+  lab: { fontSize: 13, fontWeight: 700, color: "#2E4D3D", margin: "8px 0 4px" },
   row2: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 },
 };
 const segBtn = (on) => ({ flex: 1, minHeight: 40, padding: "8px 4px", border: 0, borderRadius: 9, fontWeight: 700, fontSize: 13.5, cursor: "pointer", background: on ? "#fff" : "transparent", color: on ? "#0E5A3F" : "#56705F" });
@@ -90,6 +91,14 @@ async function shareOrSave(blob, name, type) {
   saveBlob(blob, name);
 }
 
+const AR_D = "٠١٢٣٤٥٦٧٨٩";
+const toWest = (v) => String(v ?? "").replace(/[٠-٩]/g, (d) => AR_D.indexOf(d)).replace(/٫/g, ".").replace(/[٬,]/g, "");
+const numOf = (v) => { const m = toWest(v).match(/\d+(?:\.\d+)?/); const n = m ? parseFloat(m[0]) : NaN; return Number.isFinite(n) ? n : null; };
+const fmtNum = (n) => (Number.isInteger(n) ? String(n) : String(+n.toFixed(2)));
+// السعر القديم المناسب لنسبة خصم: تقريب لأقرب درهم (أو نصف درهم للأسعار الصغيرة) ليبقى رقماً طبيعياً
+const oldFromPct = (price, pct) => { const raw = price / (1 - pct / 100); return price >= 100 ? Math.round(raw) : Math.round(raw * 2) / 2; };
+const pctFrom = (oldP, price) => Math.round(((oldP - price) / oldP) * 100);
+
 export default function StudioPage() {
   const router = useRouter();
   const supabase = createClient();
@@ -113,7 +122,10 @@ export default function StudioPage() {
   const [respDone, setRespDone] = useState(false);
   const [userId, setUserId] = useState(null);
   const [shopId, setShopId] = useState(null);
-  const [f, setF] = useState({ title: "", subtitle: "", f1: "", f2: "", f3: "", discount: "", oldPrice: "", cta: "", location: "" });
+  const [f, setF] = useState({ title: "", subtitle: "", f1: "", f2: "", f3: "", discount: "", oldPrice: "", price: "", cta: "", location: "" });
+  const [showDiscount, setShowDiscount] = useState(true);
+  const [stale, setStale] = useState(false);
+  const [discHint, setDiscHint] = useState("");
   const [busy, setBusy] = useState("");
   const [result, setResult] = useState(null);
   const [cutImage, setCutImage] = useState(null);
@@ -166,6 +178,37 @@ export default function StudioPage() {
   useEffect(() => () => { if (video?.url) URL.revokeObjectURL(video.url); }, [video]);
 
   const set = (k) => (e) => setF((p) => ({ ...p, [k]: e.target.value }));
+  useEffect(() => { // عند اختيار منتج: السعر الحالي من بياناته، ونصفّر السعر القديم والخصم حتى لا تبقى قيم منتج سابق
+    const pr = products.find((x) => x.id === productId);
+    setF((p) => ({ ...p, price: pr?.price != null ? fmtNum(Number(pr.price)) : "", oldPrice: "", discount: "" })); setDiscHint(""); setStale(false);
+  }, [productId, products.length]);
+  // ربط الأسعار بالخصم: أي تعديل يُعاد حسابه فوراً، ويُعتبر التصميم والفيديو الحاليان قديمين حتى يُعاد الإنشاء
+  const markStale = () => { setStale(true); setVideo(null); setPreviewing(false); };
+  const onPrice = (field) => (e) => {
+    const v = toWest(e.target.value).replace(/[^\d.]/g, "");
+    setF((p) => {
+      const n = { ...p, [field]: v }; const pr = numOf(n.price), old = numOf(n.oldPrice);
+      if (pr && old && old > pr) { const pc = pctFrom(old, pr); if (pc >= 1 && pc <= 90) { n.discount = `${pc}%`; setDiscHint(""); } else { n.discount = ""; setDiscHint(lang === "en" ? "Discount must be between 1% and 90%." : "نسبة الخصم يجب أن تكون بين 1% و90%."); } }
+      else if (old) { n.discount = ""; setDiscHint(lang === "en" ? "The old price must be higher than the current price." : "السعر القديم يجب أن يكون أعلى من السعر الحالي."); }
+      else { if (/^\d+%$/.test(toWest(n.discount).trim())) n.discount = ""; setDiscHint(""); }
+      return n;
+    });
+    markStale();
+  };
+  const onDiscount = (e) => {
+    const raw = e.target.value; const w = toWest(raw).trim();
+    setF((p) => {
+      const n = { ...p, discount: raw }; const pr = numOf(n.price);
+      if (/^\d{1,3}\s*%?$/.test(w)) { // نسبة مئوية: نحسب السعر القديم المطابق
+        const pc = parseFloat(w);
+        if (pr && pc >= 1 && pc <= 90) { n.oldPrice = fmtNum(oldFromPct(pr, pc)); setDiscHint(""); }
+        else { n.oldPrice = ""; setDiscHint(pc > 90 ? (lang === "en" ? "Discount must be between 1% and 90%." : "نسبة الخصم يجب أن تكون بين 1% و90%.") : !pr ? (lang === "en" ? "Enter the current price first." : "أدخل السعر الحالي أولاً.") : ""); }
+      } else { setDiscHint(""); } // عرض نصي (توصيل مجاني، 1+1...) لا يرتبط بالأسعار
+      return n;
+    });
+    markStale();
+  };
+  const toggleDiscount = (on) => { setShowDiscount(on); markStale(); };
   const product = products.find((p) => p.id === productId);
   const errText = error === "load" ? t.loadErr : error === "badProduct" ? (lang === "en" ? "The requested product is invalid or not available in your shop. Please choose a product below." : "المنتج المطلوب غير صالح أو غير متاح في محلك. اختر المنتج من القائمة.") : error;
 
@@ -174,11 +217,11 @@ export default function StudioPage() {
     const forceOrig = override && typeof override === "object" && "original" in override ? !!override.original : null;
     const useOrig = forceOrig === null ? keepOrig : forceOrig;
     if (forceOrig !== null) setKeepOrig(forceOrig);
-    setBusy("image"); setError(""); setNeedResp(false); setResult(null); setCutImage(null); setVideo(null);
+    setStale(false); setBusy("image"); setError(""); setNeedResp(false); setResult(null); setCutImage(null); setVideo(null);
     try {
       const res = await fetch("/api/studio/render", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ product_id: productId, format, ...(layout !== "auto" ? { composition: layout } : {}), ...(scene !== "auto" ? { scene } : {}), language: lang, contact, title: f.title, subtitle: f.subtitle, features: [f.f1, f.f2, f.f3], discount: f.discount, old_price: f.oldPrice, ...(useOrig ? { cut_mode: "original" } : {}), ...(f.cta.trim() ? { cta: f.cta } : {}), location: f.location }),
+        body: JSON.stringify({ product_id: productId, format, ...(layout !== "auto" ? { composition: layout } : {}), ...(scene !== "auto" ? { scene } : {}), language: lang, contact, title: f.title, subtitle: f.subtitle, features: [f.f1, f.f2, f.f3], discount: showDiscount ? (/^\d{1,3}\s*$/.test(toWest(f.discount).trim()) ? `${toWest(f.discount).trim()}%` : toWest(f.discount)) : "", old_price: showDiscount ? toWest(f.oldPrice) : "", show_discount: showDiscount, ...(numOf(f.price) ? { price: numOf(f.price) } : {}), ...(useOrig ? { cut_mode: "original" } : {}), ...(f.cta.trim() ? { cta: f.cta } : {}), location: f.location }),
       });
       const data = await res.json();
       if (res.status === 409 && data.code === "RESPONSIBILITY_ACCEPTANCE_REQUIRED") { setNeedResp(true); setRespDone(false); return; }
@@ -261,6 +304,7 @@ export default function StudioPage() {
   }, [result, cutImage, busy, previewing, seconds]);
 
   async function generateVideo(opts = {}) {
+    if (stale) { setError(lang === "en" ? "Prices or discount changed. Regenerate the design first." : "تغيّرت الأسعار أو الخصم. أعد إنشاء التصميم أولاً."); return; }
     if (!result) return;
     setPreviewing(false); setBusy("video"); setError(""); setVideo(null); setProgress(0); setExportChoice(null);
     const wantVoice = !opts.silent && !!voiceRef.current?.active?.();
@@ -375,12 +419,24 @@ export default function StudioPage() {
         <input style={S.input} placeholder={t.ph.title} value={f.title} onChange={set("title")} maxLength={70} />
         <input style={S.input} placeholder={t.ph.subtitle} value={f.subtitle} onChange={set("subtitle")} maxLength={90} />
         <input style={S.input} placeholder={t.ph.f1} value={f.f1} onChange={set("f1")} maxLength={24} />
-          <input style={S.input} placeholder={t.ph.oldPrice} value={f.oldPrice} onChange={set("oldPrice")} maxLength={14} />
         <input style={S.input} placeholder={t.ph.f2} value={f.f2} onChange={set("f2")} maxLength={24} />
         <input style={S.input} placeholder={t.ph.f3} value={f.f3} onChange={set("f3")} maxLength={24} />
         <div style={S.row2}>
-          <input style={S.input} placeholder={t.ph.discount} value={f.discount} onChange={set("discount")} maxLength={24} />
-          <input style={S.input} placeholder={t.ph.cta} value={f.cta} onChange={set("cta")} maxLength={24} />
+          <div style={{ flex: 1 }}><div style={S.lab}>{lang === "en" ? "Button text" : "نص الزر"}</div><input style={S.input} placeholder={t.ph.cta} value={f.cta} onChange={set("cta")} maxLength={24} /></div>
+        </div>
+        <div style={{ marginTop: 12, padding: 10, borderRadius: 12, border: "1px solid #D3E2D6", background: "#F8FBF6" }}>
+          <div style={{ fontWeight: 800, fontSize: 14, marginBottom: 6 }}>{lang === "en" ? "Price and discount" : "السعر والخصم"}</div>
+          <div style={S.lab}>{lang === "en" ? "Current price (AED)" : "السعر الحالي (د.إ)"}</div>
+          <input style={S.input} inputMode="decimal" placeholder={lang === "en" ? "e.g. 399" : "مثال: 399"} value={f.price} onChange={onPrice("price")} maxLength={10} />
+          <label style={{ display: "flex", gap: 8, alignItems: "center", margin: "10px 0 6px", fontSize: 14, fontWeight: 700 }}><input type="checkbox" checked={showDiscount} onChange={(e) => toggleDiscount(e.target.checked)} /> {lang === "en" ? "Show discount in the ad" : "إظهار الخصم في الإعلان"}</label>
+          {showDiscount && <>
+            <div style={S.lab}>{lang === "en" ? "Old price before discount (AED)" : "السعر القديم قبل الخصم (د.إ)"}</div>
+            <input style={S.input} inputMode="decimal" placeholder={lang === "en" ? "e.g. 499" : "مثال: 499"} value={f.oldPrice} onChange={onPrice("oldPrice")} maxLength={10} />
+            <div style={S.lab}>{lang === "en" ? "Discount % (or offer text such as Free delivery)" : "نسبة الخصم % (أو نص عرض مثل: توصيل مجاني)"}</div>
+            <input style={S.input} placeholder={lang === "en" ? "e.g. 20" : "مثال: 20"} value={f.discount} onChange={onDiscount} maxLength={24} />
+            {discHint && <p style={{ fontSize: 12.5, color: "#b3261e", margin: "4px 0 0" }}>{discHint}</p>}
+            <p style={{ fontSize: 12, color: "#56705F", margin: "4px 0 0" }}>{lang === "en" ? "Changing the discount updates the old price; changing either price recalculates the discount." : "تعديل الخصم يحدّث السعر القديم، وتعديل أي سعر يعيد حساب الخصم."}</p>
+          </>}
         </div>
         <input style={S.input} placeholder={t.ph.location} value={f.location} onChange={set("location")} maxLength={40} />
         <p style={{ fontSize: 12, color: "#56705F", margin: "8px 0 0" }}>{t.shopNote}</p>
@@ -407,6 +463,10 @@ export default function StudioPage() {
       {result && (
         <div style={S.card}>
           <h2 style={S.h2}>{t.result}</h2>
+          {stale && <div style={{ background: "#fff4d6", border: "1px solid #ecc86a", borderRadius: 12, padding: 10, margin: "8px 0", fontSize: 13.5 }}>
+            {lang === "en" ? "Prices or discount changed — this design and video are outdated." : "تغيّرت الأسعار أو الخصم، فالتصميم والفيديو الحاليان قديمان."}
+            <button style={{ ...S.btn, marginTop: 8 }} disabled={!!busy} onClick={() => generateImage()}>{lang === "en" ? "Regenerate with new values" : "إعادة الإنشاء بالقيم الجديدة"}</button>
+          </div>}
           {result.discount_note && ["old_price_not_higher", "discount_implausible", "old_price_invalid", "price_invalid"].includes(result.discount_note) && <p style={{ fontSize: 13, color: "#8a5a00", background: "#fff4d6", padding: 8, borderRadius: 10 }}>{lang === "en" ? "The discount was not shown because the old price is missing, invalid or not higher than the current price." : "ما ظهر الخصم لأن السعر القديم غير صالح أو غير أعلى من السعر الحالي."}</p>}
           {!result.cutout_processed && <p style={{ fontSize: 13, color: "#8a5a00", background: "#fff4d6", padding: 8, borderRadius: 10 }}>{t.noCut}</p>}
           <img alt={t.alt} src={still3d?.url || result.image_url} style={{ width: "100%", borderRadius: 12 }} />
