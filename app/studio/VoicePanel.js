@@ -17,7 +17,7 @@ const L = {
   ar: {
     title: "تعليق صوتي", none: "بدون تعليق", ar: "العربية", en: "English", dialect: "اللهجة", voice: "الصوت", sample: "عينة", sampleHint: "تُشغَّل بدون تنزيل النموذج",
     noVoices: "لا توجد أصوات معتمدة لهذه اللغة بعد. النص أدناه يُولَّد ويمكن تعديله.", unavailable: "مكتبة الأصوات غير متاحة حالياً.",
-    lab: "تجريبي — غير معتمد (يظهر لك فقط)", onDevice: "محمّل على الجهاز", size: "الحجم", female: "نسائي", male: "رجالي",
+    lab: "تجريبي — غير معتمد (يظهر لك فقط)", onDevice: "محمّل على الجهاز", size: "الحجم", female: "نسائي", male: "رجالي", audOn: "● خدمة التوليد متصلة — العينة مسجّلة مسبقاً، والتوليد الحي متاح", audUn: "○ خدمة التوليد غير مضبوطة — العينة المسجّلة تعمل، والتوليد الحي غير متاح الآن", audOff: "○ خدمة التوليد غير متصلة — العينة المسجّلة تعمل، والتوليد الحي غير متاح الآن", audChk: "… فحص خدمة التوليد",
     script: "نص التعليق (سطر لكل جملة)", textStyle: "أسلوب النص", auto: "تلقائي", luxury: "فاخر", energetic: "حماسي", calm: "هادئ",
     textStyleNote: "يغيّر الصياغة والإيقاع فقط، لا نبرة الصوت.", regenText: "↻ نص آخر", tashkeel: "تشكيل تلقائي للنص العربي", tashkeelNow: "تشكيل النص الآن",
     tashkeelNeed: "هذا الصوت يحتاج تشكيلاً ويُطبَّق تلقائياً قبل التوليد.", tashkeelNo: "هذا الصوت لا يحتاج تشكيلاً.",
@@ -29,7 +29,7 @@ const L = {
   en: {
     title: "Voice-over", none: "No voice-over", ar: "Arabic", en: "English", dialect: "Dialect", voice: "Voice", sample: "Sample", sampleHint: "Plays without downloading the model",
     noVoices: "No approved voices for this language yet. The script below is still generated and editable.", unavailable: "The voice library is unavailable right now.",
-    lab: "Experimental — not approved (visible to you only)", onDevice: "On this device", size: "Size", female: "Female", male: "Male",
+    lab: "Experimental — not approved (visible to you only)", onDevice: "On this device", size: "Size", female: "Female", male: "Male", audOn: "● Generation service online — the sample is pre-recorded; live generation is available", audUn: "○ Generation service not configured — the pre-recorded sample works; live generation is unavailable", audOff: "○ Generation service offline — the pre-recorded sample works; live generation is unavailable", audChk: "… Checking generation service",
     script: "Voice-over script (one line per sentence)", textStyle: "Script style", auto: "Auto", luxury: "Luxury", energetic: "Energetic", calm: "Calm",
     textStyleNote: "Changes wording and pacing only, not the voice tone.", regenText: "↻ Another script", tashkeel: "Auto diacritics for Arabic text", tashkeelNow: "Add diacritics now",
     tashkeelNeed: "This voice needs diacritics; they are added automatically before generation.", tashkeelNo: "This voice does not need diacritics.",
@@ -66,6 +66,7 @@ const VoicePanel = forwardRef(function VoicePanel({ lang = "ar", result, seconds
   const memo = useRef(new Map());
   const audioRef = useRef(null);
   const [playing, setPlaying] = useState("");
+  const [audar, setAudar] = useState(null);                      // حالة خدمة Audar: unconfigured | online | offline | null (لم تُفحص)
   const [gender, setGender] = useState("");                        // "" | female | male (الاستوديو المتكامل)
 
   useEffect(() => { loadVoiceCatalog().then((c) => { setCatalog(c); if (c.catalog !== "unavailable") pruneStaleFiles(c.voices).catch(() => {}); }); }, []);
@@ -78,6 +79,8 @@ const VoicePanel = forwardRef(function VoicePanel({ lang = "ar", result, seconds
   const voice = useMemo(() => voices.find((v) => v.slug === slug) || null, [voices, slug]);
 
   // عند تغيير اللغة: لا نختار صوتاً تلقائياً — يختاره التاجر بنفسه (لا رجوع صامت)
+  const refreshAudar = async () => { try { const r = await fetch("/api/studio/audar", { cache: "no-store" }); const j = r.ok ? await r.json() : null; setAudar(j?.status || "offline"); return j?.status || "offline"; } catch { setAudar("offline"); return "offline"; } };
+  useEffect(() => { if (catalog.voices.some((v) => v.engine_id === "audar-remote")) refreshAudar(); }, [catalog]); // eslint-disable-line
   useEffect(() => { setDialect(""); setSlug(""); setMsg(""); }, [mode]);
   useEffect(() => { if (adLang && mode !== "none" && mode !== adLang) setMode(adLang); }, [adLang]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { (async () => { const m = {}; for (const v of voices) m[v.slug] = v.engine_id === "sherpa" ? false : (await cachedState(v)).cached; setCached(m); })(); }, [voices]);
@@ -98,6 +101,7 @@ const VoicePanel = forwardRef(function VoicePanel({ lang = "ar", result, seconds
   }
   async function ensureSession() {
     if (!voice) throw new Error(t.pick);
+    if (voice.engine_id === "audar-remote") { const st = await refreshAudar(); if (st !== "online") throw new Error(st === "unconfigured" ? "audar_unconfigured" : "audar_unreachable"); } // فحص صريح قبل التوليد: لا انتظار ولا رجوع صامت
     const cur = sessionRef.current;
     if (cur.slug === voice.slug && cur.api) return cur.api;
     cur.api?.dispose?.(); sessionRef.current = { slug: null, api: null }; memo.current.clear();
@@ -170,10 +174,10 @@ const VoicePanel = forwardRef(function VoicePanel({ lang = "ar", result, seconds
     } catch (e) { onError(errText(e)); } finally { setBusy(false); }
   }
   function playSample(v) {
-    if (!v.sample_url) return previewRemote(v);
+    const url = v.sample_urls?.[vLang] || v.sample_url; if (!url) return;
     if (playing === v.slug) { audioRef.current?.pause(); setPlaying(""); return; }
     audioRef.current?.pause();
-    const a = new Audio(v.sample_url); audioRef.current = a; setPlaying(v.slug);
+    const a = new Audio(url); audioRef.current = a; setPlaying(v.slug);
     a.onended = () => setPlaying(""); a.onerror = () => setPlaying(""); a.play().catch(() => setPlaying(""));
   }
 
@@ -203,8 +207,9 @@ const VoicePanel = forwardRef(function VoicePanel({ lang = "ar", result, seconds
                   <div style={{ fontWeight: 700, fontSize: 14.5 }}>{on ? "● " : "○ "}{ar ? v.name_ar : v.name_en}</div>
                   <div style={{ fontSize: 12, color: "#56705F" }}>{v.gender === "female" ? t.female : t.male} · {(v.dialect || []).map((x) => (DIALECT_LABEL[x] || [x, x])[ar ? 0 : 1]).join(" / ")}{v.model_size_bytes ? ` · ${t.size}: ${fmtMB(voiceBytes(v) || v.model_size_bytes)}` : ""}{cached[v.slug] ? ` · ✓ ${t.onDevice}` : ""}</div>
                 </button>
-                {(v.sample_url || v.engine_id === "audar-remote") && <button onClick={() => playSample(v)} aria-label={t.sample} style={{ minWidth: 64, minHeight: 44, borderRadius: 12, border: 0, background: "#E6F0E8", color: "#0E5A3F", fontWeight: 700, cursor: "pointer" }}>{playing === v.slug ? "■" : "▶"} {t.sample}</button>}
+                {(v.sample_url || v.sample_urls) && <button onClick={() => playSample(v)} aria-label={t.sample} style={{ minWidth: 64, minHeight: 44, borderRadius: 12, border: 0, background: "#E6F0E8", color: "#0E5A3F", fontWeight: 700, cursor: "pointer" }}>{playing === v.slug ? "■" : "▶"} {t.sample}</button>}
               </div>
+              {v.engine_id === "audar-remote" && <div style={{ fontSize: 11.5, marginTop: 4, color: audar === "online" ? "#0E5A3F" : "#8a6d00" }}>{audar === "online" ? t.audOn : audar === "unconfigured" ? t.audUn : audar === "offline" ? t.audOff : t.audChk}</div>}
               {v.lab && <div style={{ fontSize: 11.5, color: "#b3261e", marginTop: 4 }}>⚠ {t.lab}</div>}
               {!d.ok && <div style={{ fontSize: 11.5, color: "#b3261e", marginTop: 4 }}>{reasonText(d.reason, lang)}</div>}
               {d.ok && d.warn && on && <div style={{ fontSize: 11.5, color: "#8a6d00", marginTop: 4 }}>{reasonText(d.warn, lang)}</div>}

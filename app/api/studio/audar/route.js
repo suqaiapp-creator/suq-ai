@@ -15,6 +15,21 @@ export const maxDuration = 120;
 const VOICES = new Set(["female_1", "female_2", "female_3", "male_1", "male_2", "male_3"]);
 const err = (error, status) => NextResponse.json({ error }, { status, headers: { "Cache-Control": "no-store, private" } });
 
+/* حالة الخدمة للواجهة: unconfigured | online | offline (لا يُكشف العنوان ولا المفتاح). يتطلب تسجيل دخول فقط؛ لا يولّد صوتاً. */
+export async function GET() {
+  try {
+    const { user } = await currentUser();
+    if (!user) return err("unauthorized", 401);
+    const base = (process.env.AUDAR_URL || "").replace(/\/+$/, "");
+    if (!/^https?:\/\//.test(base)) return NextResponse.json({ status: "unconfigured" }, { headers: { "Cache-Control": "no-store, private" } });
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 4000);
+    try {
+      const r = await fetch(base + "/health", { signal: ctl.signal, cache: "no-store" });
+      return NextResponse.json({ status: r.ok ? "online" : "offline" }, { headers: { "Cache-Control": "no-store, private" } });
+    } catch { return NextResponse.json({ status: "offline" }, { headers: { "Cache-Control": "no-store, private" } }); } finally { clearTimeout(timer); }
+  } catch { return NextResponse.json({ status: "offline" }, { status: 200 }); }
+}
+
 export async function POST(req) {
   try {
     const { user, isSuperAdmin } = await currentUser();

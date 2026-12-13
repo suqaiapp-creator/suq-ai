@@ -1,0 +1,15 @@
+# systemd (جهاز Linux مستقل): sudo cp audar.service /etc/systemd/system/ && sudo systemctl enable --now audar
+# ضع AUDAR_TOKEN في /etc/audar.env (chmod 600) بسطر واحد: AUDAR_TOKEN=...
+[Unit]
+Description=Audar TTS (CPU)
+After=network-online.target
+[Service]
+WorkingDirectory=/opt/audar-cpu
+EnvironmentFile=/etc/audar.env
+Environment=MODELS=/opt/audar-models PORT=8100 THREADS=2
+ExecStart=/opt/audar-cpu/start.sh
+Restart=always
+RestartSec=5
+User=audar
+[Install]
+WantedBy=multi-user.target

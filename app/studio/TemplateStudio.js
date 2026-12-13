@@ -13,6 +13,7 @@ import { exportSceneVideo } from "../../lib/studio/scene/export";
 import { createAudioContext } from "../../lib/studio/scene/audio";
 import { checkCutout } from "../../lib/studio/qa/cutout-checks";
 import { MESSAGES } from "../../lib/studio/qa/severity";
+import { reasonText } from "../../lib/studio/voice/engines/device";
 
 const D = 15;
 /* نوافذ الكلام لقوالب الاستوديو (D=15) مرتبطة بلقطاتها: تعريف، لقطة التفاصيل، السعر، الدعوة للشراء */
@@ -144,7 +145,7 @@ export default function TemplateStudio({ productId, product, shareOrSave, uiLang
       const r = await exportSceneVideo({ plan: { W: tpl.W, H: tpl.H }, renderer: { frame: tpl.frame, dispose() {} }, seconds: D, fps: 30, onProgress: setProg, music, sfx: false, voice, musicLevel: musicLevel / 100 });
       setOut((o) => ({ ...o, video: { blob: r.blob, url: URL.createObjectURL(r.blob), res: r.diag.file, secs: r.diag.check?.movieDuration ? Math.round(r.diag.check.movieDuration * 10) / 10 : D, mb: r.diag.fileMB ?? +(r.blob.size / 1048576).toFixed(1), audio: r.diag.audio } }));
     } catch (e) {
-      const m = String(e.message || e); setErr(m.startsWith("export_unsupported") ? t.noWC + " (" + m.slice(0, 60) + ")" : t.expBad + " " + m.slice(0, 140));
+      const m = String(e.message || e); const rt = reasonText(m, uiLang); if (rt !== m) { setErr(rt); return; } setErr(m.startsWith("export_unsupported") ? t.noWC + " (" + m.slice(0, 60) + ")" : t.expBad + " " + m.slice(0, 140));
     } finally { setBusy(""); }
   }
   useEffect(() => () => { if (out.video?.url) URL.revokeObjectURL(out.video.url); }, [out.video]);

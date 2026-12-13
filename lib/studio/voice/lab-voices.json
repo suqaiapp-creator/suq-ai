@@ -214,7 +214,7 @@
   "files": [],
   "model_size_bytes": 0,
   "needs_tashkeel": false,
-  "sample_url": null,
+  "sample_url": "/voices/audar/female-1-ar.mp3",
   "supported_devices": {
    "desktop": "untested",
    "ios": "untested",
@@ -224,7 +224,11 @@
   "sort_order": 100,
   "status": "draft",
   "lab": true,
-  "license_note": "Audar Open License v1.0 — تجريبي، لا استخدام تجاري قبل حسم ترخيص NeuCodec/بيانات التدريب"
+  "license_note": "Audar Open License v1.0 — تجريبي، لا استخدام تجاري قبل حسم ترخيص NeuCodec/بيانات التدريب",
+  "sample_urls": {
+   "ar": "/voices/audar/female-1-ar.mp3",
+   "en": "/voices/audar/female-1-en.mp3"
+  }
  },
  {
   "slug": "audar-female-2",
@@ -250,7 +254,7 @@
   "files": [],
   "model_size_bytes": 0,
   "needs_tashkeel": false,
-  "sample_url": null,
+  "sample_url": "/voices/audar/female-2-ar.mp3",
   "supported_devices": {
    "desktop": "untested",
    "ios": "untested",
@@ -260,7 +264,11 @@
   "sort_order": 101,
   "status": "draft",
   "lab": true,
-  "license_note": "Audar Open License v1.0 — تجريبي، لا استخدام تجاري قبل حسم ترخيص NeuCodec/بيانات التدريب"
+  "license_note": "Audar Open License v1.0 — تجريبي، لا استخدام تجاري قبل حسم ترخيص NeuCodec/بيانات التدريب",
+  "sample_urls": {
+   "ar": "/voices/audar/female-2-ar.mp3",
+   "en": "/voices/audar/female-2-en.mp3"
+  }
  },
  {
   "slug": "audar-female-3",
@@ -286,7 +294,7 @@
   "files": [],
   "model_size_bytes": 0,
   "needs_tashkeel": false,
-  "sample_url": null,
+  "sample_url": "/voices/audar/female-3-ar.mp3",
   "supported_devices": {
    "desktop": "untested",
    "ios": "untested",
@@ -296,7 +304,11 @@
   "sort_order": 102,
   "status": "draft",
   "lab": true,
-  "license_note": "Audar Open License v1.0 — تجريبي، لا استخدام تجاري قبل حسم ترخيص NeuCodec/بيانات التدريب"
+  "license_note": "Audar Open License v1.0 — تجريبي، لا استخدام تجاري قبل حسم ترخيص NeuCodec/بيانات التدريب",
+  "sample_urls": {
+   "ar": "/voices/audar/female-3-ar.mp3",
+   "en": "/voices/audar/female-3-en.mp3"
+  }
  },
  {
   "slug": "audar-male-1",
@@ -322,7 +334,7 @@
   "files": [],
   "model_size_bytes": 0,
   "needs_tashkeel": false,
-  "sample_url": null,
+  "sample_url": "/voices/audar/male-1-ar.mp3",
   "supported_devices": {
    "desktop": "untested",
    "ios": "untested",
@@ -332,7 +344,11 @@
   "sort_order": 103,
   "status": "draft",
   "lab": true,
-  "license_note": "Audar Open License v1.0 — تجريبي، لا استخدام تجاري قبل حسم ترخيص NeuCodec/بيانات التدريب"
+  "license_note": "Audar Open License v1.0 — تجريبي، لا استخدام تجاري قبل حسم ترخيص NeuCodec/بيانات التدريب",
+  "sample_urls": {
+   "ar": "/voices/audar/male-1-ar.mp3",
+   "en": "/voices/audar/male-1-en.mp3"
+  }
  },
  {
   "slug": "audar-male-2",
@@ -358,7 +374,7 @@
   "files": [],
   "model_size_bytes": 0,
   "needs_tashkeel": false,
-  "sample_url": null,
+  "sample_url": "/voices/audar/male-2-ar.mp3",
   "supported_devices": {
    "desktop": "untested",
    "ios": "untested",
@@ -368,7 +384,11 @@
   "sort_order": 104,
   "status": "draft",
   "lab": true,
-  "license_note": "Audar Open License v1.0 — تجريبي، لا استخدام تجاري قبل حسم ترخيص NeuCodec/بيانات التدريب"
+  "license_note": "Audar Open License v1.0 — تجريبي، لا استخدام تجاري قبل حسم ترخيص NeuCodec/بيانات التدريب",
+  "sample_urls": {
+   "ar": "/voices/audar/male-2-ar.mp3",
+   "en": "/voices/audar/male-2-en.mp3"
+  }
  },
  {
   "slug": "audar-male-3",
@@ -394,7 +414,7 @@
   "files": [],
   "model_size_bytes": 0,
   "needs_tashkeel": false,
-  "sample_url": null,
+  "sample_url": "/voices/audar/male-3-ar.mp3",
   "supported_devices": {
    "desktop": "untested",
    "ios": "untested",
@@ -404,6 +424,10 @@
   "sort_order": 105,
   "status": "draft",
   "lab": true,
-  "license_note": "Audar Open License v1.0 — تجريبي، لا استخدام تجاري قبل حسم ترخيص NeuCodec/بيانات التدريب"
+  "license_note": "Audar Open License v1.0 — تجريبي، لا استخدام تجاري قبل حسم ترخيص NeuCodec/بيانات التدريب",
+  "sample_urls": {
+   "ar": "/voices/audar/male-3-ar.mp3",
+   "en": "/voices/audar/male-3-en.mp3"
+  }
  }
 ]
