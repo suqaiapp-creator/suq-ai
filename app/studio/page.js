@@ -10,6 +10,8 @@ import { drawScene } from "../../lib/studio/scene/draw";
 import { createAudioContext } from "../../lib/studio/scene/audio";
 import VoicePanel from "./VoicePanel";
 import { exportSceneVideo } from "../../lib/studio/scene/export";
+import { runQualityGate } from "../../lib/studio/qa/gate";
+import { MESSAGES, LIMIT_NOTES } from "../../lib/studio/qa/severity";
 import { createCampaignRenderer, sceneCountFor } from "../../lib/studio/scene/campaign";
 import { recordSceneVideo, renderStill3D, diagText, loadStudioFonts, pickVideoMime, loadImage, BROWSER_FONTS } from "../../lib/studio/scene/video";
 
@@ -132,6 +134,8 @@ export default function StudioPage() {
   const [still3d, setStill3d] = useState(null);
   const [vq, setVq] = useState("1080");
   const [exportChoice, setExportChoice] = useState(null);
+  const [resultPid, setResultPid] = useState(null); // معرّف المنتج الذي أُنشئ له التصميم الحالي
+  const [qa, setQa] = useState(null); // تقرير بوابة الجودة قبل التصدير
   const voiceRef = useRef(null);
   const [voiceMsg, setVoiceMsg] = useState("");
   const [music, setMusic] = useState(false);
@@ -217,7 +221,7 @@ export default function StudioPage() {
     const forceOrig = override && typeof override === "object" && "original" in override ? !!override.original : null;
     const useOrig = forceOrig === null ? keepOrig : forceOrig;
     if (forceOrig !== null) setKeepOrig(forceOrig);
-    setStale(false); setBusy("image"); setError(""); setNeedResp(false); setResult(null); setCutImage(null); setVideo(null);
+    setStale(false); setQa(null); setBusy("image"); setError(""); setNeedResp(false); setResult(null); setCutImage(null); setVideo(null);
     try {
       const res = await fetch("/api/studio/render", {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -227,7 +231,7 @@ export default function StudioPage() {
       if (res.status === 409 && data.code === "RESPONSIBILITY_ACCEPTANCE_REQUIRED") { setNeedResp(true); setRespDone(false); return; }
       if (!res.ok || !data.success) throw new Error(data.error || t.errGen);
       setNeedResp(false);
-      setResult(data);
+      setResult(data); setResultPid(productId);
       assetsRef.current = null;
       if (data.cutout_url) {
         try {
@@ -311,7 +315,19 @@ export default function StudioPage() {
     const wantMusic = music && !opts.silent;
     const audioCtx = wantMusic || wantVoice ? createAudioContext() : null; // يُنشأ داخل نقرة المستخدم (شرط iOS)
     cancelAnimationFrame(rafRef.current);
+    setQa(null);
     try {
+      // بوابة الجودة قبل التصدير (لا تعدّل المصدِّر ولا النقاط): العيوب الحرجة توقف التصدير حتى يقرر التاجر؛ الملاحظات الجمالية لا توقفه
+      if (result.plans?.length > 1 && cutImage) { // لا مسار لتجاوز العيوب الحرجة: الحل بالصورة الأصلية أو إعادة الإنشاء
+        try {
+          await loadStudioFonts();
+          let original = null; if (product?.image_url) { try { original = await loadImage(product.image_url); } catch {} }
+          const rep = await runQualityGate({ plans: result.plans, product: cutImage, original, copy: { price: f.price, oldPrice: f.oldPrice, discount: result.plan?.text?.discount?.text || "" }, D: seconds, fonts: BROWSER_FONTS, makeCanvas: (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; }, expectedProductId: productId, planProductId: resultPid });
+          setQa(rep);
+          if (!rep.pass) { return; } // يبقى التقرير ظاهراً مع خيارات القرار
+        } catch (e) { setQa({ pass: false, gateError: true, critical: [], advisory: [], limits: [], notChecked: [], error: String(e?.message || e).slice(0, 80) }); return; } // عطل الفحص = لا تصدير بلا فحص مكتمل
+      }
+      if (!(result.plans?.length > 1 && cutImage)) { setQa({ pass: false, gateError: true, critical: [], advisory: [], limits: [], notChecked: [], error: "no_plan_or_cutout" }); return; } // لا فحص ممكن = لا تصدير
       if (result.plan && result.cutout_url) {
         let voice = null;
         if (wantVoice) { setVoiceMsg(lang === "en" ? "Generating voice-over locally…" : "جاري توليد التعليق الصوتي محلياً…"); voice = await voiceRef.current.prepare(audioCtx, { release: true }); }
@@ -486,6 +502,24 @@ export default function StudioPage() {
               : <canvas ref={canvasRef} style={{ maxWidth: "100%", maxHeight: "60vh", borderRadius: 8 }} />}
           </div>
           <VoicePanel ref={voiceRef} lang={lang} result={result} seconds={seconds} hidden={!!video} onError={setError} />
+          {qa?.gateError && <div style={{ marginTop: 10, border: "1px solid #f5b5b5", background: "#fff1f0", borderRadius: 12, padding: 12, fontSize: 13, lineHeight: 1.8 }} role="alert">
+            <strong>{lang === "en" ? "Quality check did not complete — export stopped" : "لم يكتمل فحص الجودة — أُوقف التصدير"}</strong>
+            <div>{lang === "en" ? "Export is not allowed without a complete check. Retry the check, or regenerate the design." : "لا يُسمح بالتصدير بلا فحص مكتمل. أعد الفحص، أو أعد إنشاء التصميم."} <small dir="ltr">({qa.error})</small></div>
+            <button style={S.btn} onClick={() => generateVideo()}>{lang === "en" ? "Retry check" : "أعد الفحص"}</button>
+            <button style={{ ...S.btn, ...S.alt }} onClick={() => generateImage()}>{lang === "en" ? "Regenerate design" : "أعد إنشاء التصميم"}</button>
+          </div>}
+          {qa && !qa.gateError && (qa.critical?.length > 0 || qa.advisory?.length > 0 || qa.notChecked?.length > 0 || qa.limits?.length > 0) && <div style={{ marginTop: 10, border: `1px solid ${qa.pass ? "#D9AE45" : "#f5b5b5"}`, background: qa.pass ? "#FFF9E6" : "#fff1f0", borderRadius: 12, padding: 12, fontSize: 13, lineHeight: 1.8 }} role="alert">
+            <strong>{qa.pass ? (lang === "en" ? "Quality notes (export allowed)" : "ملاحظات جودة (التصدير مسموح)") : (lang === "en" ? "Export stopped: critical quality problems" : "توقف التصدير: عيوب جودة حرجة")}</strong>
+            {qa.critical.map((x, i) => <div key={"c" + i} style={{ color: "#b3261e" }}>⛔ {MESSAGES[x.code]?.[0] || x.code} <small dir="ltr">({x.where})</small><div style={{ color: "#555" }}>↳ {MESSAGES[x.code]?.[1]}</div></div>)}
+            {qa.advisory.slice(0, 6).map((x, i) => <div key={"a" + i}>⚠ {MESSAGES[x.code]?.[0] || x.code}</div>)}
+            {qa.limits?.map((k) => <div key={k} style={{ color: "#777", fontSize: 12 }}>ℹ {LIMIT_NOTES[k] || k}</div>)}
+            {qa.notChecked?.length > 0 && <div style={{ color: "#777" }}>{lang === "en" ? "Not checked: " : "لم يُفحص: "}{qa.notChecked.join("، ")}</div>}
+            {!qa.pass && <div style={{ marginTop: 6 }}>
+              <button style={S.btn} onClick={() => generateImage({ original: true })}>{lang === "en" ? "Use the original photo" : "استخدم الصورة الأصلية"}</button>
+              <small style={{ display: "block", color: "#777" }}>{lang === "en" ? "After regenerating, press export again: the check re-runs on the new design." : "بعد إعادة الإنشاء اضغط تصدير من جديد: يُعاد الفحص على التصميم الجديد."}</small>
+              <button style={{ ...S.btn, ...S.alt }} onClick={() => generateImage()}>{lang === "en" ? "Regenerate design" : "أعد إنشاء التصميم"}</button>
+            </div>}
+          </div>}
           {exportChoice && <div style={{ marginTop: 10, border: "1px solid #D9AE45", background: "#FFF9E6", borderRadius: 12, padding: 12 }} role="alert">
             <div style={{ fontSize: 14, marginBottom: 6 }}>{lang === "en" ? "This device can't encode audio at full quality. Choose:" : "هذا الجهاز لا يدعم ترميز الصوت بالجودة الكاملة. اختر:"}</div>
             <button style={S.btn} onClick={() => generateVideo({ silent: true })}>{lang === "en" ? `Full ${result?.plan?.W}p video, no sound` : `فيديو بدقة كاملة ${result?.plan?.W}p بدون صوت`}</button>

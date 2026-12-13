@@ -14,7 +14,10 @@ test("discount: typed wrong percent is replaced", () => { const d = computeDisco
 test("discount: non-percent offers kept (free delivery / 1+1)", () => { assert.equal(computeDiscount("200", "150", "توصيل مجاني").discount, "توصيل مجاني"); assert.equal(computeDiscount("200", "150", "1+1").discount, "1+1"); });
 test("discount: old price not higher → no strike, no percent", () => { const d = computeDiscount("100", "120", "30%"); assert.equal(d.oldPrice, ""); assert.equal(d.discount, ""); });
 test("discount: Arabic digits and currency text", () => { assert.equal(computeDiscount("٢٠٠ د.إ", "١٥٠").pct, 25); });
-test("discount: single price → typed text untouched", () => { assert.equal(computeDiscount("", "150", "20% OFF").discount, "20% OFF"); });
+test("discount: single price + typed percent → dropped (no verifiable old price; never show an unproven % )", () => { const d = computeDiscount("", "150", "20% OFF"); assert.equal(d.discount, ""); assert.equal(d.oldPrice, ""); });
+test("discount: single price + textual offers are kept (free delivery / 1+1 / new)", () => { for (const t of ["توصيل مجاني", "free delivery", "1+1", "اشتر 2 واحصل على 1", "جديد"]) assert.equal(computeDiscount("", "150", t).discount, t, t); });
+test("regression: implausible 100% (price ≈ 0 or old price typo) is never displayed", () => { assert.equal(computeDiscount("1000", "1").discount, ""); assert.equal(computeDiscount("5", "0").discount, ""); assert.equal(computeDiscount("150", "150", "100%").discount, ""); });
+test("regression: stale/typed % contradicting prices is replaced by the computed one", () => { assert.equal(computeDiscount("200", "150", "50%").discount, "25%"); });
 test("discount: <1% hides old price", () => { assert.equal(computeDiscount("1000", "999.9").oldPrice, ""); });
 
 /* ---- مكتبة المشاهد ---- */
