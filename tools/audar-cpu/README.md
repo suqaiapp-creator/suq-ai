@@ -49,3 +49,13 @@ Audar يحتاج عملية llama-server طويلة العمر + ≈1.4GB RAM + 
 AUDAR_URL = رابط HTTPS للخدمة، AUDAR_TOKEN = المفتاح نفسه في الطرفين، VOICE_LAB=1 — لبيئة Preview فقط. التحقق: افتح الاستوديو؛ تحت كل صوت Audar تظهر الحالة (متصلة/غير متصلة/غير مضبوطة). أو `curl https://…/health`.
 ## معاينة الأصوات بدون خدمة
 العينات الجاهزة (12 ملفاً mp3 صغيراً في `public/voices/audar`، مولّدة بالخدمة نفسها) تعمل دائماً. التوليد الحي لإعلانك يحتاج الخدمة متصلة، وإلا تظهر رسالة صريحة بلا رجوع صامت لصوت آخر.
+
+## Hugging Face Space (CPU basic المجاني) — خطوات
+1. أنشئ حساباً على huggingface.co (مجاني، لا بطاقة).
+2. New Space ← الاسم `zahla-audar` ← SDK: **Docker** ← Blank ← Hardware: **CPU basic (free)** ← Visibility: Public (الحماية بالمفتاح، لا بالرابط).
+3. محلياً: `sh tools/audar-cpu/build-space.sh /tmp/zahla-audar-space` ثم ارفع محتوى المجلد إلى الـSpace (git push أو زر Files ← Upload).
+4. Space ← Settings ← Variables and secrets ← **New secret**: الاسم `AUDAR_TOKEN`، القيمة من `openssl rand -hex 32`.
+5. انتظر البناء (≈25–40 دقيقة لأول مرة: يبني llama.cpp وينزّل النماذج). تأكد: `https://<user>-zahla-audar.hf.space/health` يرجع `{"ok": true…}` (503 + loading أثناء الإقلاع).
+6. Vercel ← Settings ← Environment Variables (Preview فقط): `AUDAR_URL=https://<user>-zahla-audar.hf.space`، `AUDAR_TOKEN=<نفس القيمة>`، `VOICE_LAB=1` ← Redeploy.
+7. الخمول: بعد ≈48 ساعة بلا طلبات ينام الـSpace. أي طلب (الاستوديو يفحص الحالة عند فتح قائمة الأصوات) يوقظه تلقائياً ويعيد تشغيل `start.sh`؛ يحتاج 2–5 دقائق، وتظهر الحالة «غير متصلة أو نائمة». الحاوية بلا حالة مهمة فلا شيء يضيع.
+حدود: المجاني غير مضمون التوفر؛ لا تستعمله للإنتاج. العينات الاثنتا عشرة تعمل دائماً بدونه.

@@ -18,7 +18,11 @@ class H(BaseHTTPRequestHandler):
         if not TOKEN: return True
         return hmac.compare_digest(self.headers.get("Authorization", ""), "Bearer " + TOKEN)
     def do_GET(self):
-        if self.path == "/health": return self._send(200, json.dumps({"ok": True, "voices": sorted(VOICES)}).encode())
+        if self.path == "/health":  # 200 فقط عندما يكون النموذج جاهزاً؛ أثناء الإقلاع/الاستيقاظ 503 {"loading":true}
+            try:
+                import urllib.request; urllib.request.urlopen(audar.URL + "/health", timeout=2).read()
+            except Exception: return self._send(503, b'{"ok":false,"loading":true}')
+            return self._send(200, json.dumps({"ok": True, "voices": sorted(VOICES)}).encode())
         self._send(404, b'{"error":"not_found"}')
     def do_POST(self):
         if self.path != "/synth": return self._send(404, b'{"error":"not_found"}')

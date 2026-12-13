@@ -9,7 +9,7 @@ from scipy.io import wavfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 URL = os.environ.get("AUDAR_URL", "http://127.0.0.1:8099")
 DECODER = os.environ.get("NEUCODEC_DECODER", "/tmp/au/dec8.onnx")
-LEX = os.path.join(HERE, "..", "voice-lexicon", "lexicon.json")
+LEX = os.environ.get("AUDAR_LEXICON") or next((p for p in (os.path.join(HERE, "lexicon.json"), os.path.join(HERE, "..", "voice-lexicon", "lexicon.json")) if os.path.exists(p)), os.path.join(HERE, "lexicon.json"))
 _c = {}
 
 def _post(path, d):

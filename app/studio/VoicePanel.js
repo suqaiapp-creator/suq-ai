@@ -17,7 +17,7 @@ const L = {
   ar: {
     title: "تعليق صوتي", none: "بدون تعليق", ar: "العربية", en: "English", dialect: "اللهجة", voice: "الصوت", sample: "عينة", sampleHint: "تُشغَّل بدون تنزيل النموذج",
     noVoices: "لا توجد أصوات معتمدة لهذه اللغة بعد. النص أدناه يُولَّد ويمكن تعديله.", unavailable: "مكتبة الأصوات غير متاحة حالياً.",
-    lab: "تجريبي — غير معتمد (يظهر لك فقط)", onDevice: "محمّل على الجهاز", size: "الحجم", female: "نسائي", male: "رجالي", audOn: "● خدمة التوليد متصلة — العينة مسجّلة مسبقاً، والتوليد الحي متاح", audUn: "○ خدمة التوليد غير مضبوطة — العينة المسجّلة تعمل، والتوليد الحي غير متاح الآن", audOff: "○ خدمة التوليد غير متصلة — العينة المسجّلة تعمل، والتوليد الحي غير متاح الآن", audChk: "… فحص خدمة التوليد",
+    lab: "تجريبي — غير معتمد (يظهر لك فقط)", onDevice: "محمّل على الجهاز", size: "الحجم", female: "نسائي", male: "رجالي", audOn: "● خدمة التوليد متصلة — العينة مسجّلة مسبقاً، والتوليد الحي متاح", audUn: "○ خدمة التوليد غير مضبوطة — العينة المسجّلة تعمل، والتوليد الحي غير متاح الآن", audOff: "○ خدمة التوليد غير متصلة أو نائمة (أُرسل لها طلب إيقاظ، أعد المحاولة بعد 2–3 دقائق) — العينة المسجّلة تعمل", audChk: "… فحص خدمة التوليد",
     script: "نص التعليق (سطر لكل جملة)", textStyle: "أسلوب النص", auto: "تلقائي", luxury: "فاخر", energetic: "حماسي", calm: "هادئ",
     textStyleNote: "يغيّر الصياغة والإيقاع فقط، لا نبرة الصوت.", regenText: "↻ نص آخر", tashkeel: "تشكيل تلقائي للنص العربي", tashkeelNow: "تشكيل النص الآن",
     tashkeelNeed: "هذا الصوت يحتاج تشكيلاً ويُطبَّق تلقائياً قبل التوليد.", tashkeelNo: "هذا الصوت لا يحتاج تشكيلاً.",
@@ -29,7 +29,7 @@ const L = {
   en: {
     title: "Voice-over", none: "No voice-over", ar: "Arabic", en: "English", dialect: "Dialect", voice: "Voice", sample: "Sample", sampleHint: "Plays without downloading the model",
     noVoices: "No approved voices for this language yet. The script below is still generated and editable.", unavailable: "The voice library is unavailable right now.",
-    lab: "Experimental — not approved (visible to you only)", onDevice: "On this device", size: "Size", female: "Female", male: "Male", audOn: "● Generation service online — the sample is pre-recorded; live generation is available", audUn: "○ Generation service not configured — the pre-recorded sample works; live generation is unavailable", audOff: "○ Generation service offline — the pre-recorded sample works; live generation is unavailable", audChk: "… Checking generation service",
+    lab: "Experimental — not approved (visible to you only)", onDevice: "On this device", size: "Size", female: "Female", male: "Male", audOn: "● Generation service online — the sample is pre-recorded; live generation is available", audUn: "○ Generation service not configured — the pre-recorded sample works; live generation is unavailable", audOff: "○ Generation service offline or asleep (a wake-up request was sent; retry in 2–3 minutes) — the pre-recorded sample works", audChk: "… Checking generation service",
     script: "Voice-over script (one line per sentence)", textStyle: "Script style", auto: "Auto", luxury: "Luxury", energetic: "Energetic", calm: "Calm",
     textStyleNote: "Changes wording and pacing only, not the voice tone.", regenText: "↻ Another script", tashkeel: "Auto diacritics for Arabic text", tashkeelNow: "Add diacritics now",
     tashkeelNeed: "This voice needs diacritics; they are added automatically before generation.", tashkeelNo: "This voice does not need diacritics.",

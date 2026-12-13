@@ -4,6 +4,7 @@ import sys, os, shutil
 from huggingface_hub import hf_hub_download, list_repo_files
 d = sys.argv[1] if len(sys.argv) > 1 else "/models"; os.makedirs(d, exist_ok=True)
 shutil.copy(hf_hub_download("audarai/Audar-TTS-V1-Flash", "Audar-TTS-V1-Flash-Q4_K_M.gguf"), f"{d}/audar.gguf")
+shutil.copy(hf_hub_download("audarai/Audar-TTS-V1-Flash", "LICENSE"), f"{d}/AUDAR-LICENSE")  # الترخيص يُشحن مع النموذج
 repo = "aoiandroid/neuphonic-neucodec-onnx-decoder-int8-mirror"
 files = [f for f in list_repo_files(repo) if f.endswith(".onnx")]
 if len(files) != 1: sys.exit(f"expected one .onnx in {repo}, found {files}")
