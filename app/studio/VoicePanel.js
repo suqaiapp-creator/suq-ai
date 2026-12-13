@@ -46,7 +46,7 @@ const btn = { display: "block", width: "100%", minHeight: 44, padding: 11, borde
 const alt = { background: "#E6F0E8", color: "#0E5A3F" };
 const input = { width: "100%", padding: 12, borderRadius: 12, border: "1px solid #C6D8CA", fontSize: 16, marginTop: 8, boxSizing: "border-box", background: "#fff", color: "#0C2A1E" };
 
-const VoicePanel = forwardRef(function VoicePanel({ lang = "ar", result, seconds = 10, hidden = false, onError = () => {} }, ref) {
+const VoicePanel = forwardRef(function VoicePanel({ lang = "ar", result, seconds = 10, hidden = false, onError = () => {}, windows = null, voiceOpts = null, adLang = null, genderFilter = false, compactTitle = false }, ref) {
   const t = L[lang === "en" ? "en" : "ar"], ar = lang !== "en";
   const [mode, setMode] = useState("none");                       // none | ar | en
   const [catalog, setCatalog] = useState({ voices: [], catalog: "ok", lab: false });
@@ -66,18 +66,20 @@ const VoicePanel = forwardRef(function VoicePanel({ lang = "ar", result, seconds
   const memo = useRef(new Map());
   const audioRef = useRef(null);
   const [playing, setPlaying] = useState("");
+  const [gender, setGender] = useState("");                        // "" | female | male (الاستوديو المتكامل)
 
   useEffect(() => { loadVoiceCatalog().then((c) => { setCatalog(c); if (c.catalog !== "unavailable") pruneStaleFiles(c.voices).catch(() => {}); }); }, []);
   useEffect(() => () => { audioRef.current?.pause(); unloadVoice(); }, []);
 
   const vLang = mode === "none" ? null : mode;
-  const voices = useMemo(() => (vLang ? catalog.voices.filter((v) => v.lang === vLang && isRunnable(v)) : []), [catalog, vLang]);
+  const voices = useMemo(() => (vLang ? catalog.voices.filter((v) => (v.langs || [v.lang]).includes(vLang) && isRunnable(v)) : []), [catalog, vLang]);
   const dialects = useMemo(() => { const set = new Set(); voices.forEach((v) => (v.dialect || []).forEach((d) => set.add(d))); return [...set]; }, [voices]);
-  const shown = useMemo(() => voices.filter((v) => !dialect || (v.dialect || []).includes(dialect)), [voices, dialect]);
+  const shown = useMemo(() => voices.filter((v) => (!dialect || (v.dialect || []).includes(dialect)) && (!gender || v.gender === gender)), [voices, dialect]);
   const voice = useMemo(() => voices.find((v) => v.slug === slug) || null, [voices, slug]);
 
   // عند تغيير اللغة: لا نختار صوتاً تلقائياً — يختاره التاجر بنفسه (لا رجوع صامت)
   useEffect(() => { setDialect(""); setSlug(""); setMsg(""); }, [mode]);
+  useEffect(() => { if (adLang && mode !== "none" && mode !== adLang) setMode(adLang); }, [adLang]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { (async () => { const m = {}; for (const v of voices) m[v.slug] = v.engine_id === "sherpa" ? false : (await cachedState(v)).cached; setCached(m); })(); }, [voices]);
 
   const scriptObj = useMemo(() => (result?.copy && vLang ? buildVoiceScript({ copy: result.copy, group: result.plan?.group || "general", lang: vLang, dialect: voice ? scriptDialect(voice) : (dialect === "msa" ? "msa" : "gulf"), D: seconds, seed: result.plan?.seed || 1, style, variant }) : null),
@@ -99,7 +101,7 @@ const VoicePanel = forwardRef(function VoicePanel({ lang = "ar", result, seconds
     const cur = sessionRef.current;
     if (cur.slug === voice.slug && cur.api) return cur.api;
     cur.api?.dispose?.(); sessionRef.current = { slug: null, api: null }; memo.current.clear();
-    const api = await createVoiceSession(voice, { onProgress: progress });
+    const api = await createVoiceSession(voice, { onProgress: progress, lang: vLang });
     sessionRef.current = { slug: voice.slug, api };
     if (api.info?.notCached) setMsg(t.notCached);
     setCached((c) => ({ ...c, [voice.slug]: !api.info?.notCached }));
@@ -109,15 +111,15 @@ const VoicePanel = forwardRef(function VoicePanel({ lang = "ar", result, seconds
 
   // synth مع ذاكرة مؤقتة: المعاينة ثم إنشاء الفيديو لا يعيدان توليد نفس الجملة
   const makeSynth = (api, force) => async ({ text: tx, speed: sp }) => {
-    const key = `${voice.slug}|${tx}|${(sp * speed).toFixed(3)}|${wantTash}`;
+    const key = `${voice.slug}|${vLang}|${tx}|${(sp * speed).toFixed(3)}|${wantTash}`;
     if (!force && memo.current.has(key)) return memo.current.get(key);
-    const r = await api.synth({ text: tx, speed: sp * speed, diacritize: wantTash });
+    const r = await api.synth({ text: tx, speed: sp * speed, diacritize: wantTash, lang: vLang });
     memo.current.set(key, r); return r;
   };
   function segments() {
     if (!scriptObj) return [];
     const lines = text.split("\n").map((x) => x.trim()).filter(Boolean);
-    const segs = scriptObj.segments.map((sg, i) => ({ ...sg, text: lines[i] ?? "", alts: lines[i] && lines[i] === sg.text ? sg.alts : [] })).filter((sg) => sg.text);
+    const segs = scriptObj.segments.map((sg, i) => ({ ...sg, window: windows?.[sg.id] || sg.window, text: lines[i] ?? "", alts: lines[i] && lines[i] === sg.text ? sg.alts : [] })).filter((sg) => sg.text);
     if (lines.length > segs.length && segs.length) segs[segs.length - 1].text += " " + lines.slice(segs.length).join(" ");
     return segs;
   }
@@ -125,7 +127,7 @@ const VoicePanel = forwardRef(function VoicePanel({ lang = "ar", result, seconds
     const api = await ensureSession();
     setProg({ label: t.gen, pct: 100 });
     const { clips } = await renderVoiceover({ segments: segments(), synth: makeSynth(api, force), audioCtx, speed: voice.default_speed * (scriptObj?.rate || 1), onProgress: (x) => setProg({ label: t.gen, pct: Math.round(x * 100) }) });
-    return { clips, volume: volume / 100 };
+    return { clips, volume: volume / 100, ...(voiceOpts || {}) };
   }
 
   useImperativeHandle(ref, () => ({
@@ -158,8 +160,17 @@ const VoicePanel = forwardRef(function VoicePanel({ lang = "ar", result, seconds
     if (sessionRef.current.slug === voice.slug) { await unloadVoice(); sessionRef.current = { slug: null, api: null }; memo.current.clear(); }
     await deleteVoiceFiles(voice); setCached((c) => ({ ...c, [voice.slug]: false })); setMsg(t.delDone);
   }
+  async function previewRemote(v) { // عينة قصيرة لصوت بلا ملف عينة (Audar): تُولَّد عند الطلب
+    if (busy) return; setBusy(true); setMsg(""); onError("");
+    try {
+      const ctx = createAudioContext(); await ctx.resume?.();
+      const api = await createVoiceSession(v, { lang: vLang }); const line = vLang === "ar" ? "حياك الله، هذا صوتي في إعلانك." : "Welcome, this is my voice in your ad.";
+      const r = await api.synth({ text: line, speed: 1, lang: vLang }); const b = ctx.createBuffer(1, r.samples.length, r.sampleRate); b.getChannelData(0).set(r.samples);
+      const src = ctx.createBufferSource(); src.buffer = b; src.connect(ctx.destination); src.start(); setTimeout(() => ctx.close(), (b.duration + 0.8) * 1000);
+    } catch (e) { onError(errText(e)); } finally { setBusy(false); }
+  }
   function playSample(v) {
-    if (!v.sample_url) return;
+    if (!v.sample_url) return previewRemote(v);
     if (playing === v.slug) { audioRef.current?.pause(); setPlaying(""); return; }
     audioRef.current?.pause();
     const a = new Audio(v.sample_url); audioRef.current = a; setPlaying(v.slug);
@@ -169,12 +180,14 @@ const VoicePanel = forwardRef(function VoicePanel({ lang = "ar", result, seconds
   const dev = voice ? checkVoiceDevice(voice) : null;
   return (
     <div style={{ display: hidden ? "none" : "block", marginTop: 8 }}>
-      <h2 style={{ fontSize: 15, margin: "8px 0 0", fontWeight: 700 }}>{t.title}</h2>
+      {!compactTitle && <h2 style={{ fontSize: 15, margin: "8px 0 0", fontWeight: 700 }}>{t.title}</h2>}
       <div style={seg}>{[["none", t.none], ["ar", t.ar], ["en", t.en]].map(([k, l]) => <button key={k} onClick={() => setMode(k)} style={segBtn(mode === k)}>{l}</button>)}</div>
 
       {mode !== "none" && <>
         {catalog.catalog === "unavailable" && !voices.length && <p style={{ fontSize: 12, color: "#b3261e", margin: "6px 0 0" }}>{t.unavailable}</p>}
         {!voices.length && catalog.catalog !== "unavailable" && <p style={{ fontSize: 12, color: "#b3261e", margin: "6px 0 0" }}>{t.noVoices}</p>}
+
+        {genderFilter && <div style={seg}>{[["", t.auto], ["female", t.female], ["male", t.male]].map(([k, l]) => <button key={k} onClick={() => setGender(k)} style={segBtn(gender === k)}>{l}</button>)}</div>}
 
         {dialects.length > 1 && <div style={seg}>
           <button onClick={() => setDialect("")} style={segBtn(!dialect)}>{t.auto}</button>
@@ -190,7 +203,7 @@ const VoicePanel = forwardRef(function VoicePanel({ lang = "ar", result, seconds
                   <div style={{ fontWeight: 700, fontSize: 14.5 }}>{on ? "● " : "○ "}{ar ? v.name_ar : v.name_en}</div>
                   <div style={{ fontSize: 12, color: "#56705F" }}>{v.gender === "female" ? t.female : t.male} · {(v.dialect || []).map((x) => (DIALECT_LABEL[x] || [x, x])[ar ? 0 : 1]).join(" / ")}{v.model_size_bytes ? ` · ${t.size}: ${fmtMB(voiceBytes(v) || v.model_size_bytes)}` : ""}{cached[v.slug] ? ` · ✓ ${t.onDevice}` : ""}</div>
                 </button>
-                {v.sample_url && <button onClick={() => playSample(v)} aria-label={t.sample} style={{ minWidth: 64, minHeight: 44, borderRadius: 12, border: 0, background: "#E6F0E8", color: "#0E5A3F", fontWeight: 700, cursor: "pointer" }}>{playing === v.slug ? "■" : "▶"} {t.sample}</button>}
+                {(v.sample_url || v.engine_id === "audar-remote") && <button onClick={() => playSample(v)} aria-label={t.sample} style={{ minWidth: 64, minHeight: 44, borderRadius: 12, border: 0, background: "#E6F0E8", color: "#0E5A3F", fontWeight: 700, cursor: "pointer" }}>{playing === v.slug ? "■" : "▶"} {t.sample}</button>}
               </div>
               {v.lab && <div style={{ fontSize: 11.5, color: "#b3261e", marginTop: 4 }}>⚠ {t.lab}</div>}
               {!d.ok && <div style={{ fontSize: 11.5, color: "#b3261e", marginTop: 4 }}>{reasonText(d.reason, lang)}</div>}

@@ -189,5 +189,221 @@
   "sort_order": 40,
   "status": "draft",
   "lab": true
+ },
+ {
+  "slug": "audar-female-1",
+  "audar_voice": "female_1",
+  "name_ar": "Audar — نسائي ١",
+  "name_en": "Audar — Female 1",
+  "lang": "ar",
+  "langs": [
+   "ar",
+   "en"
+  ],
+  "dialect": [
+   "gulf",
+   "emirati",
+   "msa",
+   "en-us"
+  ],
+  "gender": "female",
+  "engine_id": "audar-remote",
+  "styles": [],
+  "default_speed": 1.0,
+  "sample_rate": 24000,
+  "files": [],
+  "model_size_bytes": 0,
+  "needs_tashkeel": false,
+  "sample_url": null,
+  "supported_devices": {
+   "desktop": "untested",
+   "ios": "untested",
+   "android": "untested"
+  },
+  "min_ram_mb": 0,
+  "sort_order": 100,
+  "status": "draft",
+  "lab": true,
+  "license_note": "Audar Open License v1.0 — تجريبي، لا استخدام تجاري قبل حسم ترخيص NeuCodec/بيانات التدريب"
+ },
+ {
+  "slug": "audar-female-2",
+  "audar_voice": "female_2",
+  "name_ar": "Audar — نسائي ٢",
+  "name_en": "Audar — Female 2",
+  "lang": "ar",
+  "langs": [
+   "ar",
+   "en"
+  ],
+  "dialect": [
+   "gulf",
+   "emirati",
+   "msa",
+   "en-us"
+  ],
+  "gender": "female",
+  "engine_id": "audar-remote",
+  "styles": [],
+  "default_speed": 1.0,
+  "sample_rate": 24000,
+  "files": [],
+  "model_size_bytes": 0,
+  "needs_tashkeel": false,
+  "sample_url": null,
+  "supported_devices": {
+   "desktop": "untested",
+   "ios": "untested",
+   "android": "untested"
+  },
+  "min_ram_mb": 0,
+  "sort_order": 101,
+  "status": "draft",
+  "lab": true,
+  "license_note": "Audar Open License v1.0 — تجريبي، لا استخدام تجاري قبل حسم ترخيص NeuCodec/بيانات التدريب"
+ },
+ {
+  "slug": "audar-female-3",
+  "audar_voice": "female_3",
+  "name_ar": "Audar — نسائي ٣",
+  "name_en": "Audar — Female 3",
+  "lang": "ar",
+  "langs": [
+   "ar",
+   "en"
+  ],
+  "dialect": [
+   "gulf",
+   "emirati",
+   "msa",
+   "en-us"
+  ],
+  "gender": "female",
+  "engine_id": "audar-remote",
+  "styles": [],
+  "default_speed": 1.0,
+  "sample_rate": 24000,
+  "files": [],
+  "model_size_bytes": 0,
+  "needs_tashkeel": false,
+  "sample_url": null,
+  "supported_devices": {
+   "desktop": "untested",
+   "ios": "untested",
+   "android": "untested"
+  },
+  "min_ram_mb": 0,
+  "sort_order": 102,
+  "status": "draft",
+  "lab": true,
+  "license_note": "Audar Open License v1.0 — تجريبي، لا استخدام تجاري قبل حسم ترخيص NeuCodec/بيانات التدريب"
+ },
+ {
+  "slug": "audar-male-1",
+  "audar_voice": "male_1",
+  "name_ar": "Audar — رجالي ١",
+  "name_en": "Audar — Male 1",
+  "lang": "ar",
+  "langs": [
+   "ar",
+   "en"
+  ],
+  "dialect": [
+   "gulf",
+   "emirati",
+   "msa",
+   "en-us"
+  ],
+  "gender": "male",
+  "engine_id": "audar-remote",
+  "styles": [],
+  "default_speed": 1.0,
+  "sample_rate": 24000,
+  "files": [],
+  "model_size_bytes": 0,
+  "needs_tashkeel": false,
+  "sample_url": null,
+  "supported_devices": {
+   "desktop": "untested",
+   "ios": "untested",
+   "android": "untested"
+  },
+  "min_ram_mb": 0,
+  "sort_order": 103,
+  "status": "draft",
+  "lab": true,
+  "license_note": "Audar Open License v1.0 — تجريبي، لا استخدام تجاري قبل حسم ترخيص NeuCodec/بيانات التدريب"
+ },
+ {
+  "slug": "audar-male-2",
+  "audar_voice": "male_2",
+  "name_ar": "Audar — رجالي ٢",
+  "name_en": "Audar — Male 2",
+  "lang": "ar",
+  "langs": [
+   "ar",
+   "en"
+  ],
+  "dialect": [
+   "gulf",
+   "emirati",
+   "msa",
+   "en-us"
+  ],
+  "gender": "male",
+  "engine_id": "audar-remote",
+  "styles": [],
+  "default_speed": 1.0,
+  "sample_rate": 24000,
+  "files": [],
+  "model_size_bytes": 0,
+  "needs_tashkeel": false,
+  "sample_url": null,
+  "supported_devices": {
+   "desktop": "untested",
+   "ios": "untested",
+   "android": "untested"
+  },
+  "min_ram_mb": 0,
+  "sort_order": 104,
+  "status": "draft",
+  "lab": true,
+  "license_note": "Audar Open License v1.0 — تجريبي، لا استخدام تجاري قبل حسم ترخيص NeuCodec/بيانات التدريب"
+ },
+ {
+  "slug": "audar-male-3",
+  "audar_voice": "male_3",
+  "name_ar": "Audar — رجالي ٣",
+  "name_en": "Audar — Male 3",
+  "lang": "ar",
+  "langs": [
+   "ar",
+   "en"
+  ],
+  "dialect": [
+   "gulf",
+   "emirati",
+   "msa",
+   "en-us"
+  ],
+  "gender": "male",
+  "engine_id": "audar-remote",
+  "styles": [],
+  "default_speed": 1.0,
+  "sample_rate": 24000,
+  "files": [],
+  "model_size_bytes": 0,
+  "needs_tashkeel": false,
+  "sample_url": null,
+  "supported_devices": {
+   "desktop": "untested",
+   "ios": "untested",
+   "android": "untested"
+  },
+  "min_ram_mb": 0,
+  "sort_order": 105,
+  "status": "draft",
+  "lab": true,
+  "license_note": "Audar Open License v1.0 — تجريبي، لا استخدام تجاري قبل حسم ترخيص NeuCodec/بيانات التدريب"
  }
 ]

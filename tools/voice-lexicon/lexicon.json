@@ -1,0 +1,38 @@
+{
+  "_note": "Pronunciation overrides applied to the spoken script only (never to on-screen text). Respellings verified by ASR round-trip with Nabra (ar) and Kokoro/espeak (en).",
+  "ar": {
+    "إسبريسو": "إِسْبِرِيسُو",
+    "زهلة": "زَهْلا",
+    "عود": "عُود",
+    "سيروم": "سِيرُم",
+    "فيتامين": "فِيتَامِين",
+    "سي": "سِي",
+    "سبورت هب": "سْبُورْت هَبّ",
+    "تك زون": "تِك زُون",
+    "عطور الخليج": "عُطُورِ الخَلِيج",
+    "جمال": "جَمَال",
+    "لاسلكية": "لَاسِلْكِيَّة",
+    "رياضي": "رِيَاضِي"
+  },
+  "en": {
+    "Zahla": "Zahl-uh",
+    "Zahla Store": "Zahl-uh Store",
+    "Oud": "Ood",
+    "Jamal": "Jah-mal",
+    "Earbuds": "Ear-buds",
+    "AED": "dirhams"
+  },
+  "_how_to_edit": "Add \"as written on screen\": \"respelling used only for speech\". Arabic values may carry full tashkeel (applied verbatim). Longest match wins.",
+  "audar_ar": {
+    "إسبريسو": "إِسْبِرِيسُو",
+    "سيروم": "سِيرُم",
+    "فيتامين سي": "فِيتَامِين سِي",
+    "زهلة": "زَهْلَة"
+  },
+  "audar_en": {
+    "Zahla": "Zaahla",
+    "Jamal": "Jamaal",
+    "Oud": "Ood"
+  },
+  "_audar_note": "audar_* = surface-text overrides for Audar (it reads text directly, no phonemizer). Verified by ASR round-trip only; confirm by ear."
+}

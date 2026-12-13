@@ -9,6 +9,7 @@ import { drawAdFrame, recordAdVideo, VIDEO_SECONDS } from "../../lib/studio/vide
 import { drawScene } from "../../lib/studio/scene/draw";
 import { createAudioContext } from "../../lib/studio/scene/audio";
 import VoicePanel from "./VoicePanel";
+import TemplateStudio from "./TemplateStudio";
 import { exportSceneVideo } from "../../lib/studio/scene/export";
 import { runQualityGate } from "../../lib/studio/qa/gate";
 import { MESSAGES, LIMIT_NOTES } from "../../lib/studio/qa/severity";
@@ -142,6 +143,7 @@ export default function StudioPage() {
   const [musicLevel, setMusicLevel] = useState(70);
   const [previewing, setPreviewing] = useState(false);
   const [video, setVideo] = useState(null); // {blob, mime, url}
+  const [mode, setMode] = useState("studio"); // studio = الاستوديو المتكامل (تجريبي) | classic = الاستوديو الحالي
   const t = T[lang];
 
   useEffect(() => {
@@ -420,6 +422,12 @@ export default function StudioPage() {
         <p style={{ fontSize: 12, color: "#56705F", margin: "8px 0 0" }}>{t.tip}</p>
       </div>
 
+      <div style={{ ...S.seg, marginTop: 12 }}>
+        <button style={segBtn(mode === "studio")} onClick={() => setMode("studio")}>{lang === "en" ? "Integrated studio" : "الاستوديو المتكامل"}</button>
+        <button style={segBtn(mode === "classic")} onClick={() => setMode("classic")}>{lang === "en" ? "Classic" : "الكلاسيكي"}</button>
+      </div>
+      {mode === "studio" && <TemplateStudio productId={productId} product={product} shareOrSave={shareOrSave} uiLang={lang} />}
+      {mode === "classic" && <>
       <div style={S.card}>
         <h2 style={S.h2}>{t.s2}</h2>
         <div style={S.seg}>{Object.keys(FORMATS).map((k) => <button key={k} onClick={() => setFormat(k)} style={segBtn(format === k)}>{k === "1:1" ? t.f11 : k === "4:5" ? t.f45 : k === "16:9" ? (lang === "en" ? "Wide 16:9" : "عريض 16:9") : t.f916}</button>)}</div>
@@ -552,6 +560,7 @@ export default function StudioPage() {
           <p style={{ fontSize: 12, color: "#56705F", margin: "8px 0 0" }}>{t.vidNote}</p>
         </div>
       )}
+      </>}
     </div></main>
   );
 }
