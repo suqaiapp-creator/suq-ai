@@ -1207,7 +1207,7 @@ export default function AdminProductsPage() {
 
               <div style={styles.modalFooter}>
                 <Link
-                  href={`/products/${selectedProduct.id}`}
+                  href={`/admin/products/${selectedProduct.id}`}
                   style={styles.secondaryButton}
                 >
                   فتح صفحة المنتج

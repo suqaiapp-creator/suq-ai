@@ -1430,7 +1430,7 @@ export default function AdminModerationPage() {
                   {selectedItem.product
                     ?.id && (
                     <Link
-                      href={`/products/${selectedItem.product.id}`}
+                      href={`/admin/products/${selectedItem.product.id}`}
                       style={
                         styles.secondaryButton
                       }
