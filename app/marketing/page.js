@@ -309,7 +309,7 @@ export default function MarketingCenterPage() {
                 marginTop: 10,
               }}
             >
-              سوق AI
+              زهلة AI
             </div>
 
             <h1

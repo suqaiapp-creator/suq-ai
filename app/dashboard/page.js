@@ -388,7 +388,7 @@ export default function DashboardPage() {
                 color: "#111827",
               }}
             >
-              سوق AI
+              زهلة AI
             </div>
 
             <div
@@ -1136,8 +1136,6 @@ export default function DashboardPage() {
           <SectionHeader
             title="آخر النشاطات"
             subtitle="آخر العمليات على متجرك"
-            href="/activity"
-            linkText="عرض النشاطات"
           />
 
           {activities.length === 0 ? (

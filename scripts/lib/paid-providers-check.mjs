@@ -1,17 +1,17 @@
-// فحص بيئة الاختبار: لا مفاتيح مزودين مدفوعين، والحارس مفعّل. لا يؤثر على الإنتاج (فرع main).
-export const TEST_BRANCH = "zahla-final-test";
+// فحص: الوضع الافتراضي = ممنوع. إن وُجد مفتاح مزود مدفوع بينما السماح الصريح غير مفعّل → فشل البناء.
 export const PAID_KEY_NAMES = ["OPENAI_API_KEY", "RUNWAYML_API_SECRET", "RUNWAY_API_KEY", "RUNWAY_API_SECRET"];
 
 export function checkPaidProviders(env) {
   const out = { info: [], warnings: [], errors: [] };
-  const flag = String(env.ZAHLA_DISABLE_PAID_PROVIDERS || "") === "1";
-  const testBranch = String(env.VERCEL_GIT_COMMIT_REF || "") === TEST_BRANCH;
-  if (!flag && !testBranch) { out.info.push("ليست بيئة الاختبار: لا قيود على المزودين."); return out; }
-  for (const n of PAID_KEY_NAMES) {
-    if (String(env[n] || "").trim()) out.errors.push(`${n}: يوجد مفتاح مزود مدفوع في بيئة الاختبار. احذفه من إعدادات Vercel (Preview) ثم أعد النشر.`);
+  const forced = String(env.ZAHLA_DISABLE_PAID_PROVIDERS || "") === "1";
+  const allowed = !forced && String(env.ZAHLA_ALLOW_PAID_PROVIDERS || "") === "1";
+  if (allowed) {
+    out.warnings.push("ZAHLA_ALLOW_PAID_PROVIDERS=1 مفعّل: الخدمات المدفوعة مسموحة (بموافقة المالك فقط).");
+    return out;
   }
-  if (!flag) out.warnings.push("ZAHLA_DISABLE_PAID_PROVIDERS=1 غير مضبوط. الحظر فعّال تلقائياً لهذا الفرع، لكن يُنصح بإضافته لبيئة Preview.");
-  else out.info.push("ZAHLA_DISABLE_PAID_PROVIDERS=1 مفعّل.");
-  if (!out.errors.length) out.info.push("لا مفاتيح مزودين مدفوعين في هذه البيئة.");
+  for (const n of PAID_KEY_NAMES) {
+    if (String(env[n] || "").trim()) out.errors.push(`${n}: يوجد مفتاح مزود مدفوع بينما الخدمات المدفوعة غير مسموحة. احذف المفتاح أو فعّل ZAHLA_ALLOW_PAID_PROVIDERS=1 بموافقة المالك.`);
+  }
+  if (!out.errors.length) out.info.push("الخدمات المدفوعة ممنوعة افتراضياً، ولا مفاتيح مدفوعة في هذه البيئة.");
   return out;
 }

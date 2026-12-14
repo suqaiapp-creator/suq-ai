@@ -143,7 +143,8 @@ export default function StudioPage() {
   const [musicLevel, setMusicLevel] = useState(70);
   const [previewing, setPreviewing] = useState(false);
   const [video, setVideo] = useState(null); // {blob, mime, url}
-  const [mode, setMode] = useState("studio"); // studio = الاستوديو المتكامل (تجريبي) | classic = الاستوديو الحالي
+  const [mode, setMode] = useState("classic"); // classic = الاستوديو الحالي (للتجار) | studio = المتكامل التجريبي (سوبر أدمن فقط)
+  const [isLab, setIsLab] = useState(false);
   const t = T[lang];
 
   useEffect(() => {
@@ -163,6 +164,7 @@ export default function StudioPage() {
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return router.replace("/login");
     setUserId(user.id);
+    try { const { data: prof } = await supabase.from("profiles").select("is_super_admin, account_status").eq("id", user.id).maybeSingle(); if (prof?.is_super_admin === true && prof.account_status === "active") setIsLab(true); } catch {}
     const { data: shop } = await supabase.from("shops").select("id").eq("owner_id", user.id).maybeSingle();
     if (!shop) return router.replace("/setup-shop");
     setShopId(shop.id);
@@ -422,11 +424,11 @@ export default function StudioPage() {
         <p style={{ fontSize: 12, color: "#56705F", margin: "8px 0 0" }}>{t.tip}</p>
       </div>
 
-      <div style={{ ...S.seg, marginTop: 12 }}>
+      {isLab && <div style={{ ...S.seg, marginTop: 12 }}>
         <button style={segBtn(mode === "studio")} onClick={() => setMode("studio")}>{lang === "en" ? "Integrated studio" : "الاستوديو المتكامل"}</button>
         <button style={segBtn(mode === "classic")} onClick={() => setMode("classic")}>{lang === "en" ? "Classic" : "الكلاسيكي"}</button>
-      </div>
-      {mode === "studio" && <TemplateStudio productId={productId} product={product} shareOrSave={shareOrSave} uiLang={lang} />}
+      </div>}
+      {isLab && mode === "studio" && <TemplateStudio productId={productId} product={product} shareOrSave={shareOrSave} uiLang={lang} />}
       {mode === "classic" && <>
       <div style={S.card}>
         <h2 style={S.h2}>{t.s2}</h2>

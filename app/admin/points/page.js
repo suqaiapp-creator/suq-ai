@@ -364,7 +364,7 @@ export default function AdminPointsPage() {
       <div className="container">
         <header className="header">
           <div>
-            <div className="eyebrow">SUQ AI • POINTS ADMIN</div>
+            <div className="eyebrow">ZAHLA AI • POINTS ADMIN</div>
             <h1>إدارة النقاط</h1>
             <p>
               إدارة أرصدة المستخدمين وتكاليف العمليات وسجل حركة النقاط.

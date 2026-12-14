@@ -909,7 +909,7 @@ export default function AdminReportsPage() {
             title,
 
             description:
-              "تقرير شامل مبني على البيانات الفعلية المسجلة في سوق AI.",
+              "تقرير شامل مبني على البيانات الفعلية المسجلة في زهلة AI.",
 
             total_users:
               report.totalUsers,
@@ -1083,7 +1083,7 @@ export default function AdminReportsPage() {
             </h1>
 
             <p>
-              قراءة شاملة لأداء سوق AI
+              قراءة شاملة لأداء زهلة AI
               وربط التقارير بالبيانات
               الفعلية للنظام.
             </p>
@@ -1175,7 +1175,7 @@ export default function AdminReportsPage() {
 
               <span>
                 يتم جمع البيانات من أقسام
-                سوق AI.
+                زهلة AI.
               </span>
             </div>
           </div>

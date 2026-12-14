@@ -1947,7 +1947,7 @@ export default function AIEmployeesPage() {
                           e.target.value
                         )
                       }
-                      placeholder="مثال: مساعد إدارة وتشغيل سوق AI"
+                      placeholder="مثال: مساعد إدارة وتشغيل زهلة AI"
                     />
                   </div>
 

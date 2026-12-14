@@ -1792,7 +1792,7 @@ export default function AiEmployeePage() {
                   fontSize: 14,
                 }}
               >
-                مساعد إدارة وتشغيل سوق AI
+                مساعد إدارة وتشغيل زهلة AI
               </div>
             </div>
 
@@ -2084,7 +2084,7 @@ export default function AiEmployeePage() {
                   label="التخصص"
                   value={
                     employee.specialization ||
-                    "مساعد إدارة وتشغيل سوق AI"
+                    "مساعد إدارة وتشغيل زهلة AI"
                   }
                 />
 
@@ -2116,7 +2116,7 @@ export default function AiEmployeePage() {
                   label="الوصف"
                   value={
                     employee.description ||
-                    "مساعد AI داخلي لسوق AI."
+                    "مساعد AI داخلي لزهلة AI."
                   }
                 />
               </div>

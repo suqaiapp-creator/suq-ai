@@ -954,7 +954,7 @@ function DesignsPageContent() {
                 marginBottom: 6,
               }}
             >
-              سوق AI
+              زهلة AI
             </div>
 
             <h1

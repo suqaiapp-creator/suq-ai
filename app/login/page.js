@@ -113,7 +113,7 @@ export default function LoginPage() {
               <input id="login-password" type={showPassword ? "text" : "password"} value={password} onChange={e => setPassword(e.target.value)} placeholder="كلمة المرور" autoComplete="current-password" disabled={loading} required style={{ ...styles.input, paddingLeft: 80 }}/>
               <button type="button" aria-pressed={showPassword} onClick={() => setShowPassword(v => !v)} style={styles.reveal}>{showPassword ? "إخفاء" : "إظهار"}</button>
             </div>
-            <div style={{ textAlign: "left", margin: "14px 0 22px" }}><Link href="/forgot-password" style={styles.link}>نسيت كلمة المرور؟</Link></div>
+            <div style={{ margin: "14px 0 22px" }} />
             <button type="submit" disabled={loading} style={{ ...styles.submit, opacity: loading ? 0.65 : 1 }}>{loading ? "جاري تسجيل الدخول..." : "تسجيل الدخول"}</button>
           </form>
           <div style={{ textAlign: "center", marginTop: 24, paddingTop: 20, borderTop: "1px solid #eee", fontSize: 14, color: "#6b7280" }}>ليس لديك حساب؟{" "}<Link href="/register" style={styles.link}>إنشاء حساب مجاني</Link></div>

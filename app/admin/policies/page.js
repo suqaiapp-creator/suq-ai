@@ -245,7 +245,7 @@ export default function AdminPoliciesPage() {
               marginBottom: 5,
             }}
           >
-            سوق AI
+            زهلة AI
           </div>
 
           <h1

@@ -14,7 +14,7 @@ export const maxDuration = 60;
 
 /*
  * ==========================================
- * SUQ AI - WALM RESULT ANALYSIS API
+ * ZAHLA AI - WALM RESULT ANALYSIS API
  * Version 1.0.0
  * ==========================================
  */

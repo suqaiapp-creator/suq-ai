@@ -155,13 +155,13 @@ export default function PointsPage() {
         <header className="topbar">
           <div>
             <div className="eyebrow">
-              SUQ AI • POINTS
+              ZAHLA AI • POINTS
             </div>
 
             <h1>النقاط</h1>
 
             <p>
-              إدارة رصيدك ومتابعة استخدام النقاط داخل سوق AI.
+              إدارة رصيدك ومتابعة استخدام النقاط داخل زهلة AI.
             </p>
           </div>
 
@@ -211,7 +211,7 @@ export default function PointsPage() {
                   </div>
 
                   <p>
-                    النقاط تستخدم لتنفيذ العمليات داخل سوق AI.
+                    النقاط تستخدم لتنفيذ العمليات داخل زهلة AI.
                   </p>
                 </div>
               </div>
@@ -278,7 +278,7 @@ export default function PointsPage() {
 
                 <p>
                   عند إنشاء الحساب يحصل المستخدم على
-                  <b> 20 نقطة</b> كبداية لاستخدام سوق AI.
+                  <b> 20 نقطة</b> كبداية لاستخدام زهلة AI.
                 </p>
               </div>
 
@@ -302,7 +302,7 @@ export default function PointsPage() {
                 <div>
                   <h2>تكلفة العمليات</h2>
                   <p>
-                    تكلفة كل عملية بالنقاط حسب إعدادات سوق AI.
+                    تكلفة كل عملية بالنقاط حسب إعدادات زهلة AI.
                   </p>
                 </div>
               </div>
@@ -334,7 +334,7 @@ export default function PointsPage() {
 
                       <p>
                         {operation.description ||
-                          "عملية داخل سوق AI"}
+                          "عملية داخل زهلة AI"}
                       </p>
 
                       <div className="operationCost">

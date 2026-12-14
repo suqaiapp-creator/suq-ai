@@ -568,7 +568,7 @@ function DesignDetailsPage() {
     link.rel = "noopener noreferrer";
 
     link.download =
-      `${product?.name || "design"}-suq-ai`;
+      `${product?.name || "design"}-zahla-ai`;
 
     document.body.appendChild(link);
     link.click();
@@ -589,9 +589,9 @@ function DesignDetailsPage() {
         await navigator.share({
           title:
             product?.name ||
-            "تصميم سوق AI",
+            "تصميم زهلة AI",
           text:
-            "تصميم من سوق AI",
+            "تصميم من زهلة AI",
           url: design.image_url,
         });
 
@@ -724,7 +724,7 @@ function DesignDetailsPage() {
               </strong>
 
               <span>
-                سوق AI
+                زهلة AI
               </span>
             </div>
           </div>

@@ -7,7 +7,7 @@ import { createConversationStore } from "../../../../../lib/ai-employee/conversa
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
-// SUQ AI - WALM CHAT API v2.3.0
+// ZAHLA AI - WALM CHAT API v2.3.0
 const MAX_REQUEST_BYTES = 128000;
 const MAX_MESSAGE_LENGTH = 8000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

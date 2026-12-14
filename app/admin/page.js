@@ -369,7 +369,7 @@ export default function AdminPage() {
         {/* Header */}
         <section style={styles.header}>
           <div>
-            <div style={styles.eyebrow}>SUQ AI · CONTROL CENTER</div>
+            <div style={styles.eyebrow}>ZAHLA AI · CONTROL CENTER</div>
 
             <h1 style={styles.title}>لوحة Super Admin</h1>
 
@@ -940,7 +940,7 @@ export default function AdminPage() {
         {/* Footer */}
         <footer style={styles.footer}>
           <div>
-            <strong>SUQ AI</strong>
+            <strong>ZAHLA AI</strong>
             <span> · Super Admin Control Center</span>
           </div>
 

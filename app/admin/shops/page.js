@@ -182,7 +182,7 @@ export default function AdminShopsPage() {
                 opacity: 0.7,
               }}
             >
-              سوق AI
+              زهلة AI
             </div>
 
             <h1
@@ -243,7 +243,7 @@ export default function AdminShopsPage() {
               fontSize: 14,
             }}
           >
-            إدارة ومتابعة المحلات المسجلة في سوق AI.
+            إدارة ومتابعة المحلات المسجلة في زهلة AI.
           </p>
 
           <div

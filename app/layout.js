@@ -1,7 +1,7 @@
 export const metadata = {
-  title: "سوق AI",
+  title: "زهلة | ZAHLA AI",
   description: "من منتجك إلى إعلانك بالذكاء الاصطناعي",
-  appleWebApp: { capable: true, title: "سوق AI", statusBarStyle: "black-translucent" },
+  appleWebApp: { capable: true, title: "زهلة | ZAHLA AI", statusBarStyle: "black-translucent" },
   formatDetection: { telephone: false },
 };
 
@@ -10,7 +10,7 @@ export const viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#0D0A1F",
+  themeColor: "#14532d",
 };
 
 const GLOBAL_CSS = `

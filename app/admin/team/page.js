@@ -604,7 +604,7 @@ export default function AdminTeamPage() {
               </h1>
 
               <p className="mt-2 text-gray-500">
-                إدارة هيكل سوق AI الداخلي
+                إدارة هيكل زهلة AI الداخلي
                 وربط كل Admin بتخصصه وقسمه وصلاحياته.
               </p>
             </div>

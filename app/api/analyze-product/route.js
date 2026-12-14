@@ -186,7 +186,7 @@ ${barcode || "غير موجود"}
             {
               type: "input_text",
               text: `
-أنت نظام Product Intelligence لمنصة سوق AI.
+أنت نظام Product Intelligence لمنصة زهلة AI.
 
 مهمتك التعرف على المنتج الحقيقي والتحقق من معلوماته قبل استخدامه في التسويق.
 

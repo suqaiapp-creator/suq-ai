@@ -320,7 +320,7 @@ export default function AdminUsersPage() {
         <header style={styles.header}>
           <div>
             <div style={styles.eyebrow}>
-              SUQ AI · USER MANAGEMENT
+              ZAHLA AI · USER MANAGEMENT
             </div>
 
             <h1 style={styles.title}>
@@ -749,7 +749,7 @@ export default function AdminUsersPage() {
           </Link>
 
           <span>
-            SUQ AI · User Management
+            ZAHLA AI · User Management
           </span>
         </footer>
       </div>
