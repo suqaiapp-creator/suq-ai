@@ -7,8 +7,8 @@ import Icon from "../../components/Icon";
 import useLang from "../../components/useLang";
 
 const T = {
-  ar: { title: "حسابي", shop: "بيانات المتجر", shopD: "الاسم والشعار والتواصل", points: "نقاطي", pointsD: "الرصيد وسجل العمليات", bal: "الرصيد", earned: "المكتسبة", used: "المستخدمة", history: "سجل العمليات", settings: "إعدادات المتجر", lang: "اللغة", policies: "السياسات والخصوصية", details: "النشاط والإحصائيات", admin: "لوحة الإدارة", logout: "تسجيل الخروج", loading: "جاري التحميل...", err: "تعذر تحميل الحساب.", retry: "إعادة المحاولة" },
-  en: { title: "Account", shop: "Shop details", shopD: "Name, logo and contact", points: "My points", pointsD: "Balance and history", bal: "Balance", earned: "Earned", used: "Used", history: "Transaction history", settings: "Shop settings", lang: "Language", policies: "Policies & privacy", details: "Activity & stats", admin: "Admin panel", logout: "Log out", loading: "Loading...", err: "Could not load your account.", retry: "Retry" },
+  ar: { title: "حسابي", shop: "بيانات المتجر", shopD: "الاسم والشعار والتواصل", points: "نقاطي", pointsD: "الرصيد وسجل العمليات", bal: "الرصيد", stats: "إحصائياتي", sProducts: "منتجات", sImages: "صور", sVideos: "فيديوهات", sMkt: "محتوى تسويقي", earned: "المكتسبة", used: "المستخدمة", history: "سجل العمليات", settings: "إعدادات المتجر", lang: "اللغة", policies: "السياسات والخصوصية", details: "النشاط والإحصائيات", admin: "لوحة الإدارة", logout: "تسجيل الخروج", loading: "جاري التحميل...", err: "تعذر تحميل الحساب.", retry: "إعادة المحاولة" },
+  en: { title: "Account", shop: "Shop details", shopD: "Name, logo and contact", points: "My points", pointsD: "Balance and history", bal: "Balance", stats: "My stats", sProducts: "Products", sImages: "Images", sVideos: "Videos", sMkt: "Marketing", earned: "Earned", used: "Used", history: "Transaction history", settings: "Shop settings", lang: "Language", policies: "Policies & privacy", details: "Activity & stats", admin: "Admin panel", logout: "Log out", loading: "Loading...", err: "Could not load your account.", retry: "Retry" },
 };
 
 function Row({ href, icon, title, sub, end, onClick, danger }) {
@@ -30,6 +30,7 @@ export default function AccountPage() {
   const t = T[lang];
   const [s, setS] = useState({ loading: true, error: false, user: null, shop: null, balance: null, earned: 0, spent: 0, admin: false });
   const [logo, setLogo] = useState(null);
+  const [counts, setCounts] = useState(null);
 
   async function load() {
     setS((x) => ({ ...x, loading: true, error: false }));
@@ -41,6 +42,11 @@ export default function AccountPage() {
         supabase.from("user_points").select("balance, total_earned, total_spent").eq("user_id", user.id).maybeSingle(),
         supabase.from("profiles").select("is_super_admin, account_status").eq("id", user.id).maybeSingle(),
       ]);
+      try {
+        const c = (tb) => supabase.from(tb).select("id", { count: "exact", head: true }).eq("shop_id", shop.data.id);
+        const [a, b, d, e] = await Promise.all([c("products"), c("ad_images"), c("ad_videos"), c("marketing_contents")]);
+        setCounts({ p: a.count || 0, i: b.count || 0, v: d.count || 0, m: e.count || 0 });
+      } catch {}
       setS({ loading: false, error: false, user, shop: shop.data, balance: pts.data ? Number(pts.data.balance || 0) : null, earned: Number(pts.data?.total_earned || 0), spent: Number(pts.data?.total_spent || 0), admin: prof.data?.is_super_admin === true && prof.data.account_status === "active" });
     } catch { setS((x) => ({ ...x, loading: false, error: true })); }
   }
@@ -66,6 +72,17 @@ export default function AccountPage() {
         <div style={{ fontSize: 38, fontWeight: 800, lineHeight: 1.2 }}>{s.balance !== null ? s.balance : "—"}</div>
         <div style={{ display: "flex", gap: 16, fontSize: 13, opacity: .92, marginTop: 4 }}><span>{t.earned}: <b>{s.earned}</b></span><span>{t.used}: <b>{s.spent}</b></span></div>
       </Link>
+
+      {counts && (
+        <div className="z-card" style={{ marginTop: 14 }}>
+          <div style={{ fontWeight: 800, marginBottom: 10 }}>{t.stats}</div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 6, textAlign: "center" }}>
+            {[[counts.p, t.sProducts, "/products"], [counts.i, t.sImages, "/designs"], [counts.v, t.sVideos, "/designs"], [counts.m, t.sMkt, "/designs"]].map(([n, l, h]) => (
+              <Link key={l} href={h} style={{ textDecoration: "none", color: "inherit" }}><div style={{ fontSize: 22, fontWeight: 800, color: "var(--z-primary)" }}>{n}</div><div className="z-sub" style={{ margin: 0, fontSize: 11.5 }}>{l}</div></Link>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="z-card" style={{ padding: 0, marginTop: 14, overflow: "hidden" }}>
         <Row href="/setup-shop?full=1" icon="store" title={t.shop} sub={t.shopD} end={chev} />

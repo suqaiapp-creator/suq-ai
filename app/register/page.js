@@ -3,16 +3,20 @@
 import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "../../lib/supabase/client";
+import AuthShell, { A, authTr } from "../../components/AuthShell";
+import useLang from "../../components/useLang";
 
-const GREEN = "#16a34a";
+const GREEN = "var(--z-primary)";
 const countries = [
-  ["+971", "الإمارات"], ["+966", "السعودية"],
-  ["+968", "عمان"], ["+965", "الكويت"],
-  ["+973", "البحرين"], ["+974", "قطر"],
+  ["+971", "الإمارات", "UAE"], ["+966", "السعودية", "Saudi Arabia"],
+  ["+968", "عمان", "Oman"], ["+965", "الكويت", "Kuwait"],
+  ["+973", "البحرين", "Bahrain"], ["+974", "قطر", "Qatar"],
 ];
 
 export default function RegisterPage() {
   const router = useRouter();
+  const { lang } = useLang();
+  const en = lang === "en";
   const supabase = useMemo(() => createClient(), []);
   const submitting = useRef(false);
   const [fullName, setFullName] = useState("");
@@ -83,67 +87,53 @@ export default function RegisterPage() {
   }
 
   return (
-    <main dir="rtl" style={{ minHeight: "100dvh", background: "#f3f7f5", display: "flex", alignItems: "center", justifyContent: "center", padding: "20px 14px", fontFamily: "Arial, sans-serif", boxSizing: "border-box" }}>
-      <div style={{ width: "100%", maxWidth: 460, background: "#fff", borderRadius: 24, padding: "28px 22px", boxSizing: "border-box", boxShadow: "0 10px 35px rgba(0,0,0,0.08)" }}>
-        <header style={{ textAlign: "center", marginBottom: 22 }}>
-          <div dir="ltr" style={{ color: GREEN, fontWeight: 800, fontSize: 30, letterSpacing: 1 }}>ZAHLA AI</div>
-          <div style={{ color: GREEN, fontSize: 20, fontWeight: 700, marginTop: 4 }}>زهلة</div>
-          <h1 style={{ margin: "18px 0 8px", fontSize: 27, color: "#111827" }}>أنشئ حسابك</h1>
-          <p style={{ color: "#6b7280", fontSize: 15, lineHeight: 1.7, margin: 0 }}>ابدأ بإدارة متجرك وتسويق منتجاتك بالذكاء الاصطناعي</p>
-        </header>
-        <div style={{ background: "#ecfdf5", border: "1px solid #bbf7d0", borderRadius: 14, padding: 14, marginBottom: 18, color: "#166534" }}>
-          <strong style={{ fontSize: 18 }}>20 نقطة مجانية عند التسجيل</strong>
-          <p style={{ margin: "6px 0 0", fontSize: 13, lineHeight: 1.7 }}>ابدأ تجربتك دون بطاقة بنكية.</p>
+    <AuthShell title={en ? "Create your account" : "أنشئ حسابك"} sub={en ? "Manage your shop and market your products with AI." : "ابدأ بإدارة متجرك وتسويق منتجاتك بالذكاء الاصطناعي"}>
+        <div style={{ background: "var(--z-soft)", border: "1px solid var(--z-line)", borderRadius: 14, padding: 14, marginBottom: 6, color: "var(--z-primary-dark)" }}>
+          <strong style={{ fontSize: 17 }}>{en ? "20 free points on sign-up" : "20 نقطة مجانية عند التسجيل"}</strong>
+          <p style={{ margin: "4px 0 0", fontSize: 13, lineHeight: 1.7 }}>{en ? "Start without a bank card." : "ابدأ تجربتك دون بطاقة بنكية."}</p>
         </div>
         {!done && <form onSubmit={handleRegister}>
           <fieldset disabled={loading} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-            <label htmlFor="fullName" style={labelStyle}>الاسم الكامل</label>
-            <input id="fullName" required maxLength={120} value={fullName} onChange={e => setFullName(e.target.value)} placeholder="أدخل اسمك الكامل" autoComplete="name" style={inputStyle} />
-            <label htmlFor="email" style={labelStyle}>البريد الإلكتروني</label>
-            <input id="email" required type="email" maxLength={254} dir="ltr" value={email} onChange={e => setEmail(e.target.value)} placeholder="example@email.com" autoComplete="email" style={inputStyle} />
-            <label htmlFor="phone" style={labelStyle}>رقم الهاتف</label>
+            <label htmlFor="fullName" style={A.label}>{en ? "Full name" : "الاسم الكامل"}</label>
+            <input id="fullName" required maxLength={120} value={fullName} onChange={e => setFullName(e.target.value)} placeholder={en ? "Your full name" : "أدخل اسمك الكامل"} autoComplete="name" style={A.input} />
+            <label htmlFor="email" style={A.label}>{en ? "Email" : "البريد الإلكتروني"}</label>
+            <input id="email" required type="email" maxLength={254} dir="ltr" value={email} onChange={e => setEmail(e.target.value)} placeholder="example@email.com" autoComplete="email" style={A.input} />
+            <label htmlFor="phone" style={A.label}>{en ? "Phone number" : "رقم الهاتف"}</label>
             <div dir="ltr" style={{ display: "flex", gap: 8 }}>
-              <select aria-label="مفتاح الدولة" value={country} onChange={e => setCountry(e.target.value)} style={{ ...inputStyle, width: 110, padding: "12px 6px", flexShrink: 0 }}>
-                {countries.map(([code, label]) => <option key={code} value={code}>{code} {label}</option>)}
+              <select aria-label={en ? "Country code" : "مفتاح الدولة"} value={country} onChange={e => setCountry(e.target.value)} style={{ ...A.input, width: 120, padding: "12px 6px", flexShrink: 0 }}>
+                {countries.map(([code, label, labelEn]) => <option key={code} value={code}>{code} {en ? labelEn : label}</option>)}
               </select>
-              <input id="phone" required type="tel" inputMode="tel" autoComplete="tel-national" maxLength={18} value={phone} onChange={e => setPhone(e.target.value.replace(/[٠-٩]/g, c => String(c.charCodeAt(0) - 1632)).replace(/[۰-۹]/g, c => String(c.charCodeAt(0) - 1776)))} placeholder="50 123 4567" style={{ ...inputStyle, minWidth: 0, flex: 1 }} />
+              <input id="phone" required type="tel" inputMode="tel" autoComplete="tel-national" maxLength={18} value={phone} onChange={e => setPhone(e.target.value.replace(/[٠-٩]/g, c => String(c.charCodeAt(0) - 1632)).replace(/[۰-۹]/g, c => String(c.charCodeAt(0) - 1776)))} placeholder="50 123 4567" style={{ ...A.input, minWidth: 0, flex: 1 }} />
             </div>
-            <p style={hintStyle}>رقم للتواصل حاليًا. التحقق برسالة SMS غير مفعل بعد.</p>
-            <label htmlFor="password" style={labelStyle}>كلمة المرور</label>
-            <PasswordField id="password" value={password} setValue={setPassword} visible={showPassword} toggle={() => setShowPassword(v => !v)} placeholder="8 أحرف على الأقل" />
-            {password && <div style={{ display: "flex", gap: 4, marginTop: 8 }} aria-label="مؤشر قوة تقريبي لكلمة المرور">
+            <p style={A.hint}>{en ? "Contact number for now. SMS verification is not enabled yet." : "رقم للتواصل حاليًا. التحقق برسالة SMS غير مفعل بعد."}</p>
+            <label htmlFor="password" style={A.label}>{en ? "Password" : "كلمة المرور"}</label>
+            <PasswordField id="password" en={en} value={password} setValue={setPassword} visible={showPassword} toggle={() => setShowPassword(v => !v)} placeholder={en ? "At least 8 characters" : "8 أحرف على الأقل"} />
+            {password && <div style={{ display: "flex", gap: 4, marginTop: 8 }} aria-label={en ? "Approximate password strength" : "مؤشر قوة تقريبي لكلمة المرور"}>
               {[1,2,3,4].map(n => <span key={n} style={{ flex: 1, height: 4, borderRadius: 4, background: n <= strength ? (strength < 2 ? "#dc2626" : strength < 3 ? "#d97706" : GREEN) : "#e5e7eb" }} />)}
             </div>}
-            <p style={hintStyle}>8 أحرف على الأقل، تشمل أحرفًا وأرقامًا. يفضل 12 حرفًا أو أكثر.</p>
-            <label htmlFor="confirmPassword" style={labelStyle}>تأكيد كلمة المرور</label>
-            <PasswordField id="confirmPassword" value={confirmPassword} setValue={setConfirmPassword} visible={showConfirm} toggle={() => setShowConfirm(v => !v)} placeholder="أعد كتابة كلمة المرور" />
-            <label style={{ display: "flex", alignItems: "flex-start", gap: 10, marginTop: 18, fontSize: 14, color: "#4b5563", lineHeight: 1.7 }}>
-              <input type="checkbox" required checked={accepted} onChange={e => setAccepted(e.target.checked)} style={{ marginTop: 5, width: 18, height: 18, flexShrink: 0, accentColor: GREEN }} />
-              <span>أوافق على شروط الاستخدام وسياسة الخصوصية وسياسة المحتوى والاستخدام بالذكاء الاصطناعي.</span>
+            <p style={A.hint}>{en ? "At least 8 characters with letters and numbers. 12 or more is better." : "8 أحرف على الأقل، تشمل أحرفًا وأرقامًا. يفضل 12 حرفًا أو أكثر."}</p>
+            <label htmlFor="confirmPassword" style={A.label}>{en ? "Confirm password" : "تأكيد كلمة المرور"}</label>
+            <PasswordField id="confirmPassword" en={en} value={confirmPassword} setValue={setConfirmPassword} visible={showConfirm} toggle={() => setShowConfirm(v => !v)} placeholder={en ? "Re-enter the password" : "أعد كتابة كلمة المرور"} />
+            <label style={{ display: "flex", alignItems: "flex-start", gap: 10, marginTop: 18, fontSize: 14, color: "var(--z-muted)", lineHeight: 1.7 }}>
+              <input type="checkbox" required checked={accepted} onChange={e => setAccepted(e.target.checked)} style={{ marginTop: 5, width: 18, height: 18, flexShrink: 0, accentColor: "#0E5A3F" }} />
+              <span>{en ? "I accept the terms of use, privacy policy, content policy and AI usage policy." : "أوافق على شروط الاستخدام وسياسة الخصوصية وسياسة المحتوى والاستخدام بالذكاء الاصطناعي."}</span>
             </label>
-            <button type="submit" disabled={loading} style={{ ...buttonStyle, background: loading ? "#9ca3af" : GREEN }}>{loading ? "جاري إنشاء الحساب..." : "إنشاء حساب مجاني"}</button>
+            <button type="submit" disabled={loading} style={{ ...A.submit, marginTop: 20, background: loading ? "#9ca3af" : GREEN }}>{loading ? (en ? "Creating account..." : "جاري إنشاء الحساب...") : (en ? "Create free account" : "إنشاء حساب مجاني")}</button>
           </fieldset>
         </form>}
-        {error && <div role="alert" style={{ ...noticeStyle, background: "#fef2f2", color: "#b91c1c" }}>{error}</div>}
-        {message && <div role="status" style={{ ...noticeStyle, background: "#ecfdf5", color: "#047857" }}>{message}</div>}
-        <div style={{ textAlign: "center", marginTop: 22, color: "#6b7280", fontSize: 14 }}>
-          {done ? "بعد تأكيد البريد" : "لديك حساب بالفعل؟"}
-          <button type="button" onClick={() => router.push("/login")} style={{ border: 0, background: "none", color: "#15803d", fontWeight: 700, cursor: "pointer", marginRight: 6, padding: 8 }}>تسجيل الدخول</button>
+        {error && <div role="alert" style={{ ...A.error, marginTop: 16 }}>{authTr(error, lang)}</div>}
+        {message && <div role="status" style={{ ...A.ok, marginTop: 16 }}>{authTr(message, lang)}</div>}
+        <div style={{ textAlign: "center", marginTop: 20, color: "var(--z-muted)", fontSize: 14 }}>
+          {done ? (en ? "After confirming your email" : "بعد تأكيد البريد") : (en ? "Already have an account?" : "لديك حساب بالفعل؟")}
+          <button type="button" onClick={() => router.push("/login")} style={{ border: 0, background: "none", color: "var(--z-primary)", fontWeight: 700, cursor: "pointer", padding: 8, font: "inherit", fontWeight: 700 }}>{en ? "Sign in" : "تسجيل الدخول"}</button>
         </div>
-      </div>
-    </main>
+    </AuthShell>
   );
 }
 
-function PasswordField({ id, value, setValue, visible, toggle, placeholder }) {
+function PasswordField({ id, value, setValue, visible, toggle, placeholder, en }) {
   return <div style={{ position: "relative" }}>
-    <input id={id} required type={visible ? "text" : "password"} value={value} onChange={e => setValue(e.target.value)} placeholder={placeholder} autoComplete="new-password" style={{ ...inputStyle, paddingLeft: 65 }} />
-    <button type="button" aria-label={visible ? "إخفاء كلمة المرور" : "إظهار كلمة المرور"} aria-pressed={visible} onClick={toggle} style={{ position: "absolute", left: 8, top: 0, bottom: 0, border: 0, background: "transparent", color: "#15803d", fontWeight: 700, cursor: "pointer" }}>{visible ? "إخفاء" : "إظهار"}</button>
+    <input id={id} dir="ltr" required type={visible ? "text" : "password"} value={value} onChange={e => setValue(e.target.value)} placeholder={placeholder} autoComplete="new-password" style={{ ...A.input, paddingInlineEnd: 76 }} />
+    <button type="button" aria-label={visible ? (en ? "Hide password" : "إخفاء كلمة المرور") : (en ? "Show password" : "إظهار كلمة المرور")} aria-pressed={visible} onClick={toggle} style={A.reveal}>{visible ? (en ? "Hide" : "إخفاء") : (en ? "Show" : "إظهار")}</button>
   </div>;
 }
-
-const labelStyle = { display: "block", marginBottom: 8, marginTop: 16, color: "#374151", fontSize: 14, fontWeight: 700 };
-const inputStyle = { width: "100%", boxSizing: "border-box", padding: 14, border: "1px solid #d1d5db", borderRadius: 12, fontSize: 16, background: "#fff", color: "#111827" };
-const hintStyle = { color: "#6b7280", fontSize: 12, lineHeight: 1.6, margin: "6px 0 0" };
-const buttonStyle = { width: "100%", marginTop: 22, padding: 15, border: 0, borderRadius: 14, color: "#fff", fontSize: 17, fontWeight: 700, cursor: "pointer" };
-const noticeStyle = { marginTop: 18, padding: 12, borderRadius: 12, fontSize: 14, lineHeight: 1.7 };

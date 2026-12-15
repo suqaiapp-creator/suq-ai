@@ -101,7 +101,11 @@ function Library() {
           <Icon name="search" size={18} style={{ position: "absolute", top: 15, insetInlineStart: 14, color: "var(--z-muted)" }} />
           <input className="z-input" style={{ paddingInlineStart: 40 }} value={q} onChange={(e) => setQ(e.target.value)} placeholder={t.search} aria-label={t.search} />
         </div>
-        <input className="z-input" type="date" aria-label={t.date} value={day} onChange={(e) => setDay(e.target.value)} style={{ width: 150, flexShrink: 0 }} />
+        <label className="z-input" style={{ width: 150, flexShrink: 0, position: "relative", display: "flex", alignItems: "center", gap: 8, cursor: "pointer", color: day ? "var(--z-ink)" : "var(--z-muted)", overflow: "hidden" }}>
+          <Icon name="calendar" size={18} style={{ color: "var(--z-muted)" }} />
+          <span style={{ fontSize: 14, fontWeight: 600, whiteSpace: "nowrap" }}>{day ? new Date(day + "T00:00:00").toLocaleDateString(lang === "en" ? "en-GB" : "ar-AE", { day: "numeric", month: "short" }) : t.date}</span>
+          <input type="date" aria-label={t.date} value={day} onChange={(e) => setDay(e.target.value)} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", opacity: 0, cursor: "pointer", fontSize: 16 }} />
+        </label>
       </div>
       <div className="z-scroll-x" style={{ marginTop: 10 }}>
         {[["all", t.all], ["images", t.img], ["videos", t.vid], ["marketing", t.mkt]].map(([id, l]) => <button key={id} type="button" className="z-chip" aria-pressed={f === id} onClick={() => setF(id)}>{l}<span style={{ opacity: .75 }}>{counts[id]}</span></button>)}
