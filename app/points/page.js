@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Icon from "../../components/Icon";
 import { createClient } from "../../lib/supabase/client";
 
 const supabase = createClient();
@@ -200,7 +201,7 @@ export default function PointsPage() {
             {/* Balance hero */}
             <section className="balanceHero">
               <div className="balanceMain">
-                <div className="balanceIcon">✦</div>
+                <div className="balanceIcon"><Icon name="bolt" size={26} /></div>
 
                 <div>
                   <span>رصيدك الحالي</span>
@@ -248,7 +249,7 @@ export default function PointsPage() {
               </div>
 
               <div className="statCard">
-                <div className="statIcon operations">⚡</div>
+                <div className="statIcon operations"><Icon name="bolt" size={22} /></div>
                 <div>
                   <span>عدد الحركات</span>
                   <strong>
@@ -259,7 +260,7 @@ export default function PointsPage() {
               </div>
 
               <div className="statCard">
-                <div className="statIcon account">✓</div>
+                <div className="statIcon account"><Icon name="check" size={22} /></div>
                 <div>
                   <span>رصيد البداية</span>
                   <strong>20</strong>
@@ -271,7 +272,7 @@ export default function PointsPage() {
 
             {/* Welcome bonus */}
             <section className="welcomeCard">
-              <div className="welcomeIcon">🎁</div>
+              <div className="welcomeIcon"><Icon name="spark" size={26} /></div>
 
               <div className="welcomeText">
                 <strong>رصيد البداية</strong>
@@ -290,7 +291,7 @@ export default function PointsPage() {
                 }
               >
                 {hasWelcomeBonus
-                  ? "تمت الإضافة ✓"
+                  ? "تمت الإضافة "
                   : "لم تتم الإضافة"}
               </div>
             </section>
@@ -320,7 +321,7 @@ export default function PointsPage() {
                     >
                       <div className="operationTop">
                         <div className="operationSymbol">
-                          ⚡
+                          
                         </div>
 
                         <span className="activeBadge">
@@ -498,7 +499,7 @@ export default function PointsPage() {
             <section className="rulesCard">
 
               <div className="rulesTitle">
-                <span>🔒</span>
+                <span></span>
 
                 <div>
                   <h2>نظام النقاط محمي</h2>

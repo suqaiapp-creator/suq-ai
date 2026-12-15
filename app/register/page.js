@@ -92,7 +92,7 @@ export default function RegisterPage() {
           <p style={{ color: "#6b7280", fontSize: 15, lineHeight: 1.7, margin: 0 }}>ابدأ بإدارة متجرك وتسويق منتجاتك بالذكاء الاصطناعي</p>
         </header>
         <div style={{ background: "#ecfdf5", border: "1px solid #bbf7d0", borderRadius: 14, padding: 14, marginBottom: 18, color: "#166534" }}>
-          <strong style={{ fontSize: 18 }}>🎁 20 نقطة مجانية عند التسجيل</strong>
+          <strong style={{ fontSize: 18 }}>20 نقطة مجانية عند التسجيل</strong>
           <p style={{ margin: "6px 0 0", fontSize: 13, lineHeight: 1.7 }}>ابدأ تجربتك دون بطاقة بنكية.</p>
         </div>
         {!done && <form onSubmit={handleRegister}>

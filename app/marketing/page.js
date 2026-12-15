@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Glyph from "../../components/Glyph";
+import PaidGate from "../../components/PaidGate";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "../../lib/supabase/client";
 
-export default function MarketingCenterPage() {
+function MarketingCenterPage() {
   const router = useRouter();
   const supabase = createClient();
 
@@ -319,7 +321,7 @@ export default function MarketingCenterPage() {
                 fontWeight: 900,
               }}
             >
-              🚀 مركز التسويق
+              مركز التسويق
             </h1>
 
             <p
@@ -354,7 +356,7 @@ export default function MarketingCenterPage() {
                 border: "1px solid #d9e1dc",
               }}
             >
-              📦 المنتجات
+              المنتجات
             </Link>
 
             <Link
@@ -513,25 +515,25 @@ export default function MarketingCenterPage() {
             <FilterButton
               active={filter === "ready"}
               onClick={() => setFilter("ready")}
-              text={`🟢 جاهز (${stats.ready})`}
+              text={`جاهز (${stats.ready})`}
             />
 
             <FilterButton
               active={filter === "not_ready"}
               onClick={() => setFilter("not_ready")}
-              text={`📝 يحتاج محتوى (${stats.notReady})`}
+              text={`يحتاج محتوى (${stats.notReady})`}
             />
 
             <FilterButton
               active={filter === "review"}
               onClick={() => setFilter("review")}
-              text={`🟡 مراجعة (${stats.review})`}
+              text={`مراجعة (${stats.review})`}
             />
 
             <FilterButton
               active={filter === "locked"}
               onClick={() => setFilter("locked")}
-              text={`🔒 مقفل (${stats.locked})`}
+              text={`مقفل (${stats.locked})`}
             />
           </div>
         </div>
@@ -564,22 +566,22 @@ export default function MarketingCenterPage() {
             }}
           >
             <StatusBadge
-              text="🟢 جاهز للتسويق"
+              text="جاهز للتسويق"
               type="clear"
             />
 
             <StatusBadge
-              text="🟡 يحتاج تأكيد المسؤولية"
+              text="يحتاج تأكيد المسؤولية"
               type="review"
             />
 
             <StatusBadge
-              text="📝 لم يتم إنشاء المحتوى"
+              text="لم يتم إنشاء المحتوى"
               type="neutral"
             />
 
             <StatusBadge
-              text="🔒 مقفل"
+              text="مقفل"
               type="locked"
             />
           </div>
@@ -604,7 +606,7 @@ export default function MarketingCenterPage() {
                 marginBottom: 10,
               }}
             >
-              🔎
+              
             </div>
 
             <h2
@@ -715,7 +717,7 @@ function MarketingProductCard({
               fontSize: 55,
             }}
           >
-            📦
+            
           </div>
         )}
 
@@ -728,12 +730,12 @@ function MarketingProductCard({
         >
           {locked ? (
             <StatusBadge
-              text="🔒 مقفل"
+              text="مقفل"
               type="locked"
             />
           ) : unclear ? (
             <StatusBadge
-              text="🟡 يحتاج تأكيد"
+              text="يحتاج تأكيد"
               type="review"
             />
           ) : hasMarketing ? (
@@ -743,7 +745,7 @@ function MarketingProductCard({
             />
           ) : (
             <StatusBadge
-              text="📝 يحتاج محتوى"
+              text="يحتاج محتوى"
               type="neutral"
             />
           )}
@@ -836,7 +838,7 @@ function MarketingProductCard({
           >
             {hasMarketing
               ? marketingStatus.text
-              : "📝 لم يتم إنشاء المحتوى بعد"}
+              : "لم يتم إنشاء المحتوى بعد"}
           </div>
         </div>
 
@@ -891,7 +893,7 @@ function MarketingProductCard({
               lineHeight: 1.7,
             }}
           >
-            🔒 لا يمكن إنشاء أو استخدام المحتوى التسويقي لهذا المنتج حتى تتم مراجعته.
+            لا يمكن إنشاء أو استخدام المحتوى التسويقي لهذا المنتج حتى تتم مراجعته.
 
             {product.safety_reason && (
               <>
@@ -917,7 +919,7 @@ function MarketingProductCard({
               lineHeight: 1.7,
             }}
           >
-            ⚠️ المنتج يحتاج تأكيد مسؤولية التاجر قبل إنشاء المحتوى.
+            المنتج يحتاج تأكيد مسؤولية التاجر قبل إنشاء المحتوى.
           </div>
         )}
 
@@ -944,8 +946,8 @@ function MarketingProductCard({
               }}
             >
               {hasMarketing
-                ? "📣 فتح التسويق"
-                : "🚀 إنشاء التسويق"}
+                ? "فتح التسويق"
+                : "إنشاء التسويق"}
             </Link>
           ) : (
             <div
@@ -959,7 +961,7 @@ function MarketingProductCard({
                 fontWeight: 800,
               }}
             >
-              🔒 التسويق مقفل
+              التسويق مقفل
             </div>
           )}
 
@@ -976,7 +978,7 @@ function MarketingProductCard({
               fontWeight: 800,
             }}
           >
-            🧠 الذكاء
+            الذكاء
           </Link>
 
           <Link
@@ -992,7 +994,7 @@ function MarketingProductCard({
               fontWeight: 800,
             }}
           >
-            ✏️ تعديل
+            تعديل
           </Link>
 
           {!locked && (
@@ -1009,7 +1011,7 @@ function MarketingProductCard({
                 fontWeight: 800,
               }}
             >
-              🎬 فيديو
+              فيديو
             </Link>
           )}
 
@@ -1028,7 +1030,7 @@ function MarketingProductCard({
                 gridColumn: "1 / -1",
               }}
             >
-              🎨 تصميم
+              تصميم
             </Link>
           )}
         </div>
@@ -1041,7 +1043,7 @@ function getMarketingStatus(marketing) {
   if (!marketing) {
     return {
       type: "neutral",
-      text: "📝 يحتاج محتوى",
+      text: "يحتاج محتوى",
     };
   }
 
@@ -1055,7 +1057,7 @@ function getMarketingStatus(marketing) {
   ) {
     return {
       type: "clear",
-      text: "🟢 مكتمل",
+      text: "مكتمل",
     };
   }
 
@@ -1076,13 +1078,13 @@ function getMarketingStatus(marketing) {
   ) {
     return {
       type: "locked",
-      text: "❌ فشل",
+      text: "فشل",
     };
   }
 
   return {
     type: "neutral",
-    text: `ℹ️ ${marketing.status || "موجود"}`,
+    text: `ℹ${marketing.status || "موجود"}`,
   };
 }
 
@@ -1186,7 +1188,7 @@ function StatCard({
           marginBottom: 7,
         }}
       >
-        {icon}
+        <Glyph value={icon} />
       </div>
 
       <div
@@ -1241,7 +1243,7 @@ function MiniStat({
           fontSize: 18,
         }}
       >
-        {icon}
+        <Glyph value={icon} />
       </div>
 
       <div>
@@ -1370,7 +1372,7 @@ function EmptyProducts() {
           marginBottom: 12,
         }}
       >
-        📦
+        
       </div>
 
       <h2
@@ -1402,8 +1404,16 @@ function EmptyProducts() {
           fontWeight: 900,
         }}
       >
-        ➕ إضافة منتج
+        إضافة منتج
       </Link>
     </div>
+  );
+}
+
+export default function Page() {
+  return (
+    <PaidGate>
+      <MarketingCenterPage />
+    </PaidGate>
   );
 }

@@ -6,6 +6,7 @@ import {
   useMemo,
   useState,
 } from "react";
+import Glyph from "../../components/Glyph";
 import Link from "next/link";
 import { createClient } from "../../lib/supabase/client";
 import {
@@ -366,6 +367,8 @@ function DesignsPageContent() {
     useState(false);
 
   const [search, setSearch] = useState("");
+  const [paidAi, setPaidAi] = useState(false);
+  useEffect(() => { fetch("/api/capabilities", { cache: "no-store" }).then((r) => r.json()).then((c) => setPaidAi(!!c.paid_ai)).catch(() => {}); }, []);
   const [designFilter, setDesignFilter] =
     useState("all");
 
@@ -723,7 +726,7 @@ function DesignsPageContent() {
 
     if (selectedProductLocked) {
       setError(
-        "🔒 هذا المنتج مقفل ولا يمكن استخدامه في التصميم حالياً."
+        "هذا المنتج مقفل ولا يمكن استخدامه في التصميم حالياً."
       );
       return;
     }
@@ -744,7 +747,7 @@ function DesignsPageContent() {
 
       if (!accepted) {
         setError(
-          "⚠️ هذا المنتج يحتاج تأكيد مسؤولية المنتج قبل إنشاء التصميم."
+          "هذا المنتج يحتاج تأكيد مسؤولية المنتج قبل إنشاء التصميم."
         );
 
         return;
@@ -837,7 +840,7 @@ function DesignsPageContent() {
           );
 
           setError(
-            "⚠️ يجب تأكيد مسؤولية المنتج قبل إنشاء التصميم."
+            "يجب تأكيد مسؤولية المنتج قبل إنشاء التصميم."
           );
         } else {
           setError(
@@ -964,7 +967,7 @@ function DesignsPageContent() {
                 fontWeight: 900,
               }}
             >
-              🎨 مركز التصاميم
+              مركز التصاميم
             </h1>
 
             <p
@@ -994,7 +997,7 @@ function DesignsPageContent() {
               cursor: "pointer",
             }}
           >
-            📦 المنتجات
+            المنتجات
           </button>
         </header>
 
@@ -1108,7 +1111,7 @@ function DesignsPageContent() {
                   fontSize: 19,
                 }}
               >
-                🗂️ تصاميم المحل
+                تصاميم المحل
               </h2>
 
               <p
@@ -1126,16 +1129,7 @@ function DesignsPageContent() {
 
             <button
               type="button"
-              onClick={() =>
-                document
-                  .getElementById(
-                    "design-generator"
-                  )
-                  ?.scrollIntoView({
-                    behavior: "smooth",
-                    block: "start",
-                  })
-              }
+              onClick={() => { window.location.href = "/create"; }}
               style={{
                 border: 0,
                 background:
@@ -1148,7 +1142,7 @@ function DesignsPageContent() {
                 cursor: "pointer",
               }}
             >
-              ➕ إنشاء تصميم
+              إنشاء تصميم
             </button>
           </div>
 
@@ -1261,7 +1255,7 @@ function DesignsPageContent() {
                   marginBottom: 10,
                 }}
               >
-                🎨
+                
               </div>
 
               <h2
@@ -1334,6 +1328,7 @@ function DesignsPageContent() {
           )}
         </section>
 
+        {paidAi && (
         <section
           id="design-generator"
           style={{
@@ -1351,7 +1346,7 @@ function DesignsPageContent() {
                 fontSize: 23,
               }}
             >
-              🚀 إنشاء تصميم جديد
+              إنشاء تصميم جديد
             </h2>
 
             <p
@@ -1520,7 +1515,7 @@ function DesignsPageContent() {
                             fontSize: 28,
                           }}
                         >
-                          📦
+                          
                         </span>
                       )}
                     </div>
@@ -1571,7 +1566,7 @@ function DesignsPageContent() {
                             }
                           >
                             {
-                              status.icon
+                              <Glyph value={status.icon} />
                             }{" "}
                             {
                               status.text
@@ -1717,7 +1712,7 @@ function DesignsPageContent() {
                               )
                             }
                             icon={
-                              template.icon
+                              <Glyph value={template.icon} />
                             }
                             title={
                               template.title
@@ -1842,7 +1837,7 @@ function DesignsPageContent() {
                             }}
                           >
                             {
-                              style.icon
+                              <Glyph value={style.icon} />
                             }{" "}
                             {
                               style.title
@@ -1973,7 +1968,7 @@ function DesignsPageContent() {
                             )
                           }
                           icon={
-                            format.icon
+                            <Glyph value={format.icon} />
                           }
                           title={
                             format.title
@@ -2015,7 +2010,7 @@ function DesignsPageContent() {
                         background="#fef3c7"
                         color="#92400e"
                       >
-                        🟡
+                        
                       </IconBox>
 
                       <div
@@ -2073,11 +2068,11 @@ function DesignsPageContent() {
                           >
                             {saving
                               ? "جاري الحفظ..."
-                              : "☑️ أؤكد المسؤولية ويمكنني المتابعة"}
+                              : "أؤكد المسؤولية ويمكنني المتابعة"}
                           </button>
                         ) : (
                           <StatusBadge type="ready">
-                            ✓ تم تأكيد المسؤولية
+                            تم تأكيد المسؤولية
                           </StatusBadge>
                         )}
                       </div>
@@ -2123,7 +2118,7 @@ function DesignsPageContent() {
               >
                 {saving
                   ? "جاري تجهيز التصميم..."
-                  : "🎨 إنشاء التصميم"}
+                  : "إنشاء التصميم"}
               </button>
 
               {selectedProduct && (
@@ -2191,7 +2186,7 @@ function DesignsPageContent() {
                       fontSize: 17,
                     }}
                   >
-                    🏪 هوية المحل
+                    هوية المحل
                   </span>
 
                   <span>
@@ -2262,42 +2257,42 @@ function DesignsPageContent() {
                       >
                         {shop.phone && (
                           <div>
-                            ☎️{" "}
+                            {" "}
                             {shop.phone}
                           </div>
                         )}
 
                         {shop.whatsapp && (
                           <div>
-                            💬{" "}
+                            {" "}
                             {shop.whatsapp}
                           </div>
                         )}
 
                         {shop.instagram && (
                           <div>
-                            📸{" "}
+                            {" "}
                             {shop.instagram}
                           </div>
                         )}
 
                         {shop.tiktok && (
                           <div>
-                            🎵{" "}
+                            {" "}
                             {shop.tiktok}
                           </div>
                         )}
 
                         {shop.snapchat && (
                           <div>
-                            👻{" "}
+                            {" "}
                             {shop.snapchat}
                           </div>
                         )}
 
                         {shop.website && (
                           <div>
-                            🌐{" "}
+                            {" "}
                             {shop.website}
                           </div>
                         )}
@@ -2325,7 +2320,7 @@ function DesignsPageContent() {
                     fontSize: 17,
                   }}
                 >
-                  🛡️ قواعد التصميم
+                  قواعد التصميم
                 </h3>
 
                 <div
@@ -2340,29 +2335,30 @@ function DesignsPageContent() {
                   }}
                 >
                   <div>
-                    ✓ المنتج هو محور الإعلان
+                    المنتج هو محور الإعلان
                   </div>
 
                   <div>
-                    ✓ الحفاظ على هوية المنتج الأصلية
+                    الحفاظ على هوية المنتج الأصلية
                   </div>
 
                   <div>
-                    ✓ عدم اختراع معلومات عن المنتج
+                    عدم اختراع معلومات عن المنتج
                   </div>
 
                   <div>
-                    ✓ استخدام هوية المحل
+                    استخدام هوية المحل
                   </div>
 
                   <div>
-                    ✓ التصميم موجه للإعلان والنشر
+                    التصميم موجه للإعلان والنشر
                   </div>
                 </div>
               </div>
             </aside>
           </div>
         </section>
+        )}
       </div>
 
       <style jsx>{`
@@ -2498,7 +2494,7 @@ function DesignCard({
         >
           {design.status ===
           "failed"
-            ? "❌ تعذر إنشاء التصميم"
+            ? "تعذر إنشاء التصميم"
             : "⏳ جاري تجهيز التصميم..."}
         </div>
       )}
@@ -2552,7 +2548,7 @@ function DesignCard({
           <StatusBadge
             type={status.type}
           >
-            {status.icon}{" "}
+            <Glyph value={status.icon} /> 
             {status.text}
           </StatusBadge>
         </div>
@@ -2603,7 +2599,7 @@ function DesignCard({
             cursor: "pointer",
           }}
         >
-          👁️ عرض التصميم
+          عرض التصميم
         </button>
 
         {design.status ===
@@ -2634,7 +2630,7 @@ function DesignCard({
                 fontSize: 13,
               }}
             >
-              ⬇️ تحميل التصميم
+              تحميل التصميم
             </a>
           )}
       </div>
@@ -2697,7 +2693,7 @@ function StatCard({
           marginBottom: 7,
         }}
       >
-        {icon}
+        <Glyph value={icon} />
       </div>
 
       <div
@@ -2789,7 +2785,7 @@ function ModeButton({
       }}
     >
       <IconBox size={46}>
-        {icon}
+        <Glyph value={icon} />
       </IconBox>
 
       <div
@@ -2861,7 +2857,7 @@ function ChoiceButton({
             : "#f5f7f6"
         }
       >
-        {icon}
+        <Glyph value={icon} />
       </IconBox>
 
       <div

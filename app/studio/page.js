@@ -9,6 +9,8 @@ import { drawAdFrame, recordAdVideo, VIDEO_SECONDS } from "../../lib/studio/vide
 import { drawScene } from "../../lib/studio/scene/draw";
 import { createAudioContext } from "../../lib/studio/scene/audio";
 import VoicePanel from "./VoicePanel";
+import Icon from "../../components/Icon";
+import Stepper from "../../components/Stepper";
 import TemplateStudio from "./TemplateStudio";
 import { exportSceneVideo } from "../../lib/studio/scene/export";
 import { runQualityGate } from "../../lib/studio/qa/gate";
@@ -24,10 +26,10 @@ const T = {
     sub: "صورة وفيديو احترافيين بدون تكلفة ذكاء اصطناعي ومن غير خصم نقاط.",
     loading: "جاري التحميل...", loadErr: "تعذر تحميل المنتجات", noProducts: "ما عندك منتجات.", addProduct: "أضف منتج",
     s1: "1. المنتج", tip: "أفضل نتيجة: صورة واضحة للمنتج بإضاءة جيدة (الخلفية تُزال تلقائياً).",
-    s2: "2. المقاس والشكل", f11: "مربع 1:1", f45: "بوست 4:5", f916: "ستوري 9:16", auto: "تلقائي ✨", hero: "بطل المنتج", behind: "عنوان خلف المنتج", split: "جانبي", reroll: "🎲 تصميم آخر", dur: "مدة الفيديو", sec: "ث",
-    autoNote: "التلقائي يختار الألوان والبيئة والتكوين الأنسب لفئة المنتج ولونه، وكل ضغطة تعطيك تصميماً مختلفاً.",
+    s2: "2. المقاس والشكل", f11: "مربع 1:1", f45: "بوست 4:5", f916: "ستوري 9:16", auto: "تلقائي", hero: "بطل المنتج", behind: "عنوان خلف المنتج", split: "جانبي", reroll: "تصميم آخر", dur: "مدة الفيديو", sec: "ث",
+    autoNote: "التلقائييختار الألوان والبيئة والتكوين الأنسب لفئة المنتج ولونه، وكل ضغطة تعطيك تصميماً مختلفاً.",
     contactTitle: "بيانات التواصل في الإعلان", cWhatsapp: "واتساب", cInstagram: "انستقرام", cLocation: "الموقع", cWebsite: "الموقع الإلكتروني",
-    respTitle: "تأكيد المسؤولية", respText: "بعض معلومات المنتج غير مكتملة أو لم يتم التحقق منها بشكل كافٍ. يمكنك المتابعة بعد تأكيد مسؤوليتك عن صحة معلومات المنتج ومشروعيته.", respBtn: "☑️ أؤكد المسؤولية ويمكنني المتابعة", respOk: "✓ تم تأكيد المسؤولية، أعد إنشاء الصورة.", respBusy: "جاري الحفظ...",
+    respTitle: "تأكيد المسؤولية", respText: "بعض معلومات المنتج غير مكتملة أو لم يتم التحقق منها بشكل كافٍ. يمكنك المتابعة بعد تأكيد مسؤوليتك عن صحة معلومات المنتج ومشروعيته.", respBtn: "أؤكد المسؤولية ويمكنني المتابعة", respOk: "تم تأكيد المسؤولية، أعد إنشاء الصورة.", respBusy: "جاري الحفظ...",
     s3: "3. النصوص (اختياري، نكمّلها تلقائياً من بيانات المنتج)",
     ph: { title: "العنوان", subtitle: "وصف قصير", f1: "ميزة 1", f2: "ميزة 2", f3: "ميزة 3", discount: "الخصم (خصم 20% · وفر 50 د.إ · توصيل مجاني · 1+1)", oldPrice: "السعر قبل الخصم (اختياري)", cta: "نص الزر (اطلبه الحين)", location: "الموقع (مثال: دبي، الإمارات)" },
     shopNote: "الشعار والواتساب والانستقرام تُؤخذ من بيانات المحل.",
@@ -43,10 +45,10 @@ const T = {
     sub: "Professional image and video ads with no AI cost and no points deducted.",
     loading: "Loading...", loadErr: "Could not load products", noProducts: "You have no products.", addProduct: "Add a product",
     s1: "1. Product", tip: "Best results: a clear product photo with good lighting (the background is removed automatically).",
-    s2: "2. Size & style", f11: "Square 1:1", f45: "Post 4:5", f916: "Story 9:16", auto: "Auto ✨", hero: "Hero", behind: "Title behind", split: "Side by side", reroll: "🎲 Another design", dur: "Video length", sec: "s",
-    autoNote: "Auto picks the colors, environment and layout that best fit the product, and every tap gives a different design.",
+    s2: "2. Size & style", f11: "Square 1:1", f45: "Post 4:5", f916: "Story 9:16", auto: "Auto", hero: "Hero", behind: "Title behind", split: "Side by side", reroll: "Another design", dur: "Video length", sec: "s",
+    autoNote: "Autopicks the colors, environment and layout that best fit the product, and every tap gives a different design.",
     contactTitle: "Contact details on the ad", cWhatsapp: "WhatsApp", cInstagram: "Instagram", cLocation: "Location", cWebsite: "Website",
-    respTitle: "Responsibility confirmation", respText: "Some product information is incomplete or not fully verified. You can continue after confirming you are responsible for the accuracy and legality of the product information.", respBtn: "☑️ I confirm responsibility and want to continue", respOk: "✓ Responsibility confirmed. Create the image again.", respBusy: "Saving...",
+    respTitle: "Responsibility confirmation", respText: "Some product information is incomplete or not fully verified. You can continue after confirming you are responsible for the accuracy and legality of the product information.", respBtn: "I confirm responsibility and want to continue", respOk: "Responsibility confirmed. Create the image again.", respBusy: "Saving...",
     s3: "3. Text (optional — auto-filled from the product)",
     ph: { title: "Headline", subtitle: "Short description", f1: "Feature 1", f2: "Feature 2", f3: "Feature 3", discount: "Discount (20% OFF · Save AED 50 · Free delivery · 1+1)", oldPrice: "Price before discount (optional)", cta: "Button text (Order now)", location: "Location (e.g. Dubai, UAE)" },
     shopNote: "Logo, WhatsApp and Instagram come from your shop details.",
@@ -146,6 +148,10 @@ export default function StudioPage() {
   const [mode, setMode] = useState("classic"); // classic = الاستوديو الحالي (للتجار) | studio = المتكامل التجريبي (سوبر أدمن فقط)
   const [isLab, setIsLab] = useState(false);
   const t = T[lang];
+  const [flow, setFlow] = useState({ type: "image", autogen: false, fromCreate: false });
+  const [showVideo, setShowVideo] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const autoRan = useRef(false);
 
   useEffect(() => {
     try {
@@ -182,6 +188,23 @@ export default function StudioPage() {
     }
     setLoading(false);
   })(); }, []);
+
+  useEffect(() => {
+    try {
+      const q = new URLSearchParams(window.location.search);
+      const fm = q.get("format"); if (fm && FORMATS[fm]) setFormat(fm);
+      const sc = q.get("scene"); if (sc && SCENE_IDS.includes(sc)) setScene(sc);
+      const ty = q.get("type") === "video" ? "video" : "image";
+      setFlow({ type: ty, autogen: q.get("autogen") === "1", fromCreate: !!q.get("product") });
+      if (ty === "video") setShowVideo(true);
+    } catch {}
+  }, []);
+  // وصول من مسار الإنشاء: نولّد التصميم تلقائياً مرة واحدة
+  useEffect(() => {
+    if (!flow.autogen || autoRan.current || loading || !productId || result || busy) return;
+    autoRan.current = true;
+    generateImage();
+  }, [flow.autogen, loading, productId]);
 
   useEffect(() => () => { if (video?.url) URL.revokeObjectURL(video.url); }, [video]);
 
@@ -394,34 +417,35 @@ export default function StudioPage() {
   }
 
   async function saveImage() {
+    setSaved(true);
     try { await shareOrSave(still3d?.blob || (await (await fetch(result.image_url)).blob()), "suq-ad.png", "image/png"); }
     catch { window.open(result.image_url, "_blank", "noopener"); }
   }
-  const saveVideo = () => video && shareOrSave(video.blob, `suq-ad.${video.mime.includes("mp4") ? "mp4" : "webm"}`, video.mime);
+  const saveVideo = () => video && (setSaved(true), shareOrSave(video.blob, `suq-ad.${video.mime.includes("mp4") ? "mp4" : "webm"}`, video.mime));
 
   if (loading) return <main dir={t.dir} style={S.page}><div style={S.wrap}>{t.loading}</div></main>;
 
   return (
     <main dir={t.dir} lang={lang} style={S.page}><div style={S.wrap}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <Link href="/dashboard" style={{ color: "#0E5A3F", fontWeight: 700, textDecoration: "none", padding: "8px 0" }}>{t.home}</Link>
-        <button onClick={toggleLang} style={{ border: "1px solid #C6D8CA", background: "#fff", color: "#0E5A3F", borderRadius: 10, padding: "8px 14px", fontWeight: 700, minHeight: 40, cursor: "pointer" }}>{t.other}</button>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+        <Link href={flow.fromCreate ? "/create" : "/dashboard"} style={{ color: "var(--z-primary)", fontWeight: 700, textDecoration: "none", padding: "8px 0", display: "inline-flex", alignItems: "center", gap: 6 }}><Icon name={lang === "en" ? "arrowL" : "arrowR"} size={20} />{lang === "en" ? "Back" : "رجوع"}</Link>
+        <button onClick={toggleLang} style={{ border: "1px solid var(--z-line)", background: "#fff", color: "var(--z-primary)", borderRadius: 10, padding: "8px 14px", fontWeight: 700, minHeight: 40, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 6 }}><Icon name="globe" size={18} />{t.other}</button>
       </div>
-      <h1 style={{ fontSize: 22, margin: "8px 0 2px" }}>{t.title}</h1>
-      <p style={{ margin: 0, color: "#56705F", fontSize: 13 }}>{t.sub}</p>
+      <h1 style={{ fontSize: 22, margin: "4px 0 10px", fontWeight: 800 }}>{lang === "en" ? "Customize & preview" : "التخصيص والمعاينة"}</h1>
+      <Stepper steps={lang === "en" ? ["Product", "Type", "Template", "Customize", "Preview", "Save"] : ["المنتج", "النوع", "القالب", "التخصيص", "المعاينة", "الحفظ"]} current={saved ? 5 : result ? 4 : 3} />
 
       {errText && <div style={{ ...S.card, borderColor: "#f5b5b5", color: "#b3261e" }} role="alert">{errText}</div>}
 
       <div style={S.card}>
-        <h2 style={S.h2}>{t.s1}</h2>
-        {products.length === 0 ? <p>{t.noProducts} <Link href="/add-product">{t.addProduct}</Link></p> : (
+        {!flow.fromCreate && <h2 style={S.h2}>{t.s1}</h2>}
+        {flow.fromCreate && product ? <div style={{ fontWeight: 800, fontSize: 16 }}>{product.name}</div> : products.length === 0 ? <p>{t.noProducts} <Link href="/add-product">{t.addProduct}</Link></p> : (
           <select value={productId} onChange={(e) => { setProductId(e.target.value); setNeedResp(false); setRespDone(false); if (error === "badProduct") setError(""); }} style={S.input}>
             {!productId && <option value="">{lang === "en" ? "— Choose a product —" : "— اختر المنتج —"}</option>}
             {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
         )}
         {product?.image_url && <img alt={product.name} src={product.image_url} style={{ width: 96, height: 96, objectFit: "cover", borderRadius: 12, marginTop: 10 }} />}
-        <p style={{ fontSize: 12, color: "#56705F", margin: "8px 0 0" }}>{t.tip}</p>
+        {!flow.fromCreate && <p style={{ fontSize: 12, color: "#56705F", margin: "8px 0 0" }}>{t.tip}</p>}
       </div>
 
       {isLab && <div style={{ ...S.seg, marginTop: 12 }}>
@@ -431,18 +455,21 @@ export default function StudioPage() {
       {isLab && mode === "studio" && <TemplateStudio productId={productId} product={product} shareOrSave={shareOrSave} uiLang={lang} />}
       {mode === "classic" && <>
       <div style={S.card}>
-        <h2 style={S.h2}>{t.s2}</h2>
+        <h2 style={S.h2}>{lang === "en" ? "Size" : "المقاس"}</h2>
         <div style={S.seg}>{Object.keys(FORMATS).map((k) => <button key={k} onClick={() => setFormat(k)} style={segBtn(format === k)}>{k === "1:1" ? t.f11 : k === "4:5" ? t.f45 : k === "16:9" ? (lang === "en" ? "Wide 16:9" : "عريض 16:9") : t.f916}</button>)}</div>
+        <details style={{ marginTop: 10 }}><summary style={{ cursor: "pointer", fontWeight: 700, color: "var(--z-primary)", minHeight: 40, display: "flex", alignItems: "center", gap: 6 }}><Icon name="sliders" size={18} />{lang === "en" ? "Advanced options" : "خيارات متقدمة"}</summary>
         <div style={{ ...S.seg, marginTop: 8, flexWrap: "wrap" }}>{["auto", "hero", "behind", "split"].map((k) => <button key={k} onClick={() => setLayout(k)} style={{ ...segBtn(layout === k), minWidth: 72 }}>{t[k]}</button>)}</div>
         <div style={{ fontSize: 13, color: "#56705F", margin: "10px 0 4px" }}>{lang === "en" ? "Scene" : "المشهد"}</div>
         <div style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 4 }}>{["auto", ...SCENE_IDS].map((k) => <button key={k} onClick={() => setScene(k)} style={{ flex: "0 0 auto", minHeight: 40, padding: "8px 12px", borderRadius: 10, border: scene === k ? "2px solid #D9AE45" : "1px solid #C6D8CA", background: scene === k ? "#0E5A3F" : "#fff", color: scene === k ? "#FBF3D9" : "#0E5A3F", fontWeight: 700, fontSize: 13, cursor: "pointer", whiteSpace: "nowrap" }}>{k === "auto" ? (lang === "en" ? "Auto" : "تلقائي") : (lang === "en" ? SCENES[k].en : SCENES[k].ar)}</button>)}</div>
         <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 10, fontSize: 13.5, color: "#2E4D3D" }}><input type="checkbox" checked={keepOrig} onChange={(e) => setKeepOrig(e.target.checked)} /> {lang === "en" ? "Keep the original photo (no cutout)" : "إبقاء الصورة الأصلية كاملة (بدون قص)"}</label>
         <p style={{ fontSize: 12, color: "#56705F", margin: "8px 0 0" }}>{t.autoNote}</p>
+        </details>
       </div>
 
       <div style={S.card}>
         <h2 style={S.h2}>{t.s3}</h2>
         <input style={S.input} placeholder={t.ph.title} value={f.title} onChange={set("title")} maxLength={70} />
+        <details style={{ marginTop: 6 }}><summary style={{ cursor: "pointer", fontWeight: 700, color: "var(--z-primary)", minHeight: 40, display: "flex", alignItems: "center", gap: 6 }}><Icon name="edit" size={18} />{lang === "en" ? "More text (description, features, button)" : "نصوص إضافية (وصف، مزايا، زر)"}</summary>
         <input style={S.input} placeholder={t.ph.subtitle} value={f.subtitle} onChange={set("subtitle")} maxLength={90} />
         <input style={S.input} placeholder={t.ph.f1} value={f.f1} onChange={set("f1")} maxLength={24} />
         <input style={S.input} placeholder={t.ph.f2} value={f.f2} onChange={set("f2")} maxLength={24} />
@@ -450,6 +477,7 @@ export default function StudioPage() {
         <div style={S.row2}>
           <div style={{ flex: 1 }}><div style={S.lab}>{lang === "en" ? "Button text" : "نص الزر"}</div><input style={S.input} placeholder={t.ph.cta} value={f.cta} onChange={set("cta")} maxLength={24} /></div>
         </div>
+        </details>
         <div style={{ marginTop: 12, padding: 10, borderRadius: 12, border: "1px solid #D3E2D6", background: "#F8FBF6" }}>
           <div style={{ fontWeight: 800, fontSize: 14, marginBottom: 6 }}>{lang === "en" ? "Price and discount" : "السعر والخصم"}</div>
           <div style={S.lab}>{lang === "en" ? "Current price (AED)" : "السعر الحالي (د.إ)"}</div>
@@ -464,9 +492,9 @@ export default function StudioPage() {
             <p style={{ fontSize: 12, color: "#56705F", margin: "4px 0 0" }}>{lang === "en" ? "Changing the discount updates the old price; changing either price recalculates the discount." : "تعديل الخصم يحدّث السعر القديم، وتعديل أي سعر يعيد حساب الخصم."}</p>
           </>}
         </div>
+        <details style={{ marginTop: 6 }}><summary style={{ cursor: "pointer", fontWeight: 700, color: "var(--z-primary)", minHeight: 40, display: "flex", alignItems: "center", gap: 6 }}><Icon name="info" size={18} />{lang === "en" ? "Contact details on the ad" : "بيانات التواصل في الإعلان"}</summary>
         <input style={S.input} placeholder={t.ph.location} value={f.location} onChange={set("location")} maxLength={40} />
         <p style={{ fontSize: 12, color: "#56705F", margin: "8px 0 0" }}>{t.shopNote}</p>
-        <h2 style={{ ...S.h2, marginTop: 14 }}>{t.contactTitle}</h2>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
           {[["whatsapp", t.cWhatsapp], ["instagram", t.cInstagram], ["location", t.cLocation], ["website", t.cWebsite]].map(([k, label]) => (
             <label key={k} style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 44, padding: "0 12px", borderRadius: 12, border: "1px solid #C6D8CA", background: contact[k] ? "#E6F0E8" : "#fff", cursor: "pointer", fontWeight: 700, fontSize: 14 }}>
@@ -474,6 +502,7 @@ export default function StudioPage() {
             </label>
           ))}
         </div>
+        </details>
         {needResp && (
           <div style={{ marginTop: 12, border: "1px solid #f0d58a", background: "#fff9e6", borderRadius: 12, padding: 12 }} role="alert">
             <strong>{t.respTitle}</strong>
@@ -496,13 +525,14 @@ export default function StudioPage() {
           {result.discount_note && ["old_price_not_higher", "discount_implausible", "old_price_invalid", "price_invalid"].includes(result.discount_note) && <p style={{ fontSize: 13, color: "#8a5a00", background: "#fff4d6", padding: 8, borderRadius: 10 }}>{lang === "en" ? "The discount was not shown because the old price is missing, invalid or not higher than the current price." : "ما ظهر الخصم لأن السعر القديم غير صالح أو غير أعلى من السعر الحالي."}</p>}
           {!result.cutout_processed && <p style={{ fontSize: 13, color: "#8a5a00", background: "#fff4d6", padding: 8, borderRadius: 10 }}>{t.noCut}</p>}
           <img alt={t.alt} src={still3d?.url || result.image_url} style={{ width: "100%", borderRadius: 12 }} />
-          <p style={{ fontSize: 11, margin: "4px 0 0", textAlign: "center", color: still3d?.url ? "#56705F" : "#b3261e", wordBreak: "break-word" }} dir="ltr">{still3d?.url ? `3D · WebGL2 · GPU: ${still3d.gpu || "?"} · ${still3d.width}×${still3d.height}` : still3d?.fallback ? `${lang === "en" ? "⚠ fallback server image" : "⚠ صورة السيرفر الاحتياطية"} · ${still3d.reason}` : (lang === "en" ? "rendering 3D…" : "جاري التصيير ثلاثي الأبعاد…")} · {result.engine || ""}</p>
-          <button style={S.btn} onClick={saveImage}>{t.saveImg}</button>
+          <p style={{ fontSize: 11, margin: "4px 0 0", textAlign: "center", color: still3d?.url ? "#56705F" : "#b3261e", wordBreak: "break-word" }} dir="ltr">{still3d?.url ? `3D · WebGL2 · GPU: ${still3d.gpu || "?"} · ${still3d.width}×${still3d.height}` : still3d?.fallback ? `${lang === "en" ? "fallback server image" : "صورة السيرفر الاحتياطية"} · ${still3d.reason}` : (lang === "en" ? "rendering 3D…" : "جاري التصيير ثلاثي الأبعاد…")} · {result.engine || ""}</p>
+          <button style={S.btn} onClick={saveImage}><span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8 }}><Icon name="share" size={20} />{t.saveImg}</span></button>
           <button style={{ ...S.btn, ...S.alt, opacity: busy ? 0.6 : 1 }} disabled={!!busy} onClick={() => generateImage()}>{busy === "image" ? t.genBusy : t.reroll}</button>
           {keepOrig
-            ? <button style={{ ...S.btn, ...S.alt, opacity: busy ? 0.6 : 1 }} disabled={!!busy} onClick={() => generateImage({ original: false })}>{lang === "en" ? "✂️ Try background removal again" : "✂️ جرّب إزالة الخلفية مرة أخرى"}</button>
+            ? <button style={{ ...S.btn, ...S.alt, opacity: busy ? 0.6 : 1 }} disabled={!!busy} onClick={() => generateImage({ original: false })}>{lang === "en" ? "Try background removal again" : "جرّب إزالة الخلفية مرة أخرى"}</button>
             : <button style={{ ...S.btn, ...S.alt, opacity: busy ? 0.6 : 1 }} disabled={!!busy} onClick={() => generateImage({ original: true })}>{lang === "en" ? "↩ Undo cutout — keep the original photo" : "↩ تراجع عن إزالة الخلفية — أبقِ الصورة الأصلية"}</button>}
 
+          {!showVideo ? <button style={{ ...S.btn, ...S.alt }} onClick={() => setShowVideo(true)}><span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8 }}><Icon name="video" size={20} />{lang === "en" ? "Make a video from this design" : "أنشئ فيديو من هذا التصميم"}</span></button> : <>
           <h2 style={{ ...S.h2, marginTop: 18 }}>{t.video}</h2>
           <div style={{ fontSize: 13, color: "#56705F", margin: "0 0 6px" }}>{t.dur}</div>
           <div style={{ ...S.seg, marginBottom: 10 }}>{[5, 10, 15, 30].map((n) => <button key={n} onClick={() => setSeconds(n)} style={segBtn(seconds === n)}>{n} {t.sec}</button>)}</div>
@@ -520,8 +550,8 @@ export default function StudioPage() {
           </div>}
           {qa && !qa.gateError && (qa.critical?.length > 0 || qa.advisory?.length > 0 || qa.notChecked?.length > 0 || qa.limits?.length > 0) && <div style={{ marginTop: 10, border: `1px solid ${qa.pass ? "#D9AE45" : "#f5b5b5"}`, background: qa.pass ? "#FFF9E6" : "#fff1f0", borderRadius: 12, padding: 12, fontSize: 13, lineHeight: 1.8 }} role="alert">
             <strong>{qa.pass ? (lang === "en" ? "Quality notes (export allowed)" : "ملاحظات جودة (التصدير مسموح)") : (lang === "en" ? "Export stopped: critical quality problems" : "توقف التصدير: عيوب جودة حرجة")}</strong>
-            {qa.critical.map((x, i) => <div key={"c" + i} style={{ color: "#b3261e" }}>⛔ {MESSAGES[x.code]?.[0] || x.code} <small dir="ltr">({x.where})</small><div style={{ color: "#555" }}>↳ {MESSAGES[x.code]?.[1]}</div></div>)}
-            {qa.advisory.slice(0, 6).map((x, i) => <div key={"a" + i}>⚠ {MESSAGES[x.code]?.[0] || x.code}</div>)}
+            {qa.critical.map((x, i) => <div key={"c" + i} style={{ color: "#b3261e" }}>{MESSAGES[x.code]?.[0] || x.code} <small dir="ltr">({x.where})</small><div style={{ color: "#555" }}>↳ {MESSAGES[x.code]?.[1]}</div></div>)}
+            {qa.advisory.slice(0, 6).map((x, i) => <div key={"a" + i}>{MESSAGES[x.code]?.[0] || x.code}</div>)}
             {qa.limits?.map((k) => <div key={k} style={{ color: "#777", fontSize: 12 }}>ℹ {LIMIT_NOTES[k] || k}</div>)}
             {qa.notChecked?.length > 0 && <div style={{ color: "#777" }}>{lang === "en" ? "Not checked: " : "لم يُفحص: "}{qa.notChecked.join("، ")}</div>}
             {!qa.pass && <div style={{ marginTop: 6 }}>
@@ -537,8 +567,8 @@ export default function StudioPage() {
           </div>}
           {video?.meta && <div style={{ marginTop: 8, border: `1px solid ${video.meta.lowRes || video.meta.shortDur ? "#f5b5b5" : "#D3E2D6"}`, background: video.meta.lowRes || video.meta.shortDur ? "#fff1f0" : "#F2F6EE", borderRadius: 12, padding: 10, fontSize: 13, lineHeight: 1.9 }}>
             <strong>{lang === "en" ? "Export details" : "معلومات الفيديو المصدَّر"}</strong>
-            <div>{lang === "en" ? "Actual resolution" : "الدقة الفعلية"}: <b dir="ltr">{video.meta.res}</b> {video.meta.lowRes ? `⚠ (${lang === "en" ? "requested" : "المطلوب"} ${video.meta.want})` : "✓"}</div>
-            <div>{lang === "en" ? "Duration" : "المدة"}: <b>{video.meta.secs} {t.sec}</b> {video.meta.shortDur ? `⚠ (${lang === "en" ? "requested" : "المطلوب"} ${video.meta.wantSecs})` : "✓"}</div>
+            <div>{lang === "en" ? "Actual resolution" : "الدقة الفعلية"}: <b dir="ltr">{video.meta.res}</b> {video.meta.lowRes ? `(${lang === "en" ? "requested" : "المطلوب"} ${video.meta.want})` : ""}</div>
+            <div>{lang === "en" ? "Duration" : "المدة"}: <b>{video.meta.secs} {t.sec}</b> {video.meta.shortDur ? `(${lang === "en" ? "requested" : "المطلوب"} ${video.meta.wantSecs})` : ""}</div>
             <div>{lang === "en" ? "Engine" : "المحرك"}: <b>{video.meta.engine}</b></div>
             <div>{lang === "en" ? "File size" : "حجم الملف"}: <b dir="ltr">{video.meta.mb} MB</b> · {lang === "en" ? "Scenes" : "المشاهد"}: <b>{video.meta.scenes}</b> · {lang === "en" ? "Audio" : "الصوت"}: <b dir="ltr">{video.meta.audio}</b></div>
             {video.meta.lowRes && <div style={{ color: "#b3261e", fontWeight: 700 }}>{lang === "en" ? "This file is lower than the requested resolution. Do not publish it; re-export without sound for full resolution." : "هذا الملف بدقة أقل من المطلوب. لا تنشره؛ أعد التصدير بدون صوت للحصول على الدقة الكاملة."}</div>}
@@ -560,6 +590,7 @@ export default function StudioPage() {
               <button style={{ ...S.btn, ...S.alt, opacity: busy ? 0.6 : 1 }} disabled={!!busy} onClick={() => generateVideo()}>{busy === "video" ? `${t.mkBusy} ${Math.round(progress * 100)}%` : t.mkVideo}</button>
             </>}
           <p style={{ fontSize: 12, color: "#56705F", margin: "8px 0 0" }}>{t.vidNote}</p>
+          </>}
         </div>
       )}
       </>}

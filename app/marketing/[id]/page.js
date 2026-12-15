@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Glyph from "../../../components/Glyph";
 import { useParams, useRouter } from "next/navigation";
 import { createClient } from "../../../lib/supabase/client";
 
@@ -241,7 +242,7 @@ export default function MarketingPage() {
     if (locked) {
       setMessageType("error");
       setMessage(
-        "🔒 هذا المنتج مقفول ولا يمكن إنشاء محتوى تسويقي له."
+        "هذا المنتج مقفول ولا يمكن إنشاء محتوى تسويقي له."
       );
       return;
     }
@@ -253,7 +254,7 @@ export default function MarketingPage() {
       setShowResponsibility(true);
       setMessageType("error");
       setMessage(
-        "⚠️ يجب الموافقة على إقرار المسؤولية قبل متابعة التسويق."
+        "يجب الموافقة على إقرار المسؤولية قبل متابعة التسويق."
       );
       return;
     }
@@ -397,7 +398,7 @@ export default function MarketingPage() {
 
       setMessageType("success");
       setMessage(
-        "✅ تم إنشاء المحتوى التسويقي بنجاح."
+        "تم إنشاء المحتوى التسويقي بنجاح."
       );
     } catch (error) {
       console.error(error);
@@ -453,7 +454,7 @@ export default function MarketingPage() {
                 marginBottom: 10,
               }}
             >
-              ⚠️
+              
             </div>
 
             <h2 style={{ marginTop: 0 }}>
@@ -534,7 +535,7 @@ export default function MarketingPage() {
                   marginBottom: 12,
                 }}
               >
-                📣 التسويق الذكي
+                التسويق الذكي
               </div>
 
               <h1
@@ -622,7 +623,7 @@ export default function MarketingPage() {
                 marginBottom: 8,
               }}
             >
-              🔒
+              
             </div>
 
             <h2
@@ -674,7 +675,7 @@ export default function MarketingPage() {
                 }
                 style={secondaryButton}
               >
-                🧠 معلومات المنتج
+                معلومات المنتج
               </button>
 
               <button
@@ -704,7 +705,7 @@ export default function MarketingPage() {
                       marginBottom: 8,
                     }}
                   >
-                    ⚠️
+                    
                   </div>
 
                   <h2
@@ -786,7 +787,7 @@ export default function MarketingPage() {
                   >
                     {acceptingResponsibility
                       ? "جاري تسجيل الموافقة..."
-                      : "☑️ أوافق وأكمل"}
+                      : "أوافق وأكمل"}
                   </button>
                 </div>
               )}
@@ -805,7 +806,7 @@ export default function MarketingPage() {
                     fontWeight: "bold",
                   }}
                 >
-                  ✅ تم تسجيل إقرار المسؤولية
+                  تم تسجيل إقرار المسؤولية
                   لهذا المنتج.
                 </div>
               )}
@@ -825,7 +826,7 @@ export default function MarketingPage() {
                     marginTop: 0,
                   }}
                 >
-                  🛍️ المنتج
+                  المنتج
                 </h2>
 
                 {product.image_url ? (
@@ -906,7 +907,7 @@ export default function MarketingPage() {
                           "0 0 6px",
                       }}
                     >
-                      🚀 إنشاء المحتوى
+                      إنشاء المحتوى
                     </h2>
 
                     <p
@@ -925,7 +926,7 @@ export default function MarketingPage() {
                     <span
                       style={readyBadge}
                     >
-                      ✅ جاهز
+                      جاهز
                     </span>
                   )}
 
@@ -1026,11 +1027,11 @@ export default function MarketingPage() {
                     ? "⏳ جاري إنشاء المحتوى..."
                     : productNeedsResponsibility &&
                       !responsibilityAccepted
-                    ? "⚠️ وافق على الإقرار أولًا"
+                    ? "وافق على الإقرار أولًا"
                     : marketing?.status ===
                       "completed"
-                    ? "🔄 إنشاء محتوى جديد"
-                    : "🚀 إنشاء المحتوى التسويقي"}
+                    ? "إنشاء محتوى جديد"
+                    : "إنشاء المحتوى التسويقي"}
                 </button>
               </div>
             </div>
@@ -1091,7 +1092,7 @@ export default function MarketingPage() {
                             "0 0 5px",
                         }}
                       >
-                        📣 المحتوى التسويقي
+                        المحتوى التسويقي
                       </h2>
 
                       <p
@@ -1108,61 +1109,61 @@ export default function MarketingPage() {
                     <span
                       style={readyBadge}
                     >
-                      🟢 مكتمل
+                      مكتمل
                     </span>
                   </div>
 
                   <MarketingSection
-                    title="📝 الوصف التسويقي"
+                    title="الوصف التسويقي"
                     value={
                       marketing.marketing_description
                     }
                   />
 
                   <MarketingSection
-                    title="📸 Instagram"
+                    title="Instagram"
                     value={
                       marketing.instagram
                     }
                   />
 
                   <MarketingSection
-                    title="💬 WhatsApp"
+                    title="WhatsApp"
                     value={
                       marketing.whatsapp
                     }
                   />
 
                   <MarketingSection
-                    title="🎬 TikTok / Snapchat"
+                    title="TikTok / Snapchat"
                     value={
                       marketing.tiktok_snapchat
                     }
                   />
 
                   <MarketingSection
-                    title="🔎 SEO Title"
+                    title="SEO Title"
                     value={
                       marketing.seo_title
                     }
                   />
 
                   <MarketingSection
-                    title="🔎 SEO Description"
+                    title="SEO Description"
                     value={
                       marketing.seo_description
                     }
                   />
 
                   <MarketingSection
-                    title="🔑 SEO Keywords"
+                    title="SEO Keywords"
                     value={
                       marketing.seo_keywords
                     }
                   />
 
                   <MarketingSection
-                    title="🎯 Call To Action"
+                    title="Call To Action"
                     value={
                       marketing.call_to_action
                     }
@@ -1239,7 +1240,7 @@ export default function MarketingPage() {
                   marginTop: 0,
                 }}
               >
-                ⚡ الانتقال للخطوات التالية
+                الانتقال للخطوات التالية
               </h2>
 
               <p
@@ -1344,7 +1345,7 @@ async function copyText(
     );
 
     setMessageType("success");
-    setMessage("✅ تم نسخ المحتوى.");
+    setMessage("تم نسخ المحتوى.");
   } catch (error) {
     console.error(error);
 
@@ -1448,7 +1449,7 @@ function StatusBadge({ product }) {
           fontWeight: "bold",
         }}
       >
-        🔒 مقفل
+        مقفل
       </span>
     );
   }
@@ -1467,7 +1468,7 @@ function StatusBadge({ product }) {
           fontWeight: "bold",
         }}
       >
-        🟡 يحتاج تأكيد
+        يحتاج تأكيد
       </span>
     );
   }
@@ -1485,7 +1486,7 @@ function StatusBadge({ product }) {
         fontWeight: "bold",
       }}
     >
-      🟢 جاهز للتسويق
+      جاهز للتسويق
     </span>
   );
 }
@@ -1554,7 +1555,7 @@ function FeatureRow({
           flexShrink: 0,
         }}
       >
-        {icon}
+        <Glyph value={icon} />
       </div>
 
       <div>
@@ -1641,7 +1642,7 @@ function ActionButton({
         cursor: "pointer",
       }}
     >
-      {icon} {title}
+      <Glyph value={icon} /> {title}
     </button>
   );
 }
@@ -1666,7 +1667,7 @@ function LoadingScreen() {
               marginBottom: 12,
             }}
           >
-            📣
+            
           </div>
 
           <strong>

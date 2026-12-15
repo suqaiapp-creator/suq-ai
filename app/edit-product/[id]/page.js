@@ -281,7 +281,7 @@ export default function EditProductPage() {
         },
       });
 
-      setMessage("تم حفظ تعديلات المنتج بنجاح ✅");
+      setMessage("تم حفظ تعديلات المنتج بنجاح ");
 
       setProduct((current) => ({
         ...current,
@@ -451,10 +451,10 @@ export default function EditProductPage() {
             }}
           >
             {locked
-              ? "🔴 المنتج مقفل"
+              ? "المنتج مقفل"
               : unclear
-              ? "🟡 معلومات غير واضحة"
-              : "🟢 المنتج واضح"}
+              ? "معلومات غير واضحة"
+              : "المنتج واضح"}
           </div>
         </div>
 
@@ -470,7 +470,7 @@ export default function EditProductPage() {
               color: "#9f1c16",
             }}
           >
-            <strong>🔒 هذا المنتج مقفل</strong>
+            <strong>هذا المنتج مقفل</strong>
 
             <p style={{ marginBottom: 0 }}>
               المنتج المقفل لا يمكن استخدامه في التسويق أو التصميم أو النشر
@@ -502,7 +502,7 @@ export default function EditProductPage() {
               color: "#795500",
             }}
           >
-            <strong>⚠️ معلومات المنتج غير مكتملة أو غير مؤكدة</strong>
+            <strong>معلومات المنتج غير مكتملة أو غير مؤكدة</strong>
 
             <p style={{ marginBottom: 0 }}>
               يمكنك تعديل البيانات وإكمالها. وعند استخدام المنتج للتسويق أو
@@ -522,7 +522,7 @@ export default function EditProductPage() {
               color: "#9f1c16",
             }}
           >
-            <strong>⚠️ توجد ملاحظة على سلامة المنتج</strong>
+            <strong>توجد ملاحظة على سلامة المنتج</strong>
 
             {product.safety_reason && (
               <p style={{ marginBottom: 0 }}>
@@ -826,7 +826,7 @@ export default function EditProductPage() {
               cursor: saving ? "not-allowed" : "pointer",
             }}
           >
-            {saving ? "جاري الحفظ..." : "💾 حفظ التعديلات"}
+            {saving ? "جاري الحفظ..." : "حفظ التعديلات"}
           </button>
 
           <Link

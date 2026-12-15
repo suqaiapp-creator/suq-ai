@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useEffect, useMemo, useState } from "react";
+import Glyph from "../../../components/Glyph";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 
 import { createClient } from "../../../lib/supabase/client";
@@ -142,7 +143,7 @@ function getStatus(status) {
 
   if (value === "completed" || value === "complete") {
     return {
-      label: "✓ مكتمل",
+      label: "مكتمل",
       className: "status completed",
     };
   }
@@ -160,7 +161,7 @@ function getStatus(status) {
 
   if (value === "failed" || value === "error") {
     return {
-      label: "✕ فشل",
+      label: "فشل",
       className: "status failed",
     };
   }
@@ -736,7 +737,7 @@ function DesignDetailsPage() {
 
         {error && (
           <div className="message errorMessage">
-            <span>⚠️</span>
+            <span></span>
             <span>{error}</span>
             <button
               onClick={() =>
@@ -750,7 +751,7 @@ function DesignDetailsPage() {
 
         {success && (
           <div className="message successMessage">
-            <span>✓</span>
+            <span></span>
             <span>{success}</span>
             <button
               onClick={() =>
@@ -805,7 +806,7 @@ function DesignDetailsPage() {
                 ) : (
                   <div className="emptyImage">
                     <span>
-                      🎨
+                      
                     </span>
                     <p>
                       لا توجد صورة للتصميم
@@ -834,7 +835,7 @@ function DesignDetailsPage() {
                     isGenerating
                   }
                 >
-                  ✏️ تعديل التصميم
+                  تعديل التصميم
                 </button>
 
                 <button
@@ -846,7 +847,7 @@ function DesignDetailsPage() {
                     !design?.image_url
                   }
                 >
-                  ⬇️ تحميل
+                  تحميل
                 </button>
 
                 <button
@@ -856,7 +857,7 @@ function DesignDetailsPage() {
                     !design?.image_url
                   }
                 >
-                  ↗️ مشاركة
+                  ↗مشاركة
                 </button>
               </div>
             </div>
@@ -866,7 +867,7 @@ function DesignDetailsPage() {
               <div className="sectionTitle">
                 <div>
                   <span className="sectionIcon">
-                    📦
+                    
                   </span>
                   <div>
                     <h2>
@@ -892,7 +893,7 @@ function DesignDetailsPage() {
                       }
                     />
                   ) : (
-                    "📦"
+                    <Glyph value="📦" />
                   )}
                 </div>
 
@@ -915,7 +916,7 @@ function DesignDetailsPage() {
 
                 {productNeedsConfirmation && (
                   <span className="warningBadge">
-                    🟡 يحتاج تأكيد
+                    يحتاج تأكيد
                   </span>
                 )}
               </div>
@@ -929,7 +930,7 @@ function DesignDetailsPage() {
               <div className="sectionTitle">
                 <div>
                   <span className="sectionIcon">
-                    🎨
+                    
                   </span>
 
                   <div>
@@ -992,7 +993,7 @@ function DesignDetailsPage() {
               <div className="sectionTitle">
                 <div>
                   <span className="sectionIcon">
-                    ⚙️
+                    
                   </span>
 
                   <div>
@@ -1071,7 +1072,7 @@ function DesignDetailsPage() {
               <div className="sectionTitle">
                 <div>
                   <span className="sectionIcon">
-                    🏪
+                    
                   </span>
 
                   <div>
@@ -1099,7 +1100,7 @@ function DesignDetailsPage() {
                       }
                     />
                   ) : (
-                    "🏪"
+                    <Glyph value="🏪" />
                   )}
                 </div>
 
@@ -1111,13 +1112,13 @@ function DesignDetailsPage() {
 
                   {shop?.phone && (
                     <span>
-                      ☎️ {shop.phone}
+                      {shop.phone}
                     </span>
                   )}
 
                   {shop?.whatsapp && (
                     <span>
-                      💬 {shop.whatsapp}
+                      {shop.whatsapp}
                     </span>
                   )}
                 </div>
@@ -1129,7 +1130,7 @@ function DesignDetailsPage() {
               <div className="sectionTitle">
                 <div>
                   <span className="sectionIcon">
-                    🛡️
+                    
                   </span>
 
                   <div>
@@ -1146,27 +1147,27 @@ function DesignDetailsPage() {
 
               <ul>
                 <li>
-                  <span>✓</span>
+                  <span></span>
                   المنتج هو محور الإعلان
                 </li>
 
                 <li>
-                  <span>✓</span>
+                  <span></span>
                   الحفاظ على هوية المنتج الأصلية
                 </li>
 
                 <li>
-                  <span>✓</span>
+                  <span></span>
                   عدم اختراع معلومات عن المنتج
                 </li>
 
                 <li>
-                  <span>✓</span>
+                  <span></span>
                   استخدام هوية المحل
                 </li>
 
                 <li>
-                  <span>✓</span>
+                  <span></span>
                   التصميم موجه للإعلان والنشر
                 </li>
               </ul>
@@ -1261,7 +1262,7 @@ function DesignDetailsPage() {
                         }
                       />
                     ) : (
-                      "📦"
+                      <Glyph value="📦" />
                     )}
                   </div>
 
@@ -1317,7 +1318,7 @@ function DesignDetailsPage() {
                         >
                           <span>
                             {
-                              mode.icon
+                              <Glyph value={mode.icon} />
                             }
                           </span>
 
@@ -1378,7 +1379,7 @@ function DesignDetailsPage() {
                         >
                           <span className="templateIcon">
                             {
-                              template.icon
+                              <Glyph value={template.icon} />
                             }
                           </span>
 
@@ -1441,7 +1442,7 @@ function DesignDetailsPage() {
                         >
                           <span>
                             {
-                              format.icon
+                              <Glyph value={format.icon} />
                             }
                           </span>
 
@@ -1675,7 +1676,7 @@ function DesignDetailsPage() {
                   <div className="responsibilityBox">
                     <div>
                       <strong>
-                        🟡 المنتج يحتاج تأكيد
+                        المنتج يحتاج تأكيد
                       </strong>
 
                       <p>
@@ -1734,7 +1735,7 @@ function DesignDetailsPage() {
                     </>
                   ) : (
                     <>
-                      🎨 حفظ وتعديل
+                      حفظ وتعديل
                     </>
                   )}
                 </button>

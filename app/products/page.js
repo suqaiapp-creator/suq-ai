@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Glyph from "../../components/Glyph";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "../../lib/supabase/client";
@@ -280,7 +281,7 @@ export default function ProductsPage() {
               fontSize: "15px",
             }}
           >
-            ➕ إضافة منتج
+            إضافة منتج
           </Link>
         </div>
 
@@ -392,13 +393,13 @@ export default function ProductsPage() {
             <FilterButton
               active={filter === "ready"}
               onClick={() => setFilter("ready")}
-              text={`🟢 جاهز (${productStats.ready})`}
+              text={`جاهز (${productStats.ready})`}
             />
 
             <FilterButton
               active={filter === "review"}
               onClick={() => setFilter("review")}
-              text={`🟡 مراجعة (${productStats.review})`}
+              text={`مراجعة (${productStats.review})`}
             />
 
             <FilterButton
@@ -410,7 +411,7 @@ export default function ProductsPage() {
             <FilterButton
               active={filter === "locked"}
               onClick={() => setFilter("locked")}
-              text={`🔴 مقفل (${productStats.locked})`}
+              text={`مقفل (${productStats.locked})`}
             />
           </div>
         </div>
@@ -444,12 +445,12 @@ export default function ProductsPage() {
               }}
             >
               <StatusBadge
-                text="🟢 جاهز للاستخدام"
+                text="جاهز للاستخدام"
                 type="clear"
               />
 
               <StatusBadge
-                text="🟡 يحتاج مراجعة"
+                text="يحتاج مراجعة"
                 type="review"
               />
 
@@ -459,7 +460,7 @@ export default function ProductsPage() {
               />
 
               <StatusBadge
-                text="🔴 مقفل"
+                text="مقفل"
                 type="locked"
               />
             </div>
@@ -485,7 +486,7 @@ export default function ProductsPage() {
                 marginBottom: "10px",
               }}
             >
-              🔎
+              
             </div>
 
             <h2
@@ -584,7 +585,7 @@ function ProductCard({ product, onDelete }) {
               fontSize: "55px",
             }}
           >
-            📦
+            
           </div>
         )}
 
@@ -664,7 +665,7 @@ function ProductCard({ product, onDelete }) {
           <StatusBadge
             text={
               isCompleted
-                ? "✓ تحليل AI مكتمل"
+                ? "تحليل AI مكتمل"
                 : "⏳ تحليل AI"
             }
             type={
@@ -725,7 +726,7 @@ function ProductCard({ product, onDelete }) {
               lineHeight: "1.7",
             }}
           >
-            ⚠️ المعلومات غير مكتملة أو غير واضحة.
+            المعلومات غير مكتملة أو غير واضحة.
             <br />
             عند استخدام المنتج للتسويق أو التصميم،
             سيطلب منك تأكيد مسؤوليتك عنه.
@@ -766,7 +767,7 @@ function ProductCard({ product, onDelete }) {
               lineHeight: "1.7",
             }}
           >
-            🔒 هذا المنتج مقفل حاليًا.
+            هذا المنتج مقفل حاليًا.
             <br />
             لا يمكن استخدامه في التسويق أو التصاميم أو
             الفيديو حتى تتم مراجعته.
@@ -801,7 +802,7 @@ function ProductCard({ product, onDelete }) {
               fontWeight: "bold",
             }}
           >
-            🧠 الذكاء
+            الذكاء
           </Link>
 
           <Link
@@ -817,75 +818,26 @@ function ProductCard({ product, onDelete }) {
               fontWeight: "bold",
             }}
           >
-            ✏️ تعديل
+            تعديل
           </Link>
 
           {!isLocked && (
             <>
               <Link
-                href={`/marketing/${product.id}`}
+                href={`/create?product=${product.id}`}
                 style={{
                   textDecoration: "none",
                   textAlign: "center",
-                  padding: "11px 8px",
-                  borderRadius: "10px",
-                  background: "#111827",
+                  padding: "13px 8px",
+                  borderRadius: "12px",
+                  background: "#0E5A3F",
                   color: "#ffffff",
-                  fontSize: "13px",
-                  fontWeight: "bold",
-                }}
-              >
-                🚀 التسويق
-              </Link>
-
-              <Link
-                href={`/videos/new?product=${product.id}`}
-                style={{
-                  textDecoration: "none",
-                  textAlign: "center",
-                  padding: "11px 8px",
-                  borderRadius: "10px",
-                  background: "#111827",
-                  color: "#ffffff",
-                  fontSize: "13px",
-                  fontWeight: "bold",
-                }}
-              >
-                🎬 الفيديو
-              </Link>
-
-              <Link
-                href={`/designs?product=${product.id}`}
-                style={{
-                  textDecoration: "none",
-                  textAlign: "center",
-                  padding: "11px 8px",
-                  borderRadius: "10px",
-                  background: "#111827",
-                  color: "#ffffff",
-                  fontSize: "13px",
+                  fontSize: "14px",
                   fontWeight: "bold",
                   gridColumn: "1 / -1",
                 }}
               >
-                🎨 إنشاء تصميم
-              </Link>
-
-              <Link
-                href={`/studio?product=${product.id}`}
-                style={{
-                  textDecoration: "none",
-                  textAlign: "center",
-                  padding: "11px 8px",
-                  borderRadius: "10px",
-                  background: "#15803d",
-                  color: "#ffffff",
-                  fontSize: "13px",
-                  fontWeight: "bold",
-                  gridColumn: "1 / -1",
-                }}
-              >
-                🆓 استوديو مجاني (بدون نقاط)
+                إنشاء إعلان
               </Link>
             </>
           )}
@@ -905,7 +857,7 @@ function ProductCard({ product, onDelete }) {
               gridColumn: "1 / -1",
             }}
           >
-            🗑️ حذف المنتج
+            حذف المنتج
           </button>
         </div>
       </div>
@@ -1008,14 +960,14 @@ function isProductUnclear(product) {
 function getStatusInfo(status) {
   if (status === "ready") {
     return {
-      text: "🟢 جاهز للاستخدام",
+      text: "جاهز للاستخدام",
       type: "clear",
     };
   }
 
   if (status === "locked") {
     return {
-      text: "🔴 مقفل",
+      text: "مقفل",
       type: "locked",
     };
   }
@@ -1028,7 +980,7 @@ function getStatusInfo(status) {
   }
 
   return {
-    text: "🟡 يحتاج مراجعة",
+    text: "يحتاج مراجعة",
     type: "review",
   };
 }
@@ -1083,7 +1035,7 @@ function StatCard({ icon, title, value }) {
           marginBottom: "7px",
         }}
       >
-        {icon}
+        <Glyph value={icon} />
       </div>
 
       <div
@@ -1154,7 +1106,7 @@ function EmptyState() {
           marginBottom: "12px",
         }}
       >
-        📦
+        
       </div>
 
       <h2
@@ -1187,7 +1139,7 @@ function EmptyState() {
           fontWeight: "bold",
         }}
       >
-        ➕ إضافة أول منتج
+        إضافة أول منتج
       </Link>
     </div>
   );

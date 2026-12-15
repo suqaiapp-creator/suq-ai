@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import PaidGate from "../../../components/PaidGate";
 import { useRouter } from "next/navigation";
 import { createClient } from "../../../lib/supabase/client";
 
@@ -110,7 +111,7 @@ const BACKGROUNDS = [
   },
 ];
 
-export default function NewVideoPage() {
+function NewVideoPage() {
   const router = useRouter();
   const supabase = createClient();
 
@@ -434,7 +435,7 @@ export default function NewVideoPage() {
                 fontWeight: 900,
               }}
             >
-              🎬 إنشاء فيديو
+              إنشاء فيديو
             </h1>
 
             <p
@@ -589,7 +590,7 @@ export default function NewVideoPage() {
                       fontWeight: 800,
                     }}
                   >
-                    ⚠️ المنتج يحتاج مراجعة.
+                    المنتج يحتاج مراجعة.
                   </div>
                 )}
 
@@ -604,7 +605,7 @@ export default function NewVideoPage() {
                       fontWeight: 800,
                     }}
                   >
-                    🔒 هذا المنتج مقفل.
+                    هذا المنتج مقفل.
                   </div>
                 )}
               </div>
@@ -1140,7 +1141,7 @@ export default function NewVideoPage() {
             >
               {saving
                 ? "جاري تجهيز الطلب..."
-                : "🎬 تجهيز الفيديو"}
+                : "تجهيز الفيديو"}
             </button>
           </section>
 
@@ -1250,7 +1251,7 @@ export default function NewVideoPage() {
               }}
             >
               <strong>
-                🤖 الذكاء الاصطناعي
+                الذكاء الاصطناعي
               </strong>
 
               <div
@@ -1327,5 +1328,13 @@ function InfoRow({ label, value }) {
         {value}
       </strong>
     </div>
+  );
+}
+
+export default function Page() {
+  return (
+    <PaidGate>
+      <NewVideoPage />
+    </PaidGate>
   );
 }

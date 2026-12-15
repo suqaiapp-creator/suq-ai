@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "../../lib/supabase/client";
+import Icon from "../../components/Icon";
 
 const groups = [
  ["المعلومات الأساسية", [["name","اسم المحل *","text","مثال: عطور سلطان"],["description","وصف المحل","textarea","نبذة مختصرة عن المحل"]]],
@@ -21,6 +22,10 @@ export default function SetupShopPage(){
  const [userId,setUserId]=useState(""),[shopId,setShopId]=useState(null);
  const [form,setForm]=useState(()=>Object.fromEntries(fields.map(k=>[k,""])));
  const [error,setError]=useState(""),[message,setMessage]=useState("");
+ const [fullMode,setFullMode]=useState(false);
+ useEffect(()=>{try{setFullMode(new URLSearchParams(window.location.search).get("full")==="1");}catch{}},[]);
+ const basic=!fullMode&&!shopId;
+ const visibleGroups=basic?[["معلومات متجرك",groups.flatMap(([,items])=>items).filter(([k])=>k==="name"||k==="whatsapp")]]:groups;
  const [logo,setLogo]=useState(null),[file,setFile]=useState(null),[localUrl,setLocalUrl]=useState(null),[logoError,setLogoError]=useState("");
  useEffect(()=>{if(!file){setLocalUrl(null);return;} const url=URL.createObjectURL(file);setLocalUrl(url);return()=>URL.revokeObjectURL(url);},[file]);
  async function refreshLogo(){
@@ -38,18 +43,18 @@ export default function SetupShopPage(){
   if(existing){if(existing.status!=='active')throw new Error('المتجر غير نشط');const {data,error}=await supabase.from('shops').update(shopData).eq('id',existing.id).eq('owner_id',userId).eq('status','active').select('id').maybeSingle();if(error||!data)throw new Error('تعذر تحديث بيانات المحل');setShopId(data.id);}
   else{if(shopId)throw new Error('المتجر لم يعد متاحاً');const {data,error}=await supabase.from('shops').insert({...shopData,owner_id:userId,country:'United Arab Emirates',currency:'AED',status:'active'}).select('id').single();if(error||!data)throw new Error('تعذر إنشاء بيانات المحل');setShopId(data.id);}
   if(file){try{const body=new FormData();body.append('logo',file);const res=await fetch('/api/shop/logo',{method:'POST',body,cache:'no-store'});const data=await res.json();if(!res.ok||!data.success)throw new Error(data.error||'تعذر رفع الشعار');setLogo(data.logo_url);setFile(null);}catch(e){setMessage('تم حفظ بيانات المحل');setLogoError(e.message+' — يمكنك إعادة محاولة الحفظ');return;}}
-  setMessage('تم حفظ بيانات المحل بنجاح');router.push('/dashboard');
+  setMessage('تم حفظ بيانات المحل بنجاح');router.push(shopId?(fullMode?'/account':'/dashboard'):'/create?new=1');
  }catch(e){setError(e.message||'حدث خطأ أثناء حفظ البيانات');}finally{busy.current=false;setSaving(false);}}
  if(loading)return <main dir="rtl" style={{padding:24}}>جاري تحميل بيانات المحل...</main>;
  return <main dir="rtl" style={{minHeight:'100vh',background:'#f7f8fa',padding:16,fontFamily:'Arial, sans-serif'}}><div style={{maxWidth:760,margin:'0 auto',background:'#fff',borderRadius:24,padding:24,boxShadow:'0 10px 35px rgba(0,0,0,.07)'}}>
- <h1 style={{color:'#111827'}}>بيانات المحل</h1><p style={{color:'#6b7280',lineHeight:1.8}}>هذه البيانات تستخدم في المنتجات والتصاميم والمحتوى التسويقي.</p>
+ <h1 style={{color:'#111827'}}>{basic?'أنشئ متجرك':'بيانات المحل'}</h1><p style={{color:'#6b7280',lineHeight:1.8}}>{basic?'اسم المتجر يكفي للبداية. تقدر تضيف الشعار والعنوان وحسابات التواصل لاحقاً من حسابي.':'هذه البيانات تستخدم في المنتجات والتصاميم والمحتوى التسويقي.'}</p>
  <form onSubmit={saveShop}><fieldset disabled={saving||!ready} style={{border:0,padding:0,margin:0,minWidth:0}}>
- <h2 style={{fontSize:18}}>شعار المحل (اختياري)</h2><div style={{padding:16,border:'1px solid #e5e7eb',borderRadius:16,textAlign:'center'}}>
- {localUrl||logo?<img src={localUrl||logo} alt="شعار المحل" style={{width:120,height:120,objectFit:'contain'}}/>:<div style={{fontSize:40}}>🏪</div>}
+ {!basic&&<><h2 style={{fontSize:18}}>شعار المحل (اختياري)</h2><div style={{padding:16,border:'1px solid #e5e7eb',borderRadius:16,textAlign:'center'}}>
+ {localUrl||logo?<img src={localUrl||logo} alt="شعار المحل" style={{width:120,height:120,objectFit:'contain'}}/>:<Icon name="store" size={44}/>}
  <label style={labelStyle} htmlFor="shop-logo">اختيار شعار</label><input id="shop-logo" type="file" accept="image/png,image/jpeg,image/webp" onChange={chooseLogo} style={{maxWidth:'100%'}}/><p style={{fontSize:13,color:'#6b7280'}}>PNG أو JPEG أو WebP، حتى 3 MB. يتم رفع الشعار عند حفظ البيانات.</p>
  {file&&<button type="button" onClick={()=>setFile(null)}>إلغاء اختيار الشعار</button>}{shopId&&!file&&<button type="button" onClick={refreshLogo} style={{margin:8}}>تحديث عرض الشعار</button>}
  {logoError&&<p role="alert" style={{color:'#b91c1c'}}>{logoError}</p>}</div>
- {groups.map(([title,items])=><section key={title}><h2 style={{fontSize:18,marginTop:28,borderBottom:'1px solid #e5e7eb',paddingBottom:8}}>{title}</h2>{items.map(([key,label,type,placeholder])=><div key={key}><label htmlFor={key} style={labelStyle}>{label}</label>{type==='textarea'?<textarea id={key} value={form[key]} rows={key==='description'?4:3} placeholder={placeholder} style={{...inputStyle,resize:'vertical',lineHeight:1.7}} onChange={e=>setForm(v=>({...v,[key]:e.target.value}))}/>:type==='select'?<select id={key} value={form[key]} style={inputStyle} onChange={e=>setForm(v=>({...v,[key]:e.target.value}))}><option value="">اختر الإمارة</option>{['أبوظبي','دبي','الشارقة','عجمان','أم القيوين','رأس الخيمة','الفجيرة'].map(x=><option key={x}>{x}</option>)}</select>:<input id={key} type={type} required={key==='name'} value={form[key]} placeholder={placeholder} style={inputStyle} onChange={e=>setForm(v=>({...v,[key]:e.target.value}))}/>}</div>)}</section>)}
+</>} {visibleGroups.map(([title,items])=><section key={title}><h2 style={{fontSize:18,marginTop:28,borderBottom:'1px solid #e5e7eb',paddingBottom:8}}>{title}</h2>{items.map(([key,label,type,placeholder])=><div key={key}><label htmlFor={key} style={labelStyle}>{label}</label>{type==='textarea'?<textarea id={key} value={form[key]} rows={key==='description'?4:3} placeholder={placeholder} style={{...inputStyle,resize:'vertical',lineHeight:1.7}} onChange={e=>setForm(v=>({...v,[key]:e.target.value}))}/>:type==='select'?<select id={key} value={form[key]} style={inputStyle} onChange={e=>setForm(v=>({...v,[key]:e.target.value}))}><option value="">اختر الإمارة</option>{['أبوظبي','دبي','الشارقة','عجمان','أم القيوين','رأس الخيمة','الفجيرة'].map(x=><option key={x}>{x}</option>)}</select>:<input id={key} type={type} required={key==='name'} value={form[key]} placeholder={placeholder} style={inputStyle} onChange={e=>setForm(v=>({...v,[key]:e.target.value}))}/>}</div>)}</section>)}
  <button type="submit" style={{...buttonStyle,opacity:saving?.6:1}}>{saving?'جاري الحفظ...':'حفظ بيانات المحل'}</button></fieldset></form>
- {error&&<p role="alert" style={{color:'#b91c1c'}}>{error}</p>}{message&&<p role="status" style={{color:'#047857'}}>{message}</p>}<button type="button" disabled={saving} onClick={()=>router.push('/dashboard')} style={{...buttonStyle,background:'#374151'}}>العودة للوحة التحكم</button></div></main>;
+ {error&&<p role="alert" style={{color:'#b91c1c'}}>{error}</p>}{message&&<p role="status" style={{color:'#047857'}}>{message}</p>}<button type="button" disabled={saving} onClick={()=>router.push(shopId?(fullMode?'/account':'/dashboard'):'/login')} style={{...buttonStyle,background:'#374151'}}>{shopId?'رجوع':'العودة'}</button></div></main>;
 }

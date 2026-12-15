@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Glyph from "../../../components/Glyph";
 import { useParams, useRouter } from "next/navigation";
 import { createClient } from "../../../lib/supabase/client";
 
@@ -342,7 +343,7 @@ export default function VideoDetailsPage() {
         }));
 
         setMessage(
-          "🎉 تم إنشاء الفيديو بنجاح."
+          "تم إنشاء الفيديو بنجاح."
         );
 
         return;
@@ -755,7 +756,7 @@ export default function VideoDetailsPage() {
               fontWeight: 900,
             }}
           >
-            {status.icon}{" "}
+            <Glyph value={status.icon} /> 
             {status.title}
           </div>
         </div>
@@ -922,7 +923,7 @@ export default function VideoDetailsPage() {
                   fontWeight: 900,
                 }}
               >
-                ▶️ فتح الفيديو
+                ▶فتح الفيديو
               </a>
 
               <a
@@ -939,7 +940,7 @@ export default function VideoDetailsPage() {
                   fontWeight: 900,
                 }}
               >
-                ⬇️ تحميل
+                تحميل
               </a>
 
               <button
@@ -955,7 +956,7 @@ export default function VideoDetailsPage() {
                   cursor: "pointer",
                 }}
               >
-                📤 مشاركة
+                مشاركة
               </button>
             </div>
           )}
@@ -983,7 +984,7 @@ export default function VideoDetailsPage() {
             >
               {isPending
                 ? "⏳ تجهيز طلب الفيديو..."
-                : "🔵 جاري إنشاء الفيديو..."}
+                : "جاري إنشاء الفيديو..."}
               <br />
 
               <span
@@ -1012,7 +1013,7 @@ export default function VideoDetailsPage() {
                   textAlign: "center",
                 }}
               >
-                ✓ تم إنشاء الفيديو وحفظه
+                تم إنشاء الفيديو وحفظه
                 بنجاح.
               </div>
             )}
@@ -1439,7 +1440,7 @@ export default function VideoDetailsPage() {
               cursor: "pointer",
             }}
           >
-            🎬 فيديو جديد للمنتج
+            فيديو جديد للمنتج
           </button>
 
           <button
@@ -1503,7 +1504,7 @@ export default function VideoDetailsPage() {
           >
             {deleting
               ? "جاري الحذف..."
-              : "🗑️ حذف الفيديو"}
+              : "حذف الفيديو"}
           </button>
         </div>
       </div>

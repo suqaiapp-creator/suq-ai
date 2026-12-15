@@ -816,7 +816,7 @@ export default function AddProductPage() {
           >
             {saving
               ? "جاري إضافة المنتج..."
-              : "➕ إضافة المنتج"}
+              : "إضافة المنتج"}
           </button>
 
           <Link

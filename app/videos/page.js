@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Glyph from "../../components/Glyph";
 import { useRouter } from "next/navigation";
 import { createClient } from "../../lib/supabase/client";
 
@@ -363,7 +364,7 @@ export default function VideosPage() {
                 fontWeight: 900,
               }}
             >
-              🎬 مركز الفيديوهات
+              مركز الفيديوهات
             </h1>
 
             <p
@@ -411,7 +412,7 @@ export default function VideosPage() {
             <button
               type="button"
               onClick={() =>
-                router.push("/videos/new")
+                router.push("/create")
               }
               style={{
                 background: "#15803d",
@@ -470,7 +471,7 @@ export default function VideosPage() {
                   fontSize: 23,
                 }}
               >
-                🏪
+                
               </div>
             )}
 
@@ -605,7 +606,7 @@ export default function VideosPage() {
                 marginBottom: 12,
               }}
             >
-              🎬
+              
             </div>
 
             <h2
@@ -634,7 +635,7 @@ export default function VideosPage() {
             <button
               type="button"
               onClick={() =>
-                router.push("/videos/new")
+                router.push("/create")
               }
               style={{
                 background: "#15803d",
@@ -646,7 +647,7 @@ export default function VideosPage() {
                 cursor: "pointer",
               }}
             >
-              🎬 إنشاء أول فيديو
+              إنشاء أول فيديو
             </button>
           </div>
         ) : (
@@ -805,7 +806,7 @@ export default function VideosPage() {
                     marginBottom: 10,
                   }}
                 >
-                  🔎
+                  
                 </div>
 
                 <h2
@@ -960,7 +961,7 @@ export default function VideosPage() {
                                 fontSize: 55,
                               }}
                             >
-                              🎬
+                              
                             </div>
                           )}
 
@@ -985,7 +986,7 @@ export default function VideosPage() {
                             }}
                           >
                             {
-                              status.icon
+                              <Glyph value={status.icon} />
                             }{" "}
                             {
                               status.title
@@ -1038,7 +1039,7 @@ export default function VideosPage() {
                               }}
                             >
                               {isProcessing
-                                ? "⚙️"
+                                ? ""
                                 : "⏳"}
                             </div>
                           )}
@@ -1201,8 +1202,8 @@ export default function VideosPage() {
                             }}
                           >
                             {isCompleted
-                              ? "▶️ مشاهدة الفيديو"
-                              : "👁️ عرض الفيديو"}
+                              ? "▶مشاهدة الفيديو"
+                              : "عرض الفيديو"}
                           </button>
                         </div>
                       </article>
@@ -1247,7 +1248,7 @@ function StatCard({
             fontSize: 20,
           }}
         >
-          {icon}
+          <Glyph value={icon} />
         </span>
 
         <span

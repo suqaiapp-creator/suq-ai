@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Glyph from "../../../components/Glyph";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "../../../lib/supabase/client";
@@ -360,7 +361,7 @@ export default function ProductIntelligencePage() {
                 fontSize: 30,
               }}
             >
-              🧠 ذكاء المنتج
+              ذكاء المنتج
             </h1>
 
             <p
@@ -383,7 +384,7 @@ export default function ProductIntelligencePage() {
               fontWeight: 800,
             }}
           >
-            {status.icon} {status.title}
+            <Glyph value={status.icon} /> {status.title}
           </div>
         </div>
 
@@ -400,7 +401,7 @@ export default function ProductIntelligencePage() {
         >
           {isLocked() ? (
             <>
-              <strong>🔒 المنتج مقفل</strong>
+              <strong>المنتج مقفل</strong>
 
               <p style={{ marginBottom: 0 }}>
                 لا يمكن استخدام هذا المنتج في التسويق أو التصميم
@@ -421,7 +422,7 @@ export default function ProductIntelligencePage() {
             </>
           ) : isViolation() ? (
             <>
-              <strong>⚠️ توجد ملاحظة على المنتج</strong>
+              <strong>توجد ملاحظة على المنتج</strong>
 
               <p style={{ marginBottom: 0 }}>
                 توجد إشارة إلى مخالفة أو مستوى خطورة مرتفع.
@@ -442,7 +443,7 @@ export default function ProductIntelligencePage() {
           ) : isUnclear() ? (
             <>
               <strong>
-                ⚠️ المعلومات غير مكتملة أو غير مؤكدة
+                المعلومات غير مكتملة أو غير مؤكدة
               </strong>
 
               <p style={{ marginBottom: 0 }}>
@@ -454,7 +455,7 @@ export default function ProductIntelligencePage() {
           ) : (
             <>
               <strong>
-                ✅ المنتج واضح ويمكن استخدام بياناته
+                المنتج واضح ويمكن استخدام بياناته
               </strong>
 
               <p style={{ marginBottom: 0 }}>
@@ -716,7 +717,7 @@ export default function ProductIntelligencePage() {
           }}
         >
           <h2 style={{ marginTop: 0 }}>
-            🔎 مصادر التحقق
+            مصادر التحقق
           </h2>
 
           {sources.length === 0 ? (
@@ -792,7 +793,7 @@ export default function ProductIntelligencePage() {
               fontWeight: 800,
             }}
           >
-            ✏️ تعديل المنتج
+            تعديل المنتج
           </Link>
 
           {!isLocked() && (
@@ -811,7 +812,7 @@ export default function ProductIntelligencePage() {
                   fontWeight: 800,
                 }}
               >
-                🚀 التسويق
+                التسويق
               </Link>
 
               <Link
@@ -828,7 +829,7 @@ export default function ProductIntelligencePage() {
                   fontWeight: 800,
                 }}
               >
-                🎨 التصميم
+                التصميم
               </Link>
             </>
           )}

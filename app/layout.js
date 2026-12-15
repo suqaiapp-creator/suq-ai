@@ -1,3 +1,5 @@
+import BottomNav from "../components/BottomNav";
+
 export const metadata = {
   title: "زهلة | ZAHLA AI",
   description: "من منتجك إلى إعلانك بالذكاء الاصطناعي",
@@ -14,6 +16,30 @@ export const viewport = {
 };
 
 const GLOBAL_CSS = `
+@font-face{font-family:"Tajawal";font-weight:400;font-display:swap;src:url("/fonts/templates/Tajawal-Regular.ttf") format("truetype")}
+@font-face{font-family:"Tajawal";font-weight:500;font-display:swap;src:url("/fonts/templates/Tajawal-Medium.ttf") format("truetype")}
+@font-face{font-family:"Tajawal";font-weight:700 800;font-display:swap;src:url("/fonts/templates/Tajawal-ExtraBold.ttf") format("truetype")}
+:root{--z-primary:#0E5A3F;--z-primary-dark:#0A4430;--z-accent:#D9AE45;--z-bg:#F4F7F2;--z-card:#fff;--z-ink:#0C2A1E;--z-muted:#56705F;--z-line:#D3E2D6;--z-soft:#E6F0E8;--z-danger:#B3261E;--z-warn:#8A5A00;--z-radius:16px;--z-font:"Tajawal",-apple-system,"SF Arabic","Segoe UI",Tahoma,Arial,sans-serif}
+body{font-family:var(--z-font);color:var(--z-ink);background:var(--z-bg)}
+.z-nav{position:fixed;left:0;right:0;bottom:0;z-index:50;display:flex;align-items:flex-end;justify-content:space-around;background:#fff;border-top:1px solid var(--z-line);padding:6px 6px calc(8px + env(safe-area-inset-bottom));box-shadow:0 -4px 20px rgba(12,42,30,.06)}
+.z-nav-item{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px;text-decoration:none;min-height:54px;color:var(--z-muted);-webkit-tap-highlight-color:transparent}
+.z-nav-label{font-size:11.5px;line-height:1.2}
+.z-nav-fab{width:56px;height:56px;margin-top:-26px;border-radius:50%;background:var(--z-primary);color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 16px rgba(14,90,63,.38),0 0 0 4px #fff}
+.z-btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:50px;padding:12px 16px;border:0;border-radius:14px;background:var(--z-primary);color:#fff;font:700 16px var(--z-font);cursor:pointer;text-decoration:none;box-sizing:border-box}
+.z-btn:disabled{opacity:.55;cursor:not-allowed}
+.z-btn-soft{background:var(--z-soft);color:var(--z-primary)}
+.z-btn-ghost{background:#fff;color:var(--z-primary);border:1px solid var(--z-line)}
+.z-card{background:var(--z-card);border:1px solid var(--z-line);border-radius:var(--z-radius);padding:14px;box-sizing:border-box}
+.z-input{width:100%;box-sizing:border-box;min-height:48px;padding:12px;border:1px solid #C6D8CA;border-radius:12px;background:#fff;color:var(--z-ink);font-family:var(--z-font)}
+.z-label{display:block;margin:14px 0 6px;font-size:13.5px;font-weight:700;color:#2E4D3D}
+.z-chip{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--z-line);background:#fff;color:var(--z-ink);font:600 14px var(--z-font);cursor:pointer;white-space:nowrap}
+.z-chip[aria-pressed="true"]{background:var(--z-primary);border-color:var(--z-primary);color:#fff}
+.z-title{font-size:22px;font-weight:800;margin:0}
+.z-sub{color:var(--z-muted);font-size:14px;margin:4px 0 0;line-height:1.7}
+.z-scroll-x{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;scrollbar-width:none}
+.z-scroll-x::-webkit-scrollbar{display:none}
+.z-notice{border-radius:12px;padding:12px;font-size:14px;line-height:1.7}
+
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 body{margin:0;min-height:100vh;min-height:100dvh;-webkit-tap-highlight-color:transparent;overflow-x:hidden}
 input,select,textarea{font-size:16px !important}
@@ -27,7 +53,7 @@ export default function RootLayout({ children }) {
       <head>
         <style dangerouslySetInnerHTML={{ __html: GLOBAL_CSS }} />
       </head>
-      <body>{children}</body>
+      <body>{children}<BottomNav /></body>
     </html>
   );
 }
