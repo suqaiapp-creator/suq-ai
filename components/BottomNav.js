@@ -5,13 +5,13 @@ import Icon from "./Icon";
 import useLang from "./useLang";
 
 /* شريط التنقل السفلي للتاجر: الرئيسية، منتجاتي، إنشاء، مشاريعي، حسابي */
-const SHOW = ["/dashboard", "/products", "/create", "/studio", "/designs", "/videos", "/marketing", "/points", "/account", "/add-product", "/edit-product", "/product-intelligence"];
+const SHOW = ["/dashboard", "/products", "/create", "/studio", "/designs", "/videos", "/marketing", "/points", "/account", "/activity", "/add-product", "/edit-product", "/product-intelligence"];
 const TABS = [
   { href: "/dashboard", icon: "home", ar: "الرئيسية", en: "Home", match: ["/dashboard"] },
   { href: "/products", icon: "box", ar: "منتجاتي", en: "Products", match: ["/products", "/add-product", "/edit-product", "/product-intelligence"] },
   { href: "/create", icon: "plus", ar: "إنشاء", en: "Create", match: ["/create", "/studio"], primary: true },
   { href: "/designs", icon: "grid", ar: "مشاريعي", en: "Projects", match: ["/designs", "/videos", "/marketing"] },
-  { href: "/account", icon: "user", ar: "حسابي", en: "Account", match: ["/account", "/points"] },
+  { href: "/account", icon: "user", ar: "حسابي", en: "Account", match: ["/account", "/points", "/activity"] },
 ];
 
 export function navVisible(pathname) {

@@ -78,6 +78,7 @@ export default function CreatePage() {
   const [nPrice, setNPrice] = useState("");
   const [nAct, setNAct] = useState("general");
   const [saving, setSaving] = useState(false);
+  const reqRef = useRef(null);   // معرّف الطلب: ثابت عند إعادة المحاولة فيمنع الخادم التكرار
   const [formErr, setFormErr] = useState("");
   const camRef = useRef(null), galRef = useRef(null);
 
@@ -125,13 +126,13 @@ export default function CreatePage() {
       const { error: ue } = await supabase.storage.from("products").upload(path, up, { cacheControl: "3600", upsert: false, contentType: up.type });
       if (ue) throw ue;
       const { data: pub } = supabase.storage.from("products").getPublicUrl(path);
-      const { data: row, error: pe } = await supabase.from("products").insert({
-        shop_id: shop.id, name: nName.trim(), category: activityById(nAct).category, price: priceNum, currency: shop.currency || "AED",
-        product_type: "local", image_url: pub.publicUrl,
-        verification_status: "unverified", ai_status: "pending", safety_status: "clear", safety_level: "low",
-      }).select("id, name, price, category, image_url").single();
-      if (pe) throw pe;
-      try { await supabase.from("activity_logs").insert({ user_id: user.id, shop_id: shop.id, action: "create_product", entity_type: "product", entity_id: row.id, description: `تمت إضافة المنتج: ${row.name}`, metadata: { product_id: row.id, product_name: row.name, product_type: "local", source: "create_flow" } }); } catch {}
+      if (!reqRef.current) reqRef.current = crypto.randomUUID();
+      const res = await fetch("/api/products/create", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ request_id: reqRef.current, fields: { name: nName.trim(), category: activityById(nAct).category, price: priceNum, currency: shop.currency || "AED", product_type: "local" }, image_url: pub.publicUrl, source: "create_flow" }) });
+      const out = await res.json().catch(() => null);
+      if (!res.ok || !out?.ok || !out.product) throw new Error("save");
+      const row = out.product;
+      reqRef.current = null;
       setProducts((p) => [row, ...p]); setProductId(row.id);
       setAdding(false); setFile(null); setPreview(""); setNName(""); setNPrice(""); setNAct("general");
       setStep(1);

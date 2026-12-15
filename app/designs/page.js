@@ -21,7 +21,7 @@ function Library() {
   const { lang, dir } = useLang();
   const t = T[lang];
   const [st, setSt] = useState({ loading: true, error: false, items: [], shop: null });
-  const [f, setF] = useState("all");
+  const [f, setF] = useState(["images", "videos", "marketing"].includes(sp.get("f")) ? sp.get("f") : "all");
   const [q, setQ] = useState("");
   const [day, setDay] = useState("");
   const [sel, setSel] = useState(null);

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { createClient } from "../../../lib/supabase/client";
@@ -26,6 +26,7 @@ export default function EditProductPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const reqRef = useRef(null);   // معرّف الطلب: ثابت عند إعادة المحاولة فيمنع الخادم التكرار
 
   useEffect(() => {
     (async () => {
@@ -47,11 +48,13 @@ export default function EditProductPage() {
     setSaving(true);
     try {
       const clean = Object.fromEntries(KEYS.map((k) => [k, typeof form[k] === "string" ? (form[k].trim() || null) : form[k]]));
-      // نفس الحقول السابقة فقط: لا تغيير لحالة التحقق أو السلامة أو الصورة من هنا
-      const upd = { ...clean, name: form.name.trim(), price: num(form.price), currency: form.currency || "AED", product_type: form.product_type || "local", updated_at: new Date().toISOString() };
-      const { error: ue } = await supabase.from("products").update(upd).eq("id", id).eq("shop_id", st.shop.id);
-      if (ue) throw ue;
-      try { await supabase.from("activity_logs").insert({ user_id: st.user.id, shop_id: st.shop.id, action: "update_product", entity_type: "product", entity_id: id, description: `تم تعديل المنتج: ${form.name.trim()}`, metadata: { product_id: id, product_name: form.name.trim() } }); } catch {}
+      // نفس الحقول السابقة فقط: لا تغيير لحالة التحقق أو السلامة أو الصورة من هنا. الحفظ والتسجيل من الخادم بجلسة التاجر.
+      if (!reqRef.current) reqRef.current = crypto.randomUUID();
+      const res = await fetch("/api/products/update", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ request_id: reqRef.current, product_id: id, fields: { ...clean, name: form.name.trim(), price: num(form.price), currency: form.currency || "AED", product_type: form.product_type || "local" }, source: "edit_form" }) });
+      const out = await res.json().catch(() => null);
+      if (!res.ok || !out?.ok) throw new Error(t.saveErr);
+      reqRef.current = null;
       setMessage(t.ok);
     } catch (e) { setError(e?.message || t.saveErr); }
     setSaving(false);

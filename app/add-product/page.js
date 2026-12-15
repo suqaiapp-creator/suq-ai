@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "../../lib/supabase/client";
@@ -27,6 +27,7 @@ export default function AddProductPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const reqId = useRef(null);   // معرّف الطلب: ثابت عند إعادة المحاولة فيمنع الخادم التكرار
 
   useEffect(() => {
     (async () => {
@@ -57,12 +58,13 @@ export default function AddProductPage() {
         imageUrl = supabase.storage.from("products").getPublicUrl(path).data.publicUrl;
       }
       const clean = Object.fromEntries(Object.entries(form).map(([k, v]) => [k, typeof v === "string" ? (v.trim() || null) : v]));
-      const row = { ...clean, shop_id: ctx.shop.id, name: form.name.trim(), price: num(form.price), currency: form.currency || "AED", product_type: form.product_type || "local", image_url: imageUrl,
-        // ضوابط التحقق والسلامة كما كانت: منتج جديد غير موثّق
-        verification_status: "unverified", ai_status: "pending", safety_status: "clear", safety_level: "low" };
-      const { data: p, error: pe } = await supabase.from("products").insert(row).select("*").single();
-      if (pe) throw pe;
-      try { await supabase.from("activity_logs").insert({ user_id: ctx.user.id, shop_id: ctx.shop.id, action: "create_product", entity_type: "product", entity_id: p.id, description: `تمت إضافة المنتج: ${p.name}`, metadata: { product_id: p.id, product_name: p.name, product_type: p.product_type } }); } catch {}
+      if (!reqId.current) reqId.current = crypto.randomUUID();
+      const res = await fetch("/api/products/create", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ request_id: reqId.current, fields: { ...clean, name: form.name.trim(), price: num(form.price) }, image_url: imageUrl, source: "add_form" }) });
+      const out = await res.json().catch(() => null);
+      if (!res.ok || !out?.ok || !out.product) throw new Error(t.saveErr);
+      const p = out.product;
+      reqId.current = null;
       setMessage(t.ok);
       // التحليل الذكي مدفوع: لا نحوّل إليه إلا إذا كان متاحاً، وإلا إلى صفحة المنتج
       router.push(caps.paid_ai ? `/product-intelligence/${p.id}` : `/products/${p.id}`);
