@@ -1,4 +1,5 @@
 "use client";
+import { productStatus } from "../../lib/product-status";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -88,9 +89,9 @@ export default function CreatePage() {
       const { data: s } = await supabase.from("shops").select("id, currency").eq("owner_id", u.id).order("created_at", { ascending: true }).limit(1).maybeSingle();
       if (!s) return router.replace("/setup-shop");
       setShop(s);
-      const { data, error: e } = await supabase.from("products").select("id, name, price, category, image_url").eq("shop_id", s.id).order("created_at", { ascending: false });
+      const { data, error: e } = await supabase.from("products").select("id, name, price, category, image_url, verification_status, safety_status, safety_level").eq("shop_id", s.id).order("created_at", { ascending: false });
       if (e) throw e;
-      setProducts(data || []);
+      setProducts((data || []).filter((p) => productStatus(p, false) !== "locked"));
       try { if (new URLSearchParams(window.location.search).get("new") === "1") setAdding(true); } catch {}
       try { const wanted = new URLSearchParams(window.location.search).get("product"); if (wanted && (data || []).some((p) => p.id === wanted)) { setProductId(wanted); setStep(1); } } catch {}
     } catch { setError(t.loadErr); } finally { setLoading(false); }

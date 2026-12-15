@@ -7,8 +7,8 @@ import Icon from "../../components/Icon";
 import useLang from "../../components/useLang";
 
 const T = {
-  ar: { title: "حسابي", shop: "بيانات المتجر", shopD: "الاسم والشعار والتواصل", points: "نقاطي", pointsD: "الرصيد وسجل العمليات", lang: "اللغة", policies: "السياسات والخصوصية", details: "النشاط والإحصائيات", admin: "لوحة الإدارة", logout: "تسجيل الخروج", loading: "جاري التحميل...", err: "تعذر تحميل الحساب.", retry: "إعادة المحاولة" },
-  en: { title: "Account", shop: "Shop details", shopD: "Name, logo and contact", points: "My points", pointsD: "Balance and history", lang: "Language", policies: "Policies & privacy", details: "Activity & stats", admin: "Admin panel", logout: "Log out", loading: "Loading...", err: "Could not load your account.", retry: "Retry" },
+  ar: { title: "حسابي", shop: "بيانات المتجر", shopD: "الاسم والشعار والتواصل", points: "نقاطي", pointsD: "الرصيد وسجل العمليات", bal: "الرصيد", earned: "المكتسبة", used: "المستخدمة", history: "سجل العمليات", settings: "إعدادات المتجر", lang: "اللغة", policies: "السياسات والخصوصية", details: "النشاط والإحصائيات", admin: "لوحة الإدارة", logout: "تسجيل الخروج", loading: "جاري التحميل...", err: "تعذر تحميل الحساب.", retry: "إعادة المحاولة" },
+  en: { title: "Account", shop: "Shop details", shopD: "Name, logo and contact", points: "My points", pointsD: "Balance and history", bal: "Balance", earned: "Earned", used: "Used", history: "Transaction history", settings: "Shop settings", lang: "Language", policies: "Policies & privacy", details: "Activity & stats", admin: "Admin panel", logout: "Log out", loading: "Loading...", err: "Could not load your account.", retry: "Retry" },
 };
 
 function Row({ href, icon, title, sub, end, onClick, danger }) {
@@ -28,7 +28,8 @@ export default function AccountPage() {
   const supabase = useMemo(() => createClient(), []);
   const { lang, setLang, dir } = useLang();
   const t = T[lang];
-  const [s, setS] = useState({ loading: true, error: false, user: null, shop: null, balance: null, admin: false });
+  const [s, setS] = useState({ loading: true, error: false, user: null, shop: null, balance: null, earned: 0, spent: 0, admin: false });
+  const [logo, setLogo] = useState(null);
 
   async function load() {
     setS((x) => ({ ...x, loading: true, error: false }));
@@ -36,14 +37,14 @@ export default function AccountPage() {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return router.replace("/login");
       const [shop, pts, prof] = await Promise.all([
-        supabase.from("shops").select("id, name").eq("owner_id", user.id).order("created_at", { ascending: true }).limit(1).maybeSingle(),
-        supabase.from("user_points").select("balance").eq("user_id", user.id).maybeSingle(),
+        supabase.from("shops").select("id, name, whatsapp, instagram, address").eq("owner_id", user.id).order("created_at", { ascending: true }).limit(1).maybeSingle(),
+        supabase.from("user_points").select("balance, total_earned, total_spent").eq("user_id", user.id).maybeSingle(),
         supabase.from("profiles").select("is_super_admin, account_status").eq("id", user.id).maybeSingle(),
       ]);
-      setS({ loading: false, error: false, user, shop: shop.data, balance: pts.data ? Number(pts.data.balance || 0) : null, admin: prof.data?.is_super_admin === true && prof.data.account_status === "active" });
+      setS({ loading: false, error: false, user, shop: shop.data, balance: pts.data ? Number(pts.data.balance || 0) : null, earned: Number(pts.data?.total_earned || 0), spent: Number(pts.data?.total_spent || 0), admin: prof.data?.is_super_admin === true && prof.data.account_status === "active" });
     } catch { setS((x) => ({ ...x, loading: false, error: true })); }
   }
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); fetch("/api/shop/logo", { cache: "no-store" }).then((r) => r.json()).then((d) => setLogo(d?.logo_url || null)).catch(() => {}); }, []);
 
   async function logout() { await supabase.auth.signOut(); router.replace("/login"); }
 
@@ -55,14 +56,21 @@ export default function AccountPage() {
     <main dir={dir} lang={lang} style={{ minHeight: "100dvh", padding: "calc(18px + env(safe-area-inset-top)) 16px 8px", maxWidth: 560, margin: "0 auto" }}>
       <h1 className="z-title">{t.title}</h1>
       <div className="z-card" style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 14 }}>
-        <span style={{ width: 52, height: 52, borderRadius: 16, background: "var(--z-primary)", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="store" size={26} /></span>
-        <div style={{ minWidth: 0 }}><div style={{ fontWeight: 800, fontSize: 17, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.shop?.name}</div><div className="z-sub" style={{ margin: 0, direction: "ltr", textAlign: dir === "rtl" ? "right" : "left", overflow: "hidden", textOverflow: "ellipsis" }}>{s.user?.email}</div></div>
+        <span style={{ width: 56, height: 56, borderRadius: 16, background: logo ? "#fff" : "var(--z-primary)", border: logo ? "1px solid var(--z-line)" : 0, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", flexShrink: 0 }}>{logo ? <img src={logo} alt="" style={{ width: "100%", height: "100%", objectFit: "contain" }} /> : <Icon name="store" size={26} />}</span>
+        <div style={{ minWidth: 0, flex: 1 }}><div style={{ fontWeight: 800, fontSize: 17, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.shop?.name}</div><div className="z-sub" style={{ margin: 0, direction: "ltr", textAlign: dir === "rtl" ? "right" : "left", overflow: "hidden", textOverflow: "ellipsis" }}>{s.shop?.whatsapp || s.user?.email}</div></div>
+        <Link href="/setup-shop?full=1" aria-label={t.settings} className="z-chip" style={{ width: 44, padding: 0, justifyContent: "center" }}><Icon name="edit" size={18} /></Link>
       </div>
+
+      <Link href="/points" className="z-card" style={{ display: "block", marginTop: 14, textDecoration: "none", color: "#fff", background: "linear-gradient(135deg,var(--z-primary),var(--z-primary-dark))", border: 0 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, opacity: .9, fontWeight: 600 }}><Icon name="bolt" size={19} />{t.bal}</div>
+        <div style={{ fontSize: 38, fontWeight: 800, lineHeight: 1.2 }}>{s.balance !== null ? s.balance : "—"}</div>
+        <div style={{ display: "flex", gap: 16, fontSize: 13, opacity: .92, marginTop: 4 }}><span>{t.earned}: <b>{s.earned}</b></span><span>{t.used}: <b>{s.spent}</b></span></div>
+      </Link>
 
       <div className="z-card" style={{ padding: 0, marginTop: 14, overflow: "hidden" }}>
         <Row href="/setup-shop?full=1" icon="store" title={t.shop} sub={t.shopD} end={chev} />
         <div style={{ height: 1, background: "var(--z-line)" }} />
-        <Row href="/points" icon="bolt" title={t.points} sub={t.pointsD} end={s.balance !== null ? <b style={{ color: "var(--z-primary)" }}>{s.balance}</b> : chev} />
+        <Row href="/points" icon="file" title={t.history} sub={t.pointsD} end={chev} />
         <div style={{ height: 1, background: "var(--z-line)" }} />
         <Row href="/dashboard/details" icon="file" title={t.details} end={chev} />
         <div style={{ height: 1, background: "var(--z-line)" }} />

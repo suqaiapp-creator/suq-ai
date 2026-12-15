@@ -3,6 +3,13 @@
 /* مجموعة أيقونات موحدة (SVG خطّي 24×24). لا إيموجي في الواجهات. */
 const P = {
   home: "M3 11l9-8 9 8M5 10v10h14V10M10 20v-6h4v6",
+  search: "M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3",
+  more: "M12 6h.01M12 12h.01M12 18h.01",
+  trash: "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3",
+  download: "M12 3v12M7 11l5 5 5-5M4 20h16",
+  play: "M8 5v14l11-7z",
+  calendar: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4",
+  doc: "M7 3h8l4 4v14H7zM14 3v5h5M10 13h6M10 17h6",
   box: "M21 8l-9-5-9 5v8l9 5 9-5V8zM3.3 7.5L12 12l8.7-4.5M12 12v9",
   plus: "M12 5v14M5 12h14",
   grid: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
