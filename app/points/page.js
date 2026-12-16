@@ -111,7 +111,7 @@ export default function PointsPage() {
             </div>
           )}
           {st.opsState === "ok" && st.ops.length === 0 && <div className="z-sub" style={{ marginTop: 8 }}>{t.costsEmpty}</div>}
-          {st.opsState === "ok" && st.ops.map((o, i) => { const c = Number(o.points_cost || 0); return <div key={`${o.name}-${i}`} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, padding: "10px 0", borderTop: "1px solid var(--z-line)", marginTop: 8, fontSize: 14.5 }}><span style={{ flex: 1 }}>{costName(lang, o.operation_key, o.name)}</span><span className={c > 0 ? "z-badge z-badge-warn" : "z-badge"}>{c > 0 ? t.paid : t.free}</span><b>{c} {t.pts}</b></div>; })}
+          {st.opsState === "ok" && st.ops.map((o, i) => { const c = Number(o.points_cost || 0); return <div key={`${o.name}-${i}`} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, padding: "10px 0", borderTop: "1px solid var(--z-line)", marginTop: 8, fontSize: 14.5 }}><span style={{ flex: 1 }}>{costName(lang, o.operation_key, o.name)}</span><span className={c > 0 ? "z-badge z-badge-warn" : "z-badge"}>{c > 0 ? t.paid : t.free}</span><b>{c} {lang === "en" && c === 1 ? "pt" : t.pts}</b></div>; })}
           {st.opsState === "ok" && st.ops.length > 0 && <div className="z-sub" style={{ fontSize: 12.5, marginTop: 8 }}>{t.costNote}</div>}
         </div>
       </>}

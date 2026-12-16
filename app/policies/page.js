@@ -3,9 +3,15 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "../../lib/supabase/client";
+import useLang from "../../components/useLang";
 
 export default function PoliciesPage() {
   const router = useRouter();
+  const { lang, dir } = useLang();
+  const en = lang === "en";
+  const T = en
+    ? { loading: "Loading policies...", title: "Policies", none: "There are no active policies right now.", back: "Back to dashboard", upd: "Policy update", pending: "Updated policies need your approval before you continue using Zahla AI.", ver: "Version", ok: "Accepted", need: "Approval needed", agree: "I agree to this policy and its current version.", saving: "Saving approval...", cont: "Accept and continue", mustAll: "You must accept all policies", saveFail: "Could not save your approval", loadFail: "Could not load policies" }
+    : { loading: "جاري تحميل السياسات...", title: "السياسات", none: "لا توجد سياسات فعّالة حاليًا.", back: "العودة للوحة التحكم", upd: "تحديث السياسات", pending: "توجد سياسات محدثة تحتاج إلى موافقتك قبل متابعة استخدام زهلة AI.", ver: "الإصدار", ok: "تمت الموافقة", need: "تحتاج موافقة", agree: "أوافق على هذه السياسة وإصدارها الحالي.", saving: "جاري حفظ الموافقة...", cont: "الموافقة والمتابعة", mustAll: "يجب الموافقة على جميع السياسات", saveFail: "تعذر حفظ الموافقة", loadFail: "تعذر تحميل السياسات" };
   const supabase = createClient();
 
   const [loading, setLoading] = useState(true);
@@ -34,7 +40,7 @@ export default function PoliciesPage() {
       .order("created_at", { ascending: true });
 
     if (error) {
-      alert("تعذر تحميل السياسات");
+      alert(T.loadFail);
       return;
     }
 
@@ -64,7 +70,7 @@ export default function PoliciesPage() {
 
   async function acceptPolicies() {
     if (!allAccepted()) {
-      alert("يجب الموافقة على جميع السياسات");
+      alert(T.mustAll);
       return;
     }
 
@@ -99,7 +105,7 @@ export default function PoliciesPage() {
       router.replace("/dashboard");
     } catch (error) {
       console.error(error);
-      alert("تعذر حفظ الموافقة");
+      alert(T.saveFail);
     } finally {
       setSaving(false);
     }
@@ -108,7 +114,7 @@ export default function PoliciesPage() {
   if (loading) {
     return (
       <main
-        dir="rtl"
+        dir={dir}
         style={{
           minHeight: "100vh",
           display: "flex",
@@ -117,7 +123,7 @@ export default function PoliciesPage() {
           fontFamily: "Arial, sans-serif",
         }}
       >
-        جاري تحميل السياسات...
+        {T.loading}
       </main>
     );
   }
@@ -125,7 +131,7 @@ export default function PoliciesPage() {
   if (policies.length === 0) {
     return (
       <main
-        dir="rtl"
+        dir={dir}
         style={{
           minHeight: "100vh",
           background: "#f6f7f9",
@@ -143,10 +149,10 @@ export default function PoliciesPage() {
             textAlign: "center",
           }}
         >
-          <h1>السياسات</h1>
+          <h1>{T.title}</h1>
 
           <p style={{ color: "#666", lineHeight: 1.8 }}>
-            لا توجد سياسات فعّالة حاليًا.
+            {T.none}
           </p>
 
           <button
@@ -160,7 +166,7 @@ export default function PoliciesPage() {
               cursor: "pointer",
             }}
           >
-            العودة للوحة التحكم
+            {T.back}
           </button>
         </div>
       </main>
@@ -169,7 +175,7 @@ export default function PoliciesPage() {
 
   return (
     <main
-      dir="rtl"
+      dir={dir}
       style={{
         minHeight: "100vh",
         background: "#f6f7f9",
@@ -193,7 +199,7 @@ export default function PoliciesPage() {
           }}
         >
           <h1 style={{ margin: 0 }}>
-            تحديث السياسات
+            {T.upd}
           </h1>
 
           <p
@@ -203,7 +209,7 @@ export default function PoliciesPage() {
               lineHeight: 1.8,
             }}
           >
-            توجد سياسات محدثة تحتاج إلى موافقتك قبل متابعة استخدام زهلة AI.
+            {T.pending}
           </p>
         </div>
 
@@ -244,7 +250,7 @@ export default function PoliciesPage() {
                       fontSize: 14,
                     }}
                   >
-                    الإصدار {policy.version}
+                    {T.ver} {policy.version}
                   </div>
                 </div>
 
@@ -263,8 +269,8 @@ export default function PoliciesPage() {
                   }}
                 >
                   {isAccepted(policy)
-                    ? "تمت الموافقة"
-                    : "تحتاج موافقة"}
+                    ? T.ok
+                    : T.need}
                 </div>
               </div>
 
@@ -310,7 +316,7 @@ export default function PoliciesPage() {
                     }}
                   />
 
-                  أوافق على هذه السياسة وإصدارها الحالي.
+                  {T.agree}
                 </label>
               )}
             </section>
@@ -340,8 +346,8 @@ export default function PoliciesPage() {
           }}
         >
           {saving
-            ? "جاري حفظ الموافقة..."
-            : "الموافقة والمتابعة"}
+            ? T.saving
+            : T.cont}
         </button>
       </div>
     </main>
