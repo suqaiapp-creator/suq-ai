@@ -6,12 +6,9 @@ import { createClient } from "../../lib/supabase/client";
 import Icon from "../../components/Icon";
 import useLang from "../../components/useLang";
 import useCaps from "../../components/useCaps";
+import { opTitle, costName, reasonText } from "../../lib/points-labels";
 
 /* عرض فقط: لا كتابة ولا تعديل على نظام النقاط. المصدر: user_points / point_transactions / point_operations */
-const OPS = {
-  ar: { create_design: "إنشاء تصميم", edit_design: "تعديل تصميم", publish: "النشر", complete_ad: "إكمال إعلان", welcome_bonus: "رصيد البداية", points_purchase: "شراء نقاط" },
-  en: { create_design: "Create design", edit_design: "Edit design", publish: "Publish", complete_ad: "Complete ad", welcome_bonus: "Welcome balance", points_purchase: "Points purchase" },
-};
 const T = {
   ar: { title: "نقاطي", back: "حسابي", bal: "الرصيد المتبقي", earned: "المكتسبة", used: "المستخدمة", left: "المتبقية", hist: "سجل العمليات", all: "الكل", add: "إضافة", ded: "خصم", reason: "السبب", after: "الرصيد بعدها", none: "ما فيه عمليات بعد", loading: "جاري التحميل...", err: "تعذر تحميل النقاط.", retry: "إعادة المحاولة", costs: "تكلفة العمليات", costsErr: "الأسعار غير متاحة حالياً.", costsEmpty: "لا توجد أسعار عمليات منشورة حالياً.", pts: "نقطة", op: "عملية نقاط", freeNote: "الاستوديو المحلي (صور وفيديو من المتصفّح) مجاني ولا يخصم نقاطاً.", paidOn: "تُخصم النقاط فقط عند استخدام مزوّد ذكاء اصطناعي مدفوع.", paidOff: "المزوّدات المدفوعة متوقفة حالياً، لذلك لا تُخصم نقاط الآن.", freeVsPaid: "مجاني أم مدفوع؟", free: "مجاني", paid: "مدفوع", costNote: "تنطبق هذه التكاليف على العمليات المدفوعة فقط؛ الاستوديو المحلي مجاني. الأسعار كما هي في النظام ولا تتغيّر من هذه الصفحة." },
   en: { title: "My points", back: "Account", bal: "Remaining balance", earned: "Earned", used: "Used", left: "Remaining", hist: "Transaction history", all: "All", add: "Credits", ded: "Debits", reason: "Reason", after: "Balance after", none: "No transactions yet", loading: "Loading...", err: "Could not load points.", retry: "Retry", costs: "Operation costs", costsErr: "Prices are not available right now.", costsEmpty: "No operation prices are published right now.", pts: "pts", op: "Points operation", freeNote: "The local studio (images & video in your browser) is free and uses no points.", paidOn: "Points are deducted only when a paid AI provider is used.", paidOff: "Paid providers are currently off, so no points are deducted now.", freeVsPaid: "Free or paid?", free: "Free", paid: "Paid", costNote: "These costs apply to paid operations only; the local studio is free. Prices are shown as in the system and cannot be changed here." },
@@ -93,8 +90,8 @@ export default function PointsPage() {
                 <div key={x.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 14px", borderTop: i ? "1px solid var(--z-line)" : 0 }}>
                   <span style={{ width: 36, height: 36, borderRadius: 12, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: credit ? "var(--z-soft)" : "#FDECEA", color: credit ? "var(--z-primary)" : "var(--z-danger)" }}><span style={{ fontWeight: 800, fontSize: 20, lineHeight: 1 }}>{credit ? "+" : "−"}</span></span>
                   <span style={{ flex: 1, minWidth: 0 }}>
-                    <span style={{ display: "block", fontWeight: 700, fontSize: 14.5 }}>{OPS[lang][x.operation] || x.operation || t.op}</span>
-                    <span className="z-sub" style={{ display: "block", margin: 0, fontSize: 12.5 }}>{t.reason}: {x.description || (credit ? t.add : t.ded)}</span>
+                    <span style={{ display: "block", fontWeight: 700, fontSize: 14.5 }}>{opTitle(lang, x.operation, t.op)}</span>
+                    <span className="z-sub" style={{ display: "block", margin: 0, fontSize: 12.5 }}>{t.reason}: {reasonText(lang, x.operation, x.description, credit ? t.add : t.ded)}</span>
                     <span className="z-sub" style={{ display: "block", margin: 0, fontSize: 12 }}>{df(x.created_at)}{x.balance_after != null ? ` · ${t.after}: ${nf(x.balance_after)}` : ""}</span>
                   </span>
                   <b style={{ color: credit ? "var(--z-primary)" : "var(--z-danger)", direction: "ltr" }}>{credit ? "+" : "−"}{nf(Math.abs(Number(x.amount || 0)))}</b>
@@ -114,7 +111,7 @@ export default function PointsPage() {
             </div>
           )}
           {st.opsState === "ok" && st.ops.length === 0 && <div className="z-sub" style={{ marginTop: 8 }}>{t.costsEmpty}</div>}
-          {st.opsState === "ok" && st.ops.map((o, i) => { const c = Number(o.points_cost || 0); return <div key={`${o.name}-${i}`} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, padding: "10px 0", borderTop: "1px solid var(--z-line)", marginTop: 8, fontSize: 14.5 }}><span style={{ flex: 1 }}>{o.name}</span><span className={c > 0 ? "z-badge z-badge-warn" : "z-badge"}>{c > 0 ? t.paid : t.free}</span><b>{c} {t.pts}</b></div>; })}
+          {st.opsState === "ok" && st.ops.map((o, i) => { const c = Number(o.points_cost || 0); return <div key={`${o.name}-${i}`} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, padding: "10px 0", borderTop: "1px solid var(--z-line)", marginTop: 8, fontSize: 14.5 }}><span style={{ flex: 1 }}>{costName(lang, o.operation_key, o.name)}</span><span className={c > 0 ? "z-badge z-badge-warn" : "z-badge"}>{c > 0 ? t.paid : t.free}</span><b>{c} {t.pts}</b></div>; })}
           {st.opsState === "ok" && st.ops.length > 0 && <div className="z-sub" style={{ fontSize: 12.5, marginTop: 8 }}>{t.costNote}</div>}
         </div>
       </>}
