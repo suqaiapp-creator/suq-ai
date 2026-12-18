@@ -1,7 +1,7 @@
 "use client";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Icon from "./Icon";
-import BarcodeScan, { barcodeSupported } from "./BarcodeScan";
+import BarcodeField from "./BarcodeField";
 import useLang from "./useLang";
 
 const TX = {
@@ -19,8 +19,9 @@ export default function ProductForm({ mode, form, setForm, imageUrl, onFile, onS
   const { lang, dir } = useLang();
   const t = TX[lang];
   const cam = useRef(null), gal = useRef(null);
-  const [scan, setScan] = useState(false);
   const [note, setNote] = useState("");
+  const noteRef = useRef(null);
+  useEffect(() => { if (error || message) noteRef.current?.scrollIntoView({ block: "center", behavior: "smooth" }); }, [error, message]);
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
   function pick(e) {
     const file = e.target.files?.[0]; e.target.value = "";
@@ -30,8 +31,6 @@ export default function ProductForm({ mode, form, setForm, imageUrl, onFile, onS
   }
   return (
     <div dir={dir} lang={lang}>
-      {error && <div className="z-notice" role="alert" style={{ background: "#fef2f2", color: "#991b1b", marginBottom: 12 }}>{error}</div>}
-      {message && <div className="z-notice" role="status" style={{ marginBottom: 12 }}>{message}</div>}
 
       <div className="z-card">
         <div style={{ fontWeight: 800, marginBottom: 8 }}>{t.photo}</div>
@@ -61,12 +60,7 @@ export default function ProductForm({ mode, form, setForm, imageUrl, onFile, onS
         </div>
         <label className="z-label" htmlFor="pf-cat">{t.category}</label>
         <input id="pf-cat" className="z-input" value={form.category} maxLength={80} onChange={(e) => set("category", e.target.value)} />
-        <label className="z-label" htmlFor="pf-bar">{t.barcode}</label>
-        <div style={{ display: "flex", gap: 8 }}>
-          <input id="pf-bar" className="z-input" inputMode="numeric" value={form.barcode} maxLength={40} onChange={(e) => set("barcode", e.target.value)} style={{ direction: "ltr", textAlign: dir === "rtl" ? "right" : "left" }} />
-          <button type="button" className="z-chip" style={{ minHeight: 48, flexShrink: 0 }} onClick={() => (barcodeSupported() ? setScan(true) : setNote(t.scanNo))}><Icon name="search" size={18} />{t.scan}</button>
-        </div>
-        {note && mode === "edit" && <p className="z-sub">{note}</p>}
+        <BarcodeField id="pf-bar" value={form.barcode} onChange={(v) => set("barcode", v)} />
         <label className="z-label" htmlFor="pf-type">{t.type}</label>
         <select id="pf-type" className="z-input" value={form.product_type} onChange={(e) => set("product_type", e.target.value)}><option value="local">{t.local}</option><option value="imported">{t.imported}</option></select>
       </div>
@@ -78,9 +72,12 @@ export default function ProductForm({ mode, form, setForm, imageUrl, onFile, onS
       </details>
 
       {children}
+      <div ref={noteRef}>
+        {error && <div className="z-notice" role="alert" style={{ background: "#fef2f2", color: "#991b1b", marginTop: 14 }}>{error}</div>}
+        {message && <div className="z-notice" role="status" style={{ marginTop: 14 }}>{message}</div>}
+      </div>
       <button type="button" className="z-btn" style={{ marginTop: 14 }} disabled={saving} onClick={onSubmit}>{saving ? t.saving : t.save}</button>
       <button type="button" className="z-btn z-btn-ghost" style={{ marginTop: 8 }} disabled={saving} onClick={onCancel}>{t.cancel}</button>
-      {scan && <BarcodeScan tx={t} onClose={() => setScan(false)} onResult={(v) => { set("barcode", v); setScan(false); }} />}
     </div>
   );
 }

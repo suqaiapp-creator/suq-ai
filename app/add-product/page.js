@@ -7,6 +7,10 @@ import Icon from "../../components/Icon";
 import ProductForm, { EMPTY_FORM } from "../../components/ProductForm";
 import useLang from "../../components/useLang";
 import useCaps from "../../components/useCaps";
+import { messageFor, isOnline, uploadErrorKind, ensureUploaded } from "../../lib/products/net";
+import { runCreate } from "../../lib/products/flow";
+import useCreateOp from "../../lib/products/use-create-op";
+import PendingBanner from "../../components/PendingBanner";
 
 const T = {
   ar: { title: "إضافة منتج", back: "منتجاتي", loading: "جاري التحميل...", noShop: "لا يوجد محل مرتبط بحسابك. أنشئ بيانات المحل أولاً.", nameReq: "اسم المنتج مطلوب.", priceBad: "السعر غير صحيح.", saveErr: "حدث خطأ أثناء إضافة المنتج.", ok: "تمت إضافة المنتج." },
@@ -21,13 +25,17 @@ export default function AddProductPage() {
   const caps = useCaps();
   const t = T[lang];
   const [ctx, setCtx] = useState({ loading: true, user: null, shop: null });
+  // عملية الإنشاء: request_id ثابت حتى النجاح المؤكد + استعادة بعد إعادة التحميل (sessionStorage) دون إرسال تلقائي
+  const op = useCreateOp(ctx.user?.id, ctx.shop?.id, "add_form");
   const [form, setForm] = useState(EMPTY_FORM);
   const [file, setFile] = useState(null);
   const [preview, setPreview] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
-  const reqId = useRef(null);   // معرّف الطلب: ثابت عند إعادة المحاولة فيمنع الخادم التكرار
+  const upRef = useRef(null);   // الصورة المرفوعة (لإعادة استعمالها)
+  const busy = useRef(false);
+  const navigating = useRef(false);
 
   useEffect(() => {
     (async () => {
@@ -40,35 +48,46 @@ export default function AddProductPage() {
     })();
   }, []);
 
-  function onFile(f) { setFile(f); setPreview(URL.createObjectURL(f)); }
+  function onFile(f) { upRef.current = null; setFile(f); setPreview(URL.createObjectURL(f)); }
 
   async function submit() {
+    if (busy.current) return;   // يمنع الضغط المتكرر قبل أن تُحدَّث الحالة
     setError(""); setMessage("");
     if (!ctx.shop) return setError(t.noShop);
     if (!form.name.trim()) return setError(t.nameReq);
     if (form.price !== "" && (Number.isNaN(Number(form.price)) || Number(form.price) < 0)) return setError(t.priceBad);
-    setSaving(true);
+    if (!isOnline()) return setError(messageFor("offline", lang));
+    if (op.isBlocked()) return setError(messageFor("choosePrev", lang));   // عملية مستعادة: يلزم قرار المستخدم أولاً
+    busy.current = true; setSaving(true);
     try {
       let imageUrl = null;
       if (file) {
-        const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
-        const path = `${ctx.user.id}/${crypto.randomUUID()}.${ext}`;
-        const { error: ue } = await supabase.storage.from("products").upload(path, file, { cacheControl: "3600", upsert: false, contentType: file.type });
-        if (ue) throw ue;
-        imageUrl = supabase.storage.from("products").getPublicUrl(path).data.publicUrl;
+        op.restoreUpload(upRef, file);
+        try {
+          imageUrl = await ensureUploaded(upRef, file, {
+            userId: ctx.user.id, timeoutMs: 60000,
+            prepare: async (f) => ({ body: f, ext: f.name.split(".").pop()?.toLowerCase() || "jpg", type: f.type }),
+            upload: (path, up) => supabase.storage.from("products").upload(path, up.body, { cacheControl: "3600", upsert: false, contentType: up.type }),
+            publicUrl: (path) => supabase.storage.from("products").getPublicUrl(path).data.publicUrl,
+          });
+        } catch (e) { setError(messageFor(uploadErrorKind(e), lang)); return; }
+        op.rememberUpload(file, imageUrl);
       }
       const clean = Object.fromEntries(Object.entries(form).map(([k, v]) => [k, typeof v === "string" ? (v.trim() || null) : v]));
-      if (!reqId.current) reqId.current = crypto.randomUUID();
-      const res = await fetch("/api/products/create", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ request_id: reqId.current, fields: { ...clean, name: form.name.trim(), price: num(form.price) }, image_url: imageUrl, source: "add_form" }) });
-      const out = await res.json().catch(() => null);
-      if (!res.ok || !out?.ok || !out.product) throw new Error(t.saveErr);
-      const p = out.product;
-      reqId.current = null;
-      setMessage(t.ok);
+      const fields = { ...clean, name: form.name.trim(), price: num(form.price) };
+      const cur = op.getOp();
+      const r = await runCreate(cur, { fields, imageUrl, source: "add_form" }, { onState: (o) => op.persist(o) });
+      op.settle(r);
+      if (r.status !== "done") { setError(messageFor(r.phase === "update" ? "updateFail" : r.kind, lang)); return; }
+      const p = r.product;
+      upRef.current = null;
+      setMessage(r.imageKept ? messageFor("imageKept", lang) : t.ok); navigating.current = true;
       // التحليل الذكي مدفوع: لا نحوّل إليه إلا إذا كان متاحاً، وإلا إلى صفحة المنتج
-      router.push(caps.paid_ai ? `/product-intelligence/${p.id}` : `/products/${p.id}`);
-    } catch (e) { setError(e?.message || t.saveErr); setSaving(false); }
+      const dest = caps.paid_ai ? `/product-intelligence/${p.id}` : `/products/${p.id}`;
+      if (r.imageKept) setTimeout(() => router.push(dest), 2500); else router.push(dest);
+      return;   // نبقى في حالة "جاري الحفظ" حتى اكتمال الانتقال
+    } catch { setError(t.saveErr); }
+    finally { if (!navigating.current) { busy.current = false; setSaving(false); } }
   }
 
   return (
@@ -76,7 +95,10 @@ export default function AddProductPage() {
       <Link href="/products" style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "var(--z-muted)", textDecoration: "none", fontWeight: 600, minHeight: 40 }}><Icon name={lang === "en" ? "chevL" : "chevR"} size={18} />{t.back}</Link>
       <h1 className="z-title" style={{ marginBottom: 12 }}>{t.title}</h1>
       {ctx.loading ? <p className="z-sub">{t.loading}</p> : (
+        <>
+        {op.pend && <PendingBanner restored={op.pend.restored} onContinue={op.continuePrevious} onNew={() => { op.startNew(upRef); setError(""); }} />}
         <ProductForm mode="add" form={form} setForm={setForm} imageUrl={preview} onFile={onFile} onSubmit={submit} onCancel={() => router.push("/products")} saving={saving} error={error} message={message} />
+        </>
       )}
     </main>
   );

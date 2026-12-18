@@ -7,6 +7,7 @@ import Icon from "../../../components/Icon";
 import ProductForm, { EMPTY_FORM } from "../../../components/ProductForm";
 import useLang from "../../../components/useLang";
 import { productStatus } from "../../../lib/product-status";
+import { postJson, messageFor, isOnline, takeRequestId, clearRequestId, fingerprint } from "../../../lib/products/net";
 
 const T = {
   ar: { title: "تعديل المنتج", back: "المنتج", loading: "جاري التحميل...", nf: "المنتج غير موجود.", denied: "غير مصرح لك بتعديل هذا المنتج.", nameReq: "اسم المنتج مطلوب.", priceBad: "السعر غير صحيح.", saveErr: "حدث خطأ أثناء حفظ التعديلات.", ok: "تم حفظ التعديلات.", locked: "هذا المنتج مقفل", lockedD: "المنتج المقفل لا يمكن استخدامه في الإعلانات حتى تتم مراجعته من الإدارة.", reason: "السبب", unclear: "معلومات المنتج غير مكتملة", unclearD: "أكمل البيانات. عند استخدام المنتج في الإعلان سيُطلب منك تأكيد مسؤوليتك عنه.", safety: "توجد ملاحظة على سلامة المنتج" },
@@ -26,6 +27,7 @@ export default function EditProductPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const busy = useRef(false);
   const reqRef = useRef(null);   // معرّف الطلب: ثابت عند إعادة المحاولة فيمنع الخادم التكرار
 
   useEffect(() => {
@@ -42,22 +44,23 @@ export default function EditProductPage() {
   }, [id]);
 
   async function submit() {
+    if (busy.current) return;   // يمنع الضغط المتكرر قبل تحديث الحالة
     setError(""); setMessage("");
     if (!form.name.trim()) return setError(t.nameReq);
     if (form.price !== "" && (Number.isNaN(Number(form.price)) || Number(form.price) < 0)) return setError(t.priceBad);
-    setSaving(true);
+    if (!isOnline()) return setError(messageFor("offline", lang));
+    busy.current = true; setSaving(true);
     try {
       const clean = Object.fromEntries(KEYS.map((k) => [k, typeof form[k] === "string" ? (form[k].trim() || null) : form[k]]));
       // نفس الحقول السابقة فقط: لا تغيير لحالة التحقق أو السلامة أو الصورة من هنا. الحفظ والتسجيل من الخادم بجلسة التاجر.
-      if (!reqRef.current) reqRef.current = crypto.randomUUID();
-      const res = await fetch("/api/products/update", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ request_id: reqRef.current, product_id: id, fields: { ...clean, name: form.name.trim(), price: num(form.price), currency: form.currency || "AED", product_type: form.product_type || "local" }, source: "edit_form" }) });
-      const out = await res.json().catch(() => null);
-      if (!res.ok || !out?.ok) throw new Error(t.saveErr);
-      reqRef.current = null;
+      const fields = { ...clean, name: form.name.trim(), price: num(form.price), currency: form.currency || "AED", product_type: form.product_type || "local" };
+      const rid = takeRequestId(reqRef, fingerprint({ id, fields }));   // نفس الطلب => نفس المعرّف
+      const r = await postJson("/api/products/update", { request_id: rid, product_id: id, fields, source: "edit_form" });
+      if (r.kind !== "ok") { setError(messageFor(r.kind === "http" ? "server" : r.kind, lang)); return; }
+      clearRequestId(reqRef);
       setMessage(t.ok);
-    } catch (e) { setError(e?.message || t.saveErr); }
-    setSaving(false);
+    } catch { setError(t.saveErr); }
+    finally { busy.current = false; setSaving(false); }
   }
 
   const back = <Link href={`/products/${id}`} style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "var(--z-muted)", textDecoration: "none", fontWeight: 600, minHeight: 40 }}><Icon name={lang === "en" ? "chevL" : "chevR"} size={18} />{t.back}</Link>;

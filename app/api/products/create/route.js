@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { rateLimit, tooManyRequests } from "../../../../lib/security/rate-limit";
-import { merchantCtx, logProductEvent, cleanSource } from "../../../../lib/products/server";
+import { merchantCtx, logProductEvent, resolveDedupedCreate, cleanSource } from "../../../../lib/products/server";
 import { cleanFields, imageUrlOk, detUuid, UUID_RE } from "../../../../lib/products/pure";
 
 /*
@@ -36,18 +36,16 @@ export async function POST(req) {
     };
     const SEL = "id, name, price, category, image_url, product_type";
     let { data: product, error } = await supabase.from("products").insert(row).select(SEL).single();
-    let deduped = false;
     if (error) {
       if (error.code === "23505") {
-        // نفس request_id أُرسل من قبل (إعادة إرسال/تزامن): نرجع المنتج الموجود دون إنشاء ولا تسجيل ثانٍ
-        const { data: ex } = await supabase.from("products").select(SEL).eq("id", id).eq("shop_id", shop.id).maybeSingle();
-        if (!ex) return no("duplicate", 409);
-        product = ex; deduped = true;
+        // نفس request_id أُرسل من قبل (إعادة إرسال/تزامن): لا إنشاء ثانٍ. يُرجَع المنتج الأصلي ويُستعاد سجل create_product المفقود بمعرّف حتمي.
+        const d = await resolveDedupedCreate({ supabase, user, shop, id, sel: SEL, requestId, source: cleanSource(body?.source) });
+        if (!d.ok) return no(d.error, d.status);
+        return NextResponse.json({ ok: true, deduped: true, logged: d.logged, product: d.product });
       } else {
         return no(error.code === "42501" ? "forbidden" : "save_failed", error.code === "42501" ? 403 : 400);
       }
     }
-    if (deduped) return NextResponse.json({ ok: true, deduped: true, product });
     const log = await logProductEvent({ action: "create_product", user, shop, product, requestId, source: cleanSource(body?.source) });
     return NextResponse.json({ ok: true, product, logged: log.ok });
   } catch {

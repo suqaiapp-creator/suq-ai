@@ -6,6 +6,11 @@ import Link from "next/link";
 import { createClient } from "../../lib/supabase/client";
 import Icon from "../../components/Icon";
 import useLang from "../../components/useLang";
+import BarcodeField from "../../components/BarcodeField";
+import { messageFor, isOnline, uploadErrorKind, ensureUploaded } from "../../lib/products/net";
+import { runCreate } from "../../lib/products/flow";
+import useCreateOp from "../../lib/products/use-create-op";
+import PendingBanner from "../../components/PendingBanner";
 import Stepper from "../../components/Stepper";
 import { ACTIVITIES, activityOf, activityById } from "../../lib/activities";
 import { SCENES, SCENE_BY_GROUP } from "../../lib/studio/scene/scenes";
@@ -76,9 +81,13 @@ export default function CreatePage() {
   const [preview, setPreview] = useState("");
   const [nName, setNName] = useState("");
   const [nPrice, setNPrice] = useState("");
+  const [nBar, setNBar] = useState("");
   const [nAct, setNAct] = useState("general");
   const [saving, setSaving] = useState(false);
-  const reqRef = useRef(null);   // معرّف الطلب: ثابت عند إعادة المحاولة فيمنع الخادم التكرار
+  const upRef = useRef(null);    // الصورة المرفوعة (لإعادة استعمالها)
+  const busy = useRef(false);
+  // عملية الإنشاء: request_id ثابت حتى النجاح المؤكد + استعادة بعد إعادة التحميل (sessionStorage) دون إرسال تلقائي
+  const op = useCreateOp(user?.id, shop?.id, "create_flow");
   const [formErr, setFormErr] = useState("");
   const camRef = useRef(null), galRef = useRef(null);
 
@@ -109,34 +118,42 @@ export default function CreatePage() {
     if (!f) return; setFormErr("");
     if (!f.type.startsWith("image/")) return setFormErr(t.imgType);
     if (f.size > 10 * 1024 * 1024) return setFormErr(t.imgBig);
-    setFile(f); setPreview(URL.createObjectURL(f));
+    upRef.current = null; setFile(f); setPreview(URL.createObjectURL(f));
   }
 
   async function saveProduct() {
+    if (busy.current) return;   // يمنع الضغط المتكرر قبل تحديث الحالة
     setFormErr("");
     if (!file) return setFormErr(t.photoReq);
     if (!nName.trim()) return setFormErr(t.nameReq);
     let priceNum = null;
     if (nPrice.trim() !== "") { priceNum = Number(nPrice.replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d))); if (!Number.isFinite(priceNum) || priceNum < 0) return setFormErr(t.priceBad); }
-    setSaving(true);
+    if (!isOnline()) return setFormErr(messageFor("offline", lang));
+    if (op.isBlocked()) return setFormErr(messageFor("choosePrev", lang));   // عملية مستعادة: يلزم قرار المستخدم أولاً
+    busy.current = true; setSaving(true);
     try {
-      const up = await shrink(file);
-      const ext = up.type === "image/png" ? "png" : up.type === "image/webp" ? "webp" : "jpg";
-      const path = `${user.id}/${crypto.randomUUID()}.${ext}`;
-      const { error: ue } = await supabase.storage.from("products").upload(path, up, { cacheControl: "3600", upsert: false, contentType: up.type });
-      if (ue) throw ue;
-      const { data: pub } = supabase.storage.from("products").getPublicUrl(path);
-      if (!reqRef.current) reqRef.current = crypto.randomUUID();
-      const res = await fetch("/api/products/create", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ request_id: reqRef.current, fields: { name: nName.trim(), category: activityById(nAct).category, price: priceNum, currency: shop.currency || "AED", product_type: "local" }, image_url: pub.publicUrl, source: "create_flow" }) });
-      const out = await res.json().catch(() => null);
-      if (!res.ok || !out?.ok || !out.product) throw new Error("save");
-      const row = out.product;
-      reqRef.current = null;
+      let imageUrl;
+      op.restoreUpload(upRef, file);
+      try {
+        imageUrl = await ensureUploaded(upRef, file, {
+          userId: user.id, timeoutMs: 60000,
+          prepare: async (f) => { const up = await shrink(f); return { body: up, ext: up.type === "image/png" ? "png" : up.type === "image/webp" ? "webp" : "jpg", type: up.type }; },
+          upload: (path, up) => supabase.storage.from("products").upload(path, up.body, { cacheControl: "3600", upsert: false, contentType: up.type }),
+          publicUrl: (path) => supabase.storage.from("products").getPublicUrl(path).data.publicUrl,
+        });
+      } catch (e) { setFormErr(messageFor(uploadErrorKind(e), lang)); return; }
+      op.rememberUpload(file, imageUrl);
+      const fields = { name: nName.trim(), category: activityById(nAct).category, price: priceNum, currency: shop.currency || "AED", product_type: "local", ...(nBar.trim() ? { barcode: nBar.trim() } : {}) };
+      const r = await runCreate(op.getOp(), { fields, imageUrl, source: "create_flow" }, { onState: (o) => op.persist(o) });
+      op.settle(r);
+      if (r.status !== "done") { setFormErr(messageFor(r.phase === "update" ? "updateFail" : r.kind, lang)); return; }
+      const row = { name: fields.name, price: fields.price, category: fields.category, image_url: imageUrl, ...r.product };
+      if (r.imageKept) setError(messageFor("imageKept", lang));
+      upRef.current = null;
       setProducts((p) => [row, ...p]); setProductId(row.id);
-      setAdding(false); setFile(null); setPreview(""); setNName(""); setNPrice(""); setNAct("general");
+      setAdding(false); setFile(null); setPreview(""); setNName(""); setNPrice(""); setNBar(""); setNAct("general");
       setStep(1);
-    } catch { setFormErr(t.saveErr); } finally { setSaving(false); }
+    } catch { setFormErr(t.saveErr); } finally { busy.current = false; setSaving(false); }
   }
 
   const sceneIds = useMemo(() => {
@@ -184,6 +201,7 @@ export default function CreatePage() {
       {step === 0 && adding && (
         <section className="z-card">
           <h2 style={{ fontSize: 18, margin: "0 0 10px" }}>{t.newProduct}</h2>
+          {op.pend && <PendingBanner restored={op.pend.restored} onContinue={op.continuePrevious} onNew={() => { op.startNew(upRef); setFormErr(""); }} />}
           <div style={{ aspectRatio: "4/3", borderRadius: 14, background: "var(--z-soft)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
             {preview ? <img src={preview} alt="" style={{ width: "100%", height: "100%", objectFit: "contain" }} /> : <Icon name="camera" size={44} style={{ color: "var(--z-muted)" }} />}
           </div>
@@ -197,6 +215,7 @@ export default function CreatePage() {
           <input id="np-name" className="z-input" value={nName} onChange={(e) => setNName(e.target.value)} maxLength={80} />
           <label className="z-label" htmlFor="np-price">{t.price}</label>
           <input id="np-price" className="z-input" inputMode="decimal" value={nPrice} onChange={(e) => setNPrice(e.target.value)} maxLength={10} />
+          <BarcodeField id="np-bar" value={nBar} onChange={setNBar} />
           <div className="z-label">{t.activity}</div>
           <div className="z-scroll-x">
             {ACTIVITIES.map((a) => <button key={a.id} type="button" className="z-chip" aria-pressed={nAct === a.id} onClick={() => setNAct(a.id)}><Icon name={a.icon} size={16} />{isEn ? a.en : a.ar}</button>)}
