@@ -283,52 +283,29 @@ export default function AdminReviewPage() {
         description = `فتح قفل المنتج: ${product.name}`;
       }
 
-      const { error: updateError } = await supabase
-        .from("products")
-        .update(updateData)
-        .eq("id", product.id);
-
-      if (updateError) {
-        throw updateError;
-      }
-
-      const { error: moderationError } = await supabase
-        .from("product_moderation")
-        .insert({
-          product_id: product.id,
+      /* تعديل المنتج + سجل الإشراف + التدقيق في معاملة واحدة داخل DB؛ الفشل يُظهر خطأً ولا يترك حالة جزئية */
+      const { error: updateError } = await supabase.rpc("admin_apply_product_decision", {
+        p_product_id: product.id,
+        p_patch: updateData,
+        p_moderation: {
           action,
           status: moderationStatus,
           reason,
           level: updateData.safety_level || product.safety_level || "low",
           notes: description,
-          admin_id: user.id,
-        });
-
-      if (moderationError) {
-        console.error(moderationError);
-      }
-
-      const { error: activityError } = await supabase
-        .from("activity_logs")
-        .insert({
-          user_id: user.id,
-          shop_id: product.shop_id || null,
+        },
+        p_audit: {
           action: `product_${action}`,
-          entity_type: "product",
-          entity_id: product.id,
           description,
           metadata: {
             product_name: product.name,
             action,
-            previous_safety_status:
-              product.safety_status,
-            new_safety_status:
-              updateData.safety_status,
           },
-        });
+        },
+      });
 
-      if (activityError) {
-        console.error(activityError);
+      if (updateError) {
+        throw updateError;
       }
 
       setMessage(

@@ -6,6 +6,15 @@ import { randomUUID } from "node:crypto";
 import { mapProjectTree } from "../../../../../lib/ai-employee/project-map";
 
 import { analyzeProjectDependencies } from "../../../../../lib/ai-employee/project-dependencies";
+import {
+  PINNED_REPO,
+  GuardError,
+  evaluateEnvironmentPolicy,
+  verifyRepoAndBranch,
+  assertEditWriteAllowed,
+  auditFields,
+  sha256Hex,
+} from "../../../../../lib/ai-employee/github-write-guard";
 
 export const runtime = "nodejs";
 
@@ -18,14 +27,15 @@ const SUPABASE_SERVICE_ROLE_KEY =
 const GITHUB_TOKEN =
   process.env.GITHUB_TOKEN;
 
-const GITHUB_OWNER =
-  process.env.GITHUB_OWNER || "suqaiapp-creator";
+/* B1-ج: المستودع مثبّت في الكود (لا قيم من env ولا افتراضات). main هنا للقراءة فقط ولا يُستعمل أبداً للكتابة. */
+const GITHUB_OWNER = PINNED_REPO.owner;
 
-const GITHUB_REPO =
-  process.env.GITHUB_REPO || "suq-ai";
+const GITHUB_REPO = PINNED_REPO.repo;
 
-const GITHUB_BRANCH =
+const GITHUB_READ_BRANCH =
   "main";
+
+const GITHUB_REPO_URL_PREFIX = `https://api.github.com/repos/${PINNED_REPO.owner}/${PINNED_REPO.repo}`;
 
 const MAX_FILE_SIZE =
   500000;
@@ -175,6 +185,17 @@ async function githubRequest(
     );
   }
 
+  /* B1-ج: التوكن لا يُرسل إلا إلى المستودع المثبّت، وأي طلب غير GET يمر حصراً عبر githubWrite المحمي. */
+  const { writeAuthorized, ...fetchOptions } = options;
+  if (typeof url !== "string" || !(url === GITHUB_REPO_URL_PREFIX || url.startsWith(GITHUB_REPO_URL_PREFIX + "/") || url.startsWith(GITHUB_REPO_URL_PREFIX + "?"))) {
+    throw new GuardError("url_not_allowed", "وجهة GitHub غير مسموحة.");
+  }
+  const method = String(fetchOptions.method || "GET").toUpperCase();
+  if (method !== "GET" && writeAuthorized !== true) {
+    throw new GuardError("write_not_authorized", "طلب كتابة على GitHub بدون تفويض الحارس.");
+  }
+  options = writeAuthorized === true ? { ...fetchOptions, redirect: "error" } : fetchOptions;
+
   const response =
     await fetch(
       url,
@@ -257,7 +278,7 @@ function normalizeDirectoryPath(value = "") {
   return path;
 }
 
-async function githubListDirectory(path, ref = GITHUB_BRANCH) {
+async function githubListDirectory(path, ref = GITHUB_READ_BRANCH) {
   const encoded = path.split("/").map(encodeURIComponent).join("/");
   const url = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/contents/${encoded}?ref=${encodeURIComponent(ref)}`;
   const data = await githubRequest(url, { method: "GET", redirect: "error", signal: AbortSignal.timeout(10000) });
@@ -271,7 +292,7 @@ async function githubListDirectory(path, ref = GITHUB_BRANCH) {
   }
   entries.sort((a,b) => a.type === b.type ? a.path.localeCompare(b.path) : a.type === "dir" ? -1 : 1);
   return {
-    path, repository: `${GITHUB_OWNER}/${GITHUB_REPO}`, branch: GITHUB_BRANCH,
+    path, repository: `${GITHUB_OWNER}/${GITHUB_REPO}`, branch: GITHUB_READ_BRANCH,
     entries: entries.slice(0, 200), total_visible_entries: entries.length,
     returned_entries: Math.min(entries.length, 200),
     truncated: entries.length > 200 || data.length >= 1000,
@@ -282,19 +303,35 @@ async function githubListDirectory(path, ref = GITHUB_BRANCH) {
   };
 }
 
-// ملفات حساسة لا يكتب عليها الموظف الذكي أبداً (حتى بأمر الأدمن): الأمان والإعدادات والتبعيات ولوحة الإدارة
+// طبقة قديمة إضافية (تبقى كما هي)؛ الحارس المركزي أضيق منها ويُطبَّق قبلها.
 const WRITE_PROTECTED = [
   /^\.github\//i, /^\.env/i, /^package(-lock)?\.json$/i, /^next\.config\./i, /^vercel\.json$/i,
   /^middleware\.(js|ts)$/i, /^lib\/security\//i, /^lib\/ai-employee\/security\.js$/i,
   /^lib\/supabase\//i, /^app\/api\/admin\//i, /^app\/admin\//i, /^scripts\//i,
 ];
 
-async function githubWrite(
+/*
+ * المسار الوحيد لكتابة GitHub في هذا الملف. يعيد تقييم الحارس كاملاً (بيئة + اعتماد + مسار + ربط البصمة + SHA)
+ * قبل أي fetch، ولا يقبل فرعاً إلا ما أقرّته سياسة البيئة (لا main، لا افتراضي).
+ */
+async function githubWrite({
   path,
   content,
-  sha,
-  message
-) {
+  baseFile,
+  message,
+  branch,
+  inputData,
+  approvalStatus,
+}) {
+  assertEditWriteAllowed({
+    env: process.env,
+    path,
+    inputData,
+    approvalStatus,
+    currentFile: baseFile,
+    content,
+    branch,
+  });
   if (WRITE_PROTECTED.some((re) => re.test(String(path || "")))) {
     throw new Error("هذا الملف محمي ولا يمكن للموظف الذكي تعديله.");
   }
@@ -307,7 +344,7 @@ async function githubWrite(
       .join("/");
 
   const url =
-    `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/contents/${encodedPath}`;
+    `${GITHUB_REPO_URL_PREFIX}/contents/${encodedPath}`;
 
   const encodedContent =
     Buffer.from(
@@ -322,14 +359,14 @@ async function githubWrite(
     {
       method:
         "PUT",
+      writeAuthorized: true,
       body:
         JSON.stringify({
           message,
           content:
             encodedContent,
-          branch:
-            GITHUB_BRANCH,
-          sha,
+          branch,
+          sha: baseFile.sha,
         }),
       headers: {
         "Content-Type":
@@ -367,12 +404,12 @@ function assertSafeFileContent(content) {
   }
 }
 
-async function githubReadFile(path) {
+async function githubReadFile(path, ref = GITHUB_READ_BRANCH) {
   if (!path || normalizePath(path) !== path) {
     throw new Error("الوصول إلى هذا المسار غير مسموح.");
   }
   const encodedPath = path.split("/").map(encodeURIComponent).join("/");
-  const url = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/contents/${encodedPath}?ref=${encodeURIComponent(GITHUB_BRANCH)}`;
+  const url = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/contents/${encodedPath}?ref=${encodeURIComponent(ref)}`;
   const data = await githubRequest(url, {
     method: "GET", redirect: "error", signal: AbortSignal.timeout(10000),
   });
@@ -743,7 +780,7 @@ async function runBuildPreflight() {
       `${GITHUB_OWNER}/${GITHUB_REPO}`,
 
     branch:
-      GITHUB_BRANCH,
+      GITHUB_READ_BRANCH,
 
     safety: {
       files_modified:
@@ -778,7 +815,7 @@ async function runBuildPreflight() {
 async function getGithubBranchHead() {
   const url =
     `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}` +
-    `/commits/${encodeURIComponent(GITHUB_BRANCH)}`;
+    `/commits/${encodeURIComponent(GITHUB_READ_BRANCH)}`;
 
   const data =
     await githubGet(
@@ -1666,7 +1703,7 @@ export async function POST(
         throw new Error("خريطة المشروع تحتاج الموافقة المطلوبة للأمر.");
       }
       const head = await githubRequest(
-        `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/commits/${encodeURIComponent(GITHUB_BRANCH)}`,
+        `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/commits/${encodeURIComponent(GITHUB_READ_BRANCH)}`,
         { method: "GET", redirect: "error", signal: AbortSignal.timeout(5000) }
       );
       if (!/^[a-f0-9]{40}$/i.test(head?.sha || "")) {
@@ -1687,7 +1724,7 @@ export async function POST(
       const map = mapProjectTree({ treeResponse, path, maxEntries: 500 });
       const outputData = {
         ...map, mode: "project_map", repository: `${GITHUB_OWNER}/${GITHUB_REPO}`,
-        branch: GITHUB_BRANCH, commit_sha: commit, snapshot_pinned: true,
+        branch: GITHUB_READ_BRANCH, commit_sha: commit, snapshot_pinned: true,
         tree_sha: treeSha, requests: 2,
         github_read: true, github_write_used: false, files_modified: false,
         files_created: false, openai_used: false, runway_used: false,
@@ -1722,7 +1759,7 @@ export async function POST(
         throw new Error("ملف التأثير المستهدف غير صالح.");
       }
       const base = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}`;
-      const head = await githubRequest(`${base}/commits/${encodeURIComponent(GITHUB_BRANCH)}`, {
+      const head = await githubRequest(`${base}/commits/${encodeURIComponent(GITHUB_READ_BRANCH)}`, {
         method: "GET", redirect: "error", signal: AbortSignal.timeout(5000),
       });
       const commit = head?.sha;
@@ -1775,7 +1812,7 @@ export async function POST(
       }
       const outputData = {
         ...analysis, path, mode: "dependency_analysis", repository: `${GITHUB_OWNER}/${GITHUB_REPO}`,
-        branch: GITHUB_BRANCH, commit_sha: commit, tree_sha: treeSha, snapshot_pinned: true,
+        branch: GITHUB_READ_BRANCH, commit_sha: commit, tree_sha: treeSha, snapshot_pinned: true,
         impact_analysis: targetPath !== null,
         map_complete: map.complete, scope_map_complete: scoped.complete, requests: 2 + blobRequests,
         github_read: true, github_write_used: false, files_modified: false, files_created: false,
@@ -1838,7 +1875,7 @@ export async function POST(
             `${GITHUB_OWNER}/${GITHUB_REPO}`,
 
           branch:
-            GITHUB_BRANCH,
+            GITHUB_READ_BRANCH,
         }
       );
 
@@ -2543,23 +2580,89 @@ export async function POST(
         );
       }
 
+      /*
+       * B1-ج: المرحلة 1 — سياسة البيئة قبل أي اتصال بالكتابة. الحجب يُنهي الأمر failed
+       * (catch أدناه) فلا يبقى running ولا يُعاد استخدام اعتماده؛ المحاولة الجديدة تحتاج أمراً واعتماداً جديدين.
+       */
+      const envPolicy = evaluateEnvironmentPolicy(process.env);
+      if (!envPolicy.allowed) {
+        await safeLog(
+          serviceClient,
+          commandId,
+          "github_write_blocked",
+          auditFields({
+            decision: "blocked",
+            code: envPolicy.code,
+            path,
+            operation: "edit_file",
+            branch: envPolicy.branch || null,
+            vercelEnv: envPolicy.vercel_env,
+          })
+        );
+        throw new GuardError(envPolicy.code, envPolicy.message);
+      }
+      const writeBranch = envPolicy.branch;
+
+      // المستودع والفرع من GitHub نفسه (GET فقط): ليس الفرع الافتراضي ولا main، وموجود.
+      await verifyRepoAndBranch({
+        fetchJson: (url) =>
+          githubRequest(url, { method: "GET", redirect: "error", signal: AbortSignal.timeout(10000) }),
+        branch: writeBranch,
+      });
+
+      // الملف الأساسي يُقرأ من فرع الكتابة نفسه (لا من main).
+      const baseFile = await githubReadFile(path, writeBranch);
+
+      try {
+        assertEditWriteAllowed({
+          env: process.env,
+          path,
+          inputData,
+          approvalStatus: command.approval_status,
+          currentFile: baseFile,
+          content: newContent,
+          branch: writeBranch,
+        });
+      } catch (guardError) {
+        await safeLog(
+          serviceClient,
+          commandId,
+          "github_write_blocked",
+          auditFields({
+            decision: "blocked",
+            code: guardError?.code || "guard_error",
+            path,
+            operation: "edit_file",
+            branch: writeBranch,
+            vercelEnv: envPolicy.vercel_env,
+            currentSha: baseFile.sha,
+          })
+        );
+        throw guardError;
+      }
+
       await safeLog(
         serviceClient,
         commandId,
-        "write_authorized",
+        "github_write_allowed",
         {
-          path,
-
-          approval_status:
-            command.approval_status,
-
-          confirm_write:
-            inputData.confirm_write,
+          ...auditFields({
+            decision: "allowed",
+            code: "ok",
+            path,
+            operation: "edit_file",
+            branch: writeBranch,
+            vercelEnv: envPolicy.vercel_env,
+            currentSha: baseFile.sha,
+          }),
+          approval_status: command.approval_status,
+          confirm_write: inputData.confirm_write,
+          content_sha256: sha256Hex(newContent),
         }
       );
 
       /*
-       * Snapshot للـ Rollback.
+       * Snapshot للـ Rollback (يسجّل الفرع الفعلي ليتطابق فرع التراجع).
        */
 
       const rollbackSnapshot =
@@ -2570,13 +2673,13 @@ export async function POST(
           path,
 
           branch:
-            GITHUB_BRANCH,
+            writeBranch,
 
           previous_sha:
-            currentFile.sha,
+            baseFile.sha,
 
           previous_content:
-            currentFile.content,
+            baseFile.content,
 
           created_at:
             new Date().toISOString(),
@@ -2590,24 +2693,24 @@ export async function POST(
           path,
 
           previous_sha:
-            currentFile.sha,
+            baseFile.sha,
         }
       );
 
       /*
-       * GitHub Write.
+       * GitHub Write (عبر الحارس فقط).
        */
 
       const writeResult =
-        await githubWrite(
+        await githubWrite({
           path,
-
-          newContent,
-
-          currentFile.sha,
-
-          `AI Employee: update ${path}`
-        );
+          content: newContent,
+          baseFile,
+          message: `AI Employee: update ${path}`,
+          branch: writeBranch,
+          inputData,
+          approvalStatus: command.approval_status,
+        });
 
       await safeLog(
         serviceClient,
@@ -2615,6 +2718,9 @@ export async function POST(
         "github_write_completed",
         {
           path,
+
+          branch:
+            writeBranch,
 
           commit_sha:
             writeResult?.commit?.sha ||
@@ -2627,12 +2733,13 @@ export async function POST(
       );
 
       /*
-       * Verify بعد الكتابة.
+       * Verify بعد الكتابة (من فرع الكتابة).
        */
 
       const verifiedFile =
         await githubReadFile(
-          path
+          path,
+          writeBranch
         );
 
       const verified =
@@ -2666,6 +2773,9 @@ export async function POST(
 
           path,
 
+          branch:
+            writeBranch,
+
           files_modified:
             true,
 
@@ -2691,7 +2801,7 @@ export async function POST(
             0,
 
           previous_sha:
-            currentFile.sha,
+            baseFile.sha,
 
           new_sha:
             verifiedFile.sha,
@@ -2701,7 +2811,7 @@ export async function POST(
             null,
 
           previous_content:
-            currentFile.content,
+            baseFile.content,
 
           new_content:
             newContent,
@@ -2798,6 +2908,19 @@ export async function POST(
         executionToken,
         executionUserId,
         message
+      );
+    }
+
+    if (error instanceof GuardError) {
+      return json(
+        {
+          success: false,
+          command_id: commandId,
+          error: message,
+          code: error.code,
+          github_write_used: false,
+        },
+        403
       );
     }
 

@@ -386,42 +386,6 @@ export default function AdminModerationPage() {
     };
   }, [currentQueue]);
 
-  async function writeActivity(
-    item,
-    action,
-    description,
-    metadata = {}
-  ) {
-    try {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-
-      await supabase
-        .from("activity_logs")
-        .insert({
-          user_id:
-            item?.shop?.owner_id || null,
-          shop_id:
-            item?.product?.shop_id || null,
-          action,
-          entity_type: "product",
-          entity_id:
-            item?.product_id || null,
-          description,
-          metadata: {
-            ...metadata,
-            actor_id: user?.id || null,
-          },
-        });
-    } catch (err) {
-      console.error(
-        "Activity log error:",
-        err
-      );
-    }
-  }
-
   async function applyDecision(
     item,
     decision,
@@ -591,60 +555,34 @@ export default function AdminModerationPage() {
           "violation";
       }
 
-      const { data: updatedProduct, error: productError } =
-        await supabase
-          .from("products")
-          .update(productUpdate)
-          .eq("id", product.id)
-          .select("*")
-          .single();
+      /* تعديل المنتج + سجل الإشراف + التدقيق في معاملة واحدة داخل DB */
+      const { data: decisionResult, error: productError } =
+        await supabase.rpc("admin_apply_product_decision", {
+          p_product_id: product.id,
+          p_patch: productUpdate,
+          p_moderation: {
+            action: moderationAction,
+            status: moderationStatus,
+            reason: reason || null,
+            level: productUpdate.safety_level || product.safety_level || "low",
+            notes: null,
+          },
+          p_audit: {
+            action: `moderation_${decision}`,
+            description: `تم اتخاذ إجراء ${decision} على المنتج "${product.name}".`,
+            metadata: {
+              decision,
+              reason: reason || null,
+              previous_status: item.moderationStatus,
+              new_status: moderationStatus,
+            },
+          },
+        });
 
       if (productError) {
         throw productError;
       }
-
-      const { error: moderationError } =
-        await supabase
-          .from("product_moderation")
-          .insert({
-            product_id: product.id,
-            action: moderationAction,
-            status: moderationStatus,
-            reason:
-              reason ||
-              null,
-            level:
-              updatedProduct?.safety_level ||
-              product.safety_level ||
-              "low",
-            notes: null,
-            admin_id: user.id,
-          });
-
-      if (moderationError) {
-        throw moderationError;
-      }
-
-      await writeActivity(
-        {
-          ...item,
-          product: {
-            ...product,
-            ...updatedProduct,
-          },
-        },
-        `moderation_${decision}`,
-        `تم اتخاذ إجراء ${decision} على المنتج "${product.name}".`,
-        {
-          decision,
-          reason:
-            reason || null,
-          previous_status:
-            item.moderationStatus,
-          new_status:
-            moderationStatus,
-        }
-      );
+      const updatedProduct = decisionResult?.product || {};
 
       setProducts((current) =>
         current.map((p) =>

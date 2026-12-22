@@ -3,6 +3,20 @@ import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { randomUUID } from "node:crypto";
+import {
+  PINNED_REPO,
+  GuardError,
+  evaluateEnvironmentPolicy,
+  assertPathAllowed,
+  assertApprovalBinding,
+  assertRollbackContextBinding,
+  assertBranchContinuity,
+  assertSnapshotIntegrity,
+  assertShaPrecondition,
+  assertWriteAllowed,
+  verifyRepoAndBranch,
+  auditFields,
+} from "../../../../../lib/ai-employee/github-write-guard";
 
 export const runtime = "nodejs";
 
@@ -15,14 +29,9 @@ const SUPABASE_SERVICE_ROLE_KEY =
 const GITHUB_TOKEN =
   process.env.GITHUB_TOKEN;
 
-const GITHUB_OWNER =
-  process.env.GITHUB_OWNER || "suqaiapp-creator";
-
-const GITHUB_REPO =
-  process.env.GITHUB_REPO || "suq-ai";
-
-const GITHUB_BRANCH =
-  process.env.GITHUB_BRANCH || "main";
+/* B1-ج: المستودع مثبّت في الكود (لا قيم افتراضية من env). الفرع يأتي فقط من سياسة الحارس بعد التحقق. */
+const GITHUB_OWNER = PINNED_REPO.owner;
+const GITHUB_REPO = PINNED_REPO.repo;
 
 const MAX_FILE_SIZE = 500000;
 
@@ -103,13 +112,28 @@ async function githubRequest(
   url,
   options = {}
 ) {
+  const { writeApproved, ...fetchOptions } = options;
+  const method = String(fetchOptions.method || "GET").toUpperCase();
+  /* التوكن لا يُرسل إلا إلى api.github.com/repos/<المستودع المثبّت> */
+  const allowedPrefix = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}`;
+  if (
+    typeof url !== "string" ||
+    !(url === allowedPrefix || url.startsWith(`${allowedPrefix}/`))
+  ) {
+    throw new GuardError("url_not_allowed", "وجهة GitHub غير مسموحة.");
+  }
+  /* أي طلب غير GET يمر فقط من الدالتين المحميتين بالحارس */
+  if (method !== "GET" && writeApproved !== true) {
+    throw new GuardError("write_not_authorized", "طلب كتابة على GitHub بدون تفويض الحارس.");
+  }
   const response = await fetch(
     url,
     {
-      ...options,
+      ...fetchOptions,
+      redirect: "error",
       headers: {
         ...githubHeaders(),
-        ...(options.headers || {}),
+        ...(fetchOptions.headers || {}),
       },
       cache: "no-store",
     }
@@ -141,7 +165,8 @@ async function githubRequest(
 }
 
 async function githubGetFile(
-  path
+  path,
+  branch
 ) {
   const encodedPath = path
     .split("/")
@@ -152,7 +177,7 @@ async function githubGetFile(
 
   const url =
     `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/contents/${encodedPath}?ref=${encodeURIComponent(
-      GITHUB_BRANCH
+      branch
     )}`;
 
   try {
@@ -212,12 +237,29 @@ async function githubGetFile(
   }
 }
 
+/* دفاع بالعمق: يُعاد التقييم الكامل داخل دالتي الكتابة قبل أي fetch. */
+function authorizeWrite({ guard, path, sha, branch }) {
+  const { policy, path: okPath } = assertWriteAllowed({
+    env: process.env,
+    ...guard,
+    path,
+  });
+  if (policy.branch !== branch) {
+    throw new GuardError("branch_mismatch", "الفرع المطلوب لا يطابق الفرع المصرّح به.");
+  }
+  if (okPath !== path || sha !== guard.currentFile?.sha) {
+    throw new GuardError("sha_mismatch", "SHA الكتابة لا يطابق SHA الملف المتحقَّق منه.");
+  }
+}
 async function githubPutFile({
   path,
   content,
   sha,
   message,
+  branch,
+  guard,
 }) {
+  authorizeWrite({ guard, path, sha, branch });
   validateContent(content);
 
   const encodedPath = path
@@ -237,8 +279,7 @@ async function githubPutFile({
         content,
         "utf8"
       ).toString("base64"),
-    branch:
-      GITHUB_BRANCH,
+    branch,
     sha,
   };
 
@@ -246,6 +287,7 @@ async function githubPutFile({
     url,
     {
       method: "PUT",
+      writeApproved: true,
       headers: {
         "Content-Type":
           "application/json",
@@ -260,12 +302,15 @@ async function githubDeleteFile({
   path,
   sha,
   message,
+  branch,
+  guard,
 }) {
   if (!sha) {
     throw new Error(
       "لا يمكن حذف الملف بدون SHA الحالي."
     );
   }
+  authorizeWrite({ guard, path, sha, branch });
 
   const encodedPath = path
     .split("/")
@@ -281,6 +326,7 @@ async function githubDeleteFile({
     url,
     {
       method: "DELETE",
+      writeApproved: true,
       headers: {
         "Content-Type":
           "application/json",
@@ -288,8 +334,7 @@ async function githubDeleteFile({
       body: JSON.stringify({
         message,
         sha,
-        branch:
-          GITHUB_BRANCH,
+        branch,
       }),
     }
   );
@@ -488,6 +533,7 @@ export async function POST(
   let executionToken = null;
   let executionUserId = null;
   let githubMutationAttempted = false;
+  let writeBranch = null;
 
   try {
     if (!SUPABASE_URL) {
@@ -734,12 +780,8 @@ export async function POST(
       );
     }
 
-    if (
-      rollbackCommand.requires_approval ===
-        true &&
-      rollbackCommand.approval_status !==
-        "approved"
-    ) {
+    /* B1-ج: الاعتماد إلزامي دائماً لأي كتابة على GitHub، بصرف النظر عن requires_approval. */
+    if (rollbackCommand.approval_status !== "approved") {
       return json(
         {
           success: false,
@@ -747,25 +789,6 @@ export async function POST(
             "لا يمكن تنفيذ Rollback قبل اعتماد الأمر من Super Admin.",
         },
         403
-      );
-    }
-
-    const targetCommandId =
-      getTargetCommandId(
-        body,
-        rollbackCommand
-      );
-
-    if (!targetCommandId) {
-      return json(
-        {
-          success: false,
-          error:
-            "target_command_id مطلوب.",
-          command_id:
-            commandId,
-        },
-        400
       );
     }
 
@@ -792,6 +815,44 @@ export async function POST(
 
     executionClaimed = true;
     await verifyExecutionLock(serviceClient, commandId, executionToken, user.id, "after_claim");
+
+    /*
+     * B1-ج: الحجب بعد الحجز يُنهي الأمر بـ failed عبر المسار الآمن (لا يبقى عالقاً في running،
+     * ولا يمكن إعادة استخدام الاعتماد القديم: الأمر الجديد يحتاج اعتماداً جديداً).
+     * هذه المرحلة بلا أي اتصال بـ GitHub.
+     */
+    const envPolicy = evaluateEnvironmentPolicy(process.env);
+    if (!envPolicy.allowed) {
+      await safeLog(
+        serviceClient,
+        commandId,
+        "github_write_blocked",
+        auditFields({
+          decision: "blocked",
+          code: envPolicy.code,
+          branch: envPolicy.branch || null,
+          vercelEnv: envPolicy.vercel_env,
+        })
+      );
+      throw new GuardError(envPolicy.code, envPolicy.message);
+    }
+    writeBranch = envPolicy.branch;
+
+    const storedTargetCommandId =
+      typeof rollbackCommand.input_data?.target_command_id === "string"
+        ? rollbackCommand.input_data.target_command_id.trim()
+        : "";
+    const bodyTargetCommandId = getTargetCommandId(body, { input_data: {} });
+    if (
+      !storedTargetCommandId ||
+      (bodyTargetCommandId && bodyTargetCommandId !== storedTargetCommandId)
+    ) {
+      throw new GuardError(
+        "approval_binding_target",
+        "الأمر المعتمد لا يحدد الأمر المستهدف أو لا يطابق الطلب."
+      );
+    }
+    const targetCommandId = storedTargetCommandId;
 
     /*
      * -------------------------------------------------------
@@ -927,6 +988,28 @@ export async function POST(
     const previousExists =
       rollbackData.previous_exists !==
       false;
+    const writeOperation = previousExists ? "restore_file" : "delete_file";
+    /* B1-ج: قائمة سماح المسارات (بعد التطبيع) + ربط الاعتماد بالأمر والملف والعملية */
+    assertPathAllowed(filePath);
+    assertApprovalBinding({
+      rollbackCommand,
+      targetCommandId,
+      snapshotPath: filePath,
+      operation: writeOperation,
+    });
+    /* B1-ج: التراجع على الفرع نفسه الذي نُفّذ عليه الأمر الأصلي فقط، وسلامة الـ snapshot. */
+    assertBranchContinuity({
+      originalBranch:
+        (typeof rollbackData.branch === "string" && rollbackData.branch) ||
+        (typeof targetCommand.output_data?.branch === "string" && targetCommand.output_data.branch) ||
+        null,
+      writeBranch,
+    });
+    assertSnapshotIntegrity({
+      previousExists,
+      previousContent: rollbackData.previous_content,
+      previousSha: rollbackData.previous_sha,
+    });
 
     const previousContent =
       typeof rollbackData.previous_content ===
@@ -962,10 +1045,26 @@ export async function POST(
       }
     );
 
+    await verifyRepoAndBranch({
+      fetchJson: (url) => githubRequest(url, { method: "GET" }),
+      branch: writeBranch,
+    });
     const currentFile =
       await githubGetFile(
-        filePath
+        filePath,
+        writeBranch
       );
+
+    /* اعتماد Rollback يشمل المستودع والفرع والملف والأمر المستهدف والعملية وSHA الحالي وبصمة النسخة المسترجعة */
+    assertRollbackContextBinding({
+      inputData: rollbackCommand.input_data,
+      path: filePath,
+      branch: writeBranch,
+      targetCommandId,
+      operation: writeOperation,
+      currentSha: currentFile.sha,
+      previousContent,
+    });
 
     /*
      * -------------------------------------------------------
@@ -1076,6 +1175,56 @@ export async function POST(
 
     await verifyExecutionLock(serviceClient, commandId, executionToken, user.id, "before_github_write");
 
+    const writeGuard = {
+      operation: writeOperation,
+      currentFile,
+      expectedSha: expectedCurrentSha,
+      expectedContent: expectedCurrentContent,
+      rollbackCommand,
+      targetCommandId,
+    };
+    const needsWrite = previousExists || currentFile.exists;
+    if (needsWrite) {
+      try {
+        assertWriteAllowed({
+          env: process.env,
+          ...writeGuard,
+          path: filePath,
+        });
+      } catch (guardError) {
+        await safeLog(
+          serviceClient,
+          commandId,
+          "github_write_blocked",
+          auditFields({
+            decision: "blocked",
+            code: guardError?.code || "guard_error",
+            path: filePath,
+            operation: writeOperation,
+            branch: writeBranch,
+            vercelEnv: envPolicy.vercel_env,
+            targetCommandId,
+            currentSha: currentFile?.sha,
+          })
+        );
+        throw guardError;
+      }
+      await safeLog(
+        serviceClient,
+        commandId,
+        "github_write_allowed",
+        auditFields({
+          decision: "allowed",
+          code: "all_checks_passed",
+          path: filePath,
+          operation: writeOperation,
+          branch: writeBranch,
+          vercelEnv: envPolicy.vercel_env,
+          targetCommandId,
+          currentSha: currentFile?.sha,
+        })
+      );
+    }
     let writeResult =
       null;
 
@@ -1107,6 +1256,8 @@ export async function POST(
             currentFile.sha,
           message:
             `AI Employee: rollback ${filePath}`,
+          branch: writeBranch,
+          guard: writeGuard,
         });
 
       operation =
@@ -1140,6 +1291,8 @@ export async function POST(
               currentFile.sha,
             message:
               `AI Employee: rollback delete ${filePath}`,
+            branch: writeBranch,
+            guard: writeGuard,
           });
       }
 
@@ -1167,7 +1320,8 @@ export async function POST(
 
     const verifiedFile =
       await githubGetFile(
-        filePath
+        filePath,
+        writeBranch
       );
 
     let verified =
@@ -1227,8 +1381,7 @@ export async function POST(
         filePath,
 
       branch:
-        GITHUB_BRANCH,
-
+        writeBranch,
       rollback_verified:
         true,
 
@@ -1401,6 +1554,18 @@ export async function POST(
 
     if (githubMutationAttempted) {
       console.error("Rollback requires reconciliation before retry:", commandId);
+    }
+    if (error instanceof GuardError) {
+      return json(
+        {
+          success: false,
+          command_id: commandId,
+          error: message,
+          code: error.code,
+          github_write_used: false,
+        },
+        403
+      );
     }
 
     return json(

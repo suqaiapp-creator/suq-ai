@@ -1513,6 +1513,42 @@ export default function AiEmployeePage() {
     setActionMessage("");
 
     try {
+      /* قبل الاعتماد النهائي لأمر كتابة (edit_files/rollback): اربط السياق (قراءة فقط من GitHub)، اعرضه، ثم اعتمد ببصمته حصراً */
+      let contextFp = null;
+      if (decision === "approve") {
+        const target = commands.find((item) => item.id === approval.command_id);
+        if (target?.command_type === "edit_files" || target?.command_type === "rollback") {
+          const bindResponse = await fetch("/api/admin/ai-employee/bind-write", {
+            method: "POST",
+            credentials: "same-origin",
+            cache: "no-store",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ command_id: approval.command_id }),
+          });
+          const bindResult = await bindResponse.json().catch(() => ({}));
+          const ctx = bindResult?.context;
+          if (!bindResponse.ok || bindResult?.success !== true || !ctx?.context_fp) {
+            throw new Error(bindResult?.error || "تعذر ربط سياق الكتابة قبل الاعتماد؛ لم يتم الاعتماد.");
+          }
+          const short = (v) => String(v || "").slice(0, 12);
+          const lines = [
+            ctx.type === "rollback" ? "اعتماد تراجع (Rollback) — راجع السياق:" : "اعتماد تعديل ملف — راجع السياق:",
+            `المستودع: ${ctx.repo}`,
+            `الفرع: ${ctx.branch}`,
+            `الملف: ${ctx.path}`,
+            `SHA الملف الحالي: ${short(ctx.base_sha)}…`,
+            ctx.type === "rollback"
+              ? `العملية: ${ctx.operation} — الأمر المستهدف: ${ctx.target_command_id} — بصمة النسخة المسترجعة: ${short(ctx.restored_sha256)}…`
+              : `بصمة المحتوى الجديد: ${short(ctx.content_sha256)}…`,
+            `بصمة السياق: ${short(ctx.context_fp)}…`,
+          ];
+          if (typeof window !== "undefined" && !window.confirm(lines.join("\n"))) {
+            throw new Error("لم يتم الاعتماد: ألغيت المراجعة. السياق المربوط سينتهي خلال 60 دقيقة.");
+          }
+          contextFp = ctx.context_fp;
+        }
+      }
+
       const rpcName =
         decision === "approve"
           ? "approve_ai_employee_command"
@@ -1525,7 +1561,7 @@ export default function AiEmployeePage() {
         rpcName,
         {
           ...(decision === "approve"
-            ? { p_command_id: approval.command_id }
+            ? { p_command_id: approval.command_id, ...(contextFp ? { p_context_fp: contextFp } : {}) }
             : { p_approval_id: approval.id }),
           p_reason:
             decision === "approve"

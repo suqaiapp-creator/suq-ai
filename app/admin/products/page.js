@@ -337,53 +337,6 @@ export default function AdminProductsPage() {
     };
   }, [enrichedProducts]);
 
-  async function writeActivity(
-    product,
-    action,
-    description,
-    metadata = {}
-  ) {
-    try {
-      await supabase.from("activity_logs").insert({
-        user_id: product?.shop?.owner_id || null,
-        shop_id: product?.shop_id || null,
-        action,
-        entity_type: "product",
-        entity_id: product?.id || null,
-        description,
-        metadata,
-      });
-    } catch (err) {
-      console.error("Activity log error:", err);
-    }
-  }
-
-  async function writeModeration(
-    product,
-    action,
-    status,
-    reason,
-    level
-  ) {
-    try {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-
-      await supabase.from("product_moderation").insert({
-        product_id: product.id,
-        action,
-        status,
-        reason: reason || null,
-        level: level || "low",
-        notes: null,
-        admin_id: user?.id || null,
-      });
-    } catch (err) {
-      console.error("Moderation log error:", err);
-    }
-  }
-
   async function updateProductStatus(
     product,
     nextStatus,
@@ -479,15 +432,6 @@ export default function AdminProductsPage() {
         };
       }
 
-      const { data, error: updateError } = await supabase
-        .from("products")
-        .update(updatePayload)
-        .eq("id", product.id)
-        .select("*")
-        .single();
-
-      if (updateError) throw updateError;
-
       const moderationAction =
         nextStatus === "ready"
           ? "approve"
@@ -497,31 +441,33 @@ export default function AdminProductsPage() {
           ? "violation"
           : "lock";
 
-      await writeModeration(
+      /* تعديل المنتج + سجل الإشراف + التدقيق في معاملة واحدة داخل DB (المنفّذ والوقت يُحسبان هناك) */
+      const { data: decisionResult, error: updateError } = await supabase.rpc(
+        "admin_apply_product_decision",
         {
-          ...product,
-          ...data,
-        },
-        moderationAction,
-        nextStatus,
-        reason,
-        data?.safety_level || product.safety_level || "low"
-      );
-
-      await writeActivity(
-        {
-          ...product,
-          ...data,
-        },
-        `admin_product_${nextStatus}`,
-        `تم تغيير حالة المنتج "${product.name}" من ${currentStatus} إلى ${nextStatus}.`,
-        {
-          previous_status: currentStatus,
-          new_status: nextStatus,
-          reason: reason || null,
-          admin_id: user.id,
+          p_product_id: product.id,
+          p_patch: updatePayload,
+          p_moderation: {
+            action: moderationAction,
+            status: nextStatus,
+            reason: reason || null,
+            level: updatePayload.safety_level || product.safety_level || "low",
+            notes: null,
+          },
+          p_audit: {
+            action: `admin_product_${nextStatus === "locked" ? "locked" : nextStatus}`,
+            description: `تم تغيير حالة المنتج "${product.name}" من ${currentStatus} إلى ${nextStatus}.`,
+            metadata: {
+              previous_status: currentStatus,
+              new_status: nextStatus,
+              reason: reason || null,
+            },
+          },
         }
       );
+
+      if (updateError) throw updateError;
+      const data = decisionResult?.product || {};
 
       setProducts((current) =>
         current.map((item) =>

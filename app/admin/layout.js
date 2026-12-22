@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
-import Link from "next/link";
+import { cookies } from "next/headers";
 import { currentUser } from "../../lib/supabase/server-user";
+import { AdminLangProvider } from "../../lib/admin/i18n";
+import AdminShell from "../../components/admin/AdminShell";
 
 export const dynamic = "force-dynamic";
 
@@ -9,16 +11,13 @@ export default async function AdminLayout({ children }) {
   const { user, isSuperAdmin } = await currentUser();
   if (!user) redirect("/login");
   if (!isSuperAdmin) redirect("/dashboard");
+  const store = await cookies();
+  const lang = store.get("suq-lang")?.value === "en" ? "en" : "ar";
   return (
     <div className="z-admin">
-      <div style={{ position: "sticky", top: 0, zIndex: 40, background: "var(--z-primary)", color: "#fff", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "calc(10px + env(safe-area-inset-top)) 16px 10px", fontFamily: "var(--z-font)" }}>
-        <b style={{ fontSize: 16 }}>لوحة الإدارة · Admin</b>
-        <span style={{ display: "flex", gap: 8 }}>
-          <Link href="/admin" style={{ color: "#fff", textDecoration: "none", fontWeight: 700, fontSize: 14, padding: "6px 10px", borderRadius: 10, background: "rgba(255,255,255,.15)" }}>الرئيسية</Link>
-          <Link href="/account" style={{ color: "#fff", textDecoration: "none", fontWeight: 700, fontSize: 14, padding: "6px 10px", borderRadius: 10, background: "rgba(255,255,255,.15)" }}>حسابي</Link>
-        </span>
-      </div>
-      <div style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>{children}</div>
+      <AdminLangProvider initialLang={lang}>
+        <AdminShell email={user.email || ""}>{children}</AdminShell>
+      </AdminLangProvider>
     </div>
   );
 }

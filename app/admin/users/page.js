@@ -205,16 +205,20 @@ export default function AdminUsersPage() {
 
     let reason = null;
 
-    if (status === "suspended" || status === "blocked") {
+    {
       reason =
         window.prompt(
           status === "blocked"
-            ? "اكتب سبب حظر الحساب:"
-            : "اكتب سبب إيقاف الحساب:"
+            ? "اكتب سبب حظر الحساب (5 أحرف على الأقل):"
+            : status === "suspended"
+            ? "اكتب سبب إيقاف الحساب (5 أحرف على الأقل):"
+            : "اكتب سبب إعادة تفعيل الحساب (5 أحرف على الأقل):"
         ) || "";
 
-      if (!reason.trim()) {
-        setActionError("يجب كتابة سبب الإجراء.");
+      reason = reason.trim();
+
+      if (reason.length < 5) {
+        setActionError("يجب كتابة سبب الإجراء (5 أحرف على الأقل).");
         return;
       }
     }
@@ -233,8 +237,9 @@ export default function AdminUsersPage() {
     setActionError("");
 
     try {
+      /* التسجيل في activity_logs يتم داخل الدالة نفسها بصورة ذرية وبهوية المنفّذ */
       const { error: rpcError } = await supabase.rpc(
-        "set_account_status",
+        "set_account_status_v2",
         {
           p_user_id: userId,
           p_status: status,
@@ -245,27 +250,6 @@ export default function AdminUsersPage() {
       if (rpcError) {
         throw rpcError;
       }
-
-      await supabase.from("activity_logs").insert({
-        user_id: userId,
-        action:
-          status === "active"
-            ? "admin_activate_user"
-            : status === "suspended"
-            ? "admin_suspend_user"
-            : "admin_block_user",
-        entity_type: "user",
-        entity_id: userId,
-        description:
-          status === "active"
-            ? "تم تفعيل حساب المستخدم"
-            : status === "suspended"
-            ? "تم إيقاف حساب المستخدم"
-            : "تم حظر حساب المستخدم",
-        metadata: {
-          reason: reason || null,
-        },
-      });
 
       setSelectedUser(null);
 
