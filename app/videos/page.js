@@ -165,7 +165,7 @@ export default function VideosPage() {
         throw videoError;
       }
 
-      setVideos(videoData || []);
+      setVideos((videoData || []).filter((v) => v.mode !== "studio_recipes")); // مشاريع الاستوديو (ملفات خاصة) تُدار من /studio
     } catch (err) {
       console.error("LOAD VIDEOS ERROR:", err);
 

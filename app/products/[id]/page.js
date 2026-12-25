@@ -48,10 +48,10 @@ export default function ProductDetailPage() {
       if (!p) return setSt({ loading: false, error: false, p: null, shop, designs: [], videos: [], mkt: [] });
       const [d, v, m] = await Promise.all([
         supabase.from("ad_images").select("id, image_url, status, created_at").eq("product_id", id).eq("shop_id", shop.id).order("created_at", { ascending: false }).limit(60),
-        supabase.from("ad_videos").select("id, video_url, thumbnail_url, status, created_at").eq("product_id", id).eq("shop_id", shop.id).order("created_at", { ascending: false }).limit(30),
+        supabase.from("ad_videos").select("id, video_url, thumbnail_url, status, created_at, mode").eq("product_id", id).eq("shop_id", shop.id).order("created_at", { ascending: false }).limit(30),
         supabase.from("marketing_contents").select("id, created_at").eq("product_id", id).eq("shop_id", shop.id).order("created_at", { ascending: false }).limit(10),
       ]);
-      setSt({ loading: false, error: false, p, shop, designs: (d.data || []).filter((x) => x.image_url), videos: v.data || [], mkt: m.data || [] });
+      setSt({ loading: false, error: false, p, shop, designs: (d.data || []).filter((x) => x.image_url), videos: (v.data || []).filter((x) => x.mode !== "studio_recipes"), mkt: m.data || [] });
     } catch { setSt((s) => ({ ...s, loading: false, error: true })); }
   }
   useEffect(() => { load(); }, [id]);

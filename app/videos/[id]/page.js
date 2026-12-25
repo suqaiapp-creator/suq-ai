@@ -143,7 +143,7 @@ export default function VideoDetailsPage() {
         throw videoError;
       }
 
-      if (!videoData) {
+      if (!videoData || videoData.mode === "studio_recipes") {
         throw new Error("الفيديو غير موجود.");
       }
 

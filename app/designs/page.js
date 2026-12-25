@@ -39,14 +39,14 @@ function Library() {
       const [pr, im, vi, mk] = await Promise.all([
         supabase.from("products").select("id, name").eq("shop_id", shop.id),
         supabase.from("ad_images").select("id, product_id, image_url, status, created_at").eq("shop_id", shop.id).order("created_at", { ascending: false }).limit(300),
-        supabase.from("ad_videos").select("id, product_id, video_url, thumbnail_url, status, created_at").eq("shop_id", shop.id).order("created_at", { ascending: false }).limit(150),
+        supabase.from("ad_videos").select("id, product_id, video_url, thumbnail_url, status, created_at, mode").eq("shop_id", shop.id).order("created_at", { ascending: false }).limit(150),
         supabase.from("marketing_contents").select("id, product_id, created_at").eq("shop_id", shop.id).order("created_at", { ascending: false }).limit(150),
       ]);
       if (im.error || vi.error || mk.error || pr.error) throw new Error("load");
       const names = Object.fromEntries((pr.data || []).map((p) => [p.id, p.name]));
       const items = [
         ...(im.data || []).map((x) => ({ kind: "image", id: x.id, pid: x.product_id, name: names[x.product_id] || "", media: x.image_url, status: x.status, at: x.created_at, href: `/designs/${x.id}` })),
-        ...(vi.data || []).map((x) => ({ kind: "video", id: x.id, pid: x.product_id, name: names[x.product_id] || "", media: x.video_url, thumb: x.thumbnail_url, status: x.status, at: x.created_at, href: `/videos/${x.id}` })),
+        ...(vi.data || []).filter((x) => x.mode !== "studio_recipes").map((x) => ({ kind: "video", id: x.id, pid: x.product_id, name: names[x.product_id] || "", media: x.video_url, thumb: x.thumbnail_url, status: x.status, at: x.created_at, href: `/videos/${x.id}` })),
         ...(mk.data || []).map((x) => ({ kind: "marketing", id: x.id, pid: x.product_id, name: names[x.product_id] || "", at: x.created_at, href: `/marketing/${x.product_id}` })),
       ].sort((a, b) => String(b.at).localeCompare(String(a.at)));
       setSt({ loading: false, error: false, items, shop });

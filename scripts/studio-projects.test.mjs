@@ -10,7 +10,7 @@ function fake(init = {}) {
     delete: () => { const d = { eq: (c, v) => { f.push([c, v]); return d; }, then: (res) => { const del = apply(); db[t] = db[t].filter((r) => !del.includes(r)); res({ error: init.deleteFail ? { message: "x" } : null }); } }; return d; } }; return o; };
   const storage = { from: (b) => { assert.equal(b, BUCKET); return { createSignedUploadUrl: async (p) => ({ data: { token: "tok:" + p }, error: null }), remove: async (ps) => { removed.push(...ps); ps.forEach((p) => files.delete(p)); return {}; },
     createSignedUrl: async (p) => ({ data: { signedUrl: "https://s/" + p } }), createSignedUrls: async (ps) => ({ data: ps.map((path) => ({ path, signedUrl: "https://s/" + path + "?token=t" })) }),
-    list: async (dir, o = {}) => { const names = new Map(); for (const [p, f] of files) { if (!p.startsWith(dir + "/")) continue; const rest = p.slice(dir.length + 1); if (rest.includes("/")) names.set(rest.split("/")[0], { name: rest.split("/")[0] }); else if (!o.search || rest === o.search) names.set(rest, { name: rest, metadata: { size: f.size }, created_at: new Date(f.at).toISOString() }); } return { data: [...names.values()] }; } }; } };
+    list: async (dir, o = {}) => { const names = new Map(); for (const [p, f] of files) { if (!p.startsWith(dir + "/")) continue; const rest = p.slice(dir.length + 1); if (rest.includes("/")) names.set(rest.split("/")[0], { name: rest.split("/")[0] }); else if (!o.search || rest === o.search) names.set(rest, { name: rest, metadata: { size: f.size }, created_at: new Date(f.at).toISOString(), updated_at: new Date(f.upd || f.at).toISOString() }); } return { data: [...names.values()] }; } }; } };
   return { db, files, removed, from: q, storage };
 }
 const MP4 = new Uint8Array([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0, 0]), JPG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 0]), PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0]);
@@ -58,6 +58,7 @@ test("orphans (interrupted uploads) are swept after 1h, fresh ones and reference
 });
 test("concurrent saves cannot exceed the project quota (earlier wins, later rolls back)", async () => {
   const a = fake(); for (let i = 0; i < LIMITS.maxProjects - 1; i++) a.db.ad_videos.push({ id: crypto.randomUUID(), shop_id: "s1", mode: "studio_recipes", created_at: "2020-01-01T00:00:00.000Z", prompt: JSON.stringify({ v: 1, kind: "studio_recipes", sha256: i.toString(16).padStart(64, "0"), bytes: { video: 1e6, thumb: 1e4 }, src: { sha256: sha("e"), bytes: 1e5 } }) });
+  a.files.set("studio/s1/src/" + sha("e") + ".png", { size: 1e5, head: PNG, at: Date.now() });
   const mk = async (s) => { const i = await initSave(a, "u1", { project: P, video_bytes: 1e6, thumb_bytes: 1e4, src_bytes: 1e5, sha256: s, src_sha256: sha("e") }); assert.ok(i.ok); a.files.set(i.upload.video.path, { size: 1e6, head: MP4, at: Date.now() }); a.files.set(i.upload.thumb.path, { size: 1e4, head: JPG, at: Date.now() }); return i; };
   const i1 = await mk(sha("1")), i2 = await mk(sha("2")); // كلاهما اجتاز الفحص المبدئي (29 مشروعاً)
   const f = (i, s) => finalizeSave(a, "u1", { id: i.id, project: P, sha256: s, src_sha256: sha("e") }, { head: heads(a) });
@@ -74,3 +75,21 @@ test("magic bytes + 30s limit", () => { assert.ok(sniff("video", MP4)); assert.o
 test("finalize without upload fails", async () => { const a = fake(); const r = await finalizeSave(a, "u1", { id: crypto.randomUUID(), project: P, sha256: sha("2"), src_sha256: SRC }, { head: heads(a) }); assert.equal(r.code, "files_missing"); });
 test("sanitize rejects bad format/duration and trims text", () => { assert.equal(sanitizeProject({ format: "3:2", dur: 10 }), null); const s = sanitizeProject({ format: "1:1", dur: 10, title: "x".repeat(200), price: "45a0", features: ["1", "2", "3", "4"] }); assert.equal(s.title.length, 70); assert.equal(s.price, "450"); assert.equal(s.features.length, 3); });
 test("no user without shop", async () => { const a = fake(); assert.equal((await listProjects(a, "ghost")).code, "no_shop"); });
+
+test("sweep keeps an old unreferenced snapshot that was just re-uploaded (updated_at fresh) but removes a truly old one", async () => {
+  const a = fake(); await save(a, "u1"); a.files.set("studio/s1/src/" + sha("6") + ".png", { size: 5, at: OLD, upd: Date.now() }); a.files.set("studio/s1/src/" + sha("7") + ".png", { size: 5, at: OLD, upd: OLD });
+  await listProjects(a, "u1"); assert.ok(a.files.has("studio/s1/src/" + sha("6") + ".png")); assert.ok(!a.files.has("studio/s1/src/" + sha("7") + ".png"));
+});
+test("shared snapshot deleted between init and finalize → no row is created (files_missing), nothing dangling", async () => {
+  const a = fake(); const r1 = await save(a, "u1"); const i = await initSave(a, "u1", { project: P, video_bytes: 1e6, thumb_bytes: 1e4, src_bytes: 4e5, sha256: sha("b"), src_sha256: SRC }); assert.equal(i.src_reused, true);
+  a.files.set(i.upload.video.path, { size: 1e6, head: MP4, at: Date.now() }); a.files.set(i.upload.thumb.path, { size: 1e4, head: JPG, at: Date.now() });
+  await removeProject(a, "u1", r1.id); // آخر مرجع للقطة: تُحذف
+  const f = await finalizeSave(a, "u1", { id: i.id, project: P, sha256: sha("b"), src_sha256: SRC }, { head: heads(a) }); assert.equal(f.code, "files_missing"); assert.equal(a.db.ad_videos.length, 0); assert.equal(a.files.size, 0);
+});
+test("race: competing row already counted → this save rolls back, total never exceeds limit", async () => {
+  const a = fake(); for (let i = 0; i < LIMITS.maxProjects - 1; i++) a.db.ad_videos.push({ id: crypto.randomUUID(), shop_id: "s1", mode: "studio_recipes", created_at: "2020-01-01T00:00:00.000Z", prompt: JSON.stringify({ v: 1, kind: "studio_recipes", sha256: i.toString(16).padStart(64, "0"), bytes: { video: 1e6, thumb: 1e4 } }) });
+  const i1 = await initSave(a, "u1", { project: P, video_bytes: 1e6, thumb_bytes: 1e4, src_bytes: 1e5, sha256: sha("1"), src_sha256: SRC }); assert.ok(i1.ok);
+  a.files.set(i1.upload.video.path, { size: 1e6, head: MP4, at: Date.now() }); a.files.set(i1.upload.thumb.path, { size: 1e4, head: JPG, at: Date.now() }); a.files.set(i1.upload.src.path, { size: 1e5, head: PNG, at: Date.now() });
+  a.db.ad_videos.push({ id: crypto.randomUUID(), shop_id: "s1", mode: "studio_recipes", created_at: "2999-01-01T00:00:00.000Z", prompt: JSON.stringify({ v: 1, kind: "studio_recipes", sha256: sha("z"), bytes: { video: 1e6, thumb: 1e4 } }) }); // حفظ منافس أُدرج بعد فحصنا المبدئي
+  const r = await finalizeSave(a, "u1", { id: i1.id, project: P, sha256: sha("1"), src_sha256: SRC }, { head: heads(a) }); assert.equal(r.code, "too_many_projects"); assert.equal(a.db.ad_videos.length, LIMITS.maxProjects);
+});
