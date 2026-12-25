@@ -45,3 +45,10 @@ No API/paid service/server. Local CPU only (≈0.15–0.45 s per image; ≈70 s 
 - أدوات فحص: `scripts/_coverage.mjs` (فئة×مقاس×خيار)، `scripts/_vmatrix.mjs` (نمط×مقاس×مدة).
 - التحقق: 168 تركيبة فيديو (مقاس×مدة×نمط) تُرسم بلا أخطاء والمدة مطابقة.
 - غير مكتمل: منتجا المجوهرات/السيارات اختباريان مرسومان برمجياً (لا قص حقيقي)؛ الصوت على سماعات؛ رخص الخامات المنزّلة UNVERIFIED؛ مرحلة التعليق الصوتي لم تبدأ.
+
+## ZAHLA Voice Engine (تجريبي — غير معتمد للإنتاج، غير مُلتزَم به)
+`lib/studio/voice/`: `copy.js` (كاتب النص حسب المدة/اللهجة/الأسلوب، من بيانات التاجر فقط)، `lexicon.js` (قاموس النطق)، `engines/index.js` (سجل محركات بقدرات معلنة + اختيار)، `cache.js` (إعادة استخدام الصوت)، `index.js` (renderVoice/voiceTrack)، `py/kokoro_worker.py`. CLI: `scripts/voice-render.mjs`. الدمج بالفيديو: `ZAHLA_AUDIO=voice|music|silent` و`ZAHLA_VOICE=manifest.json` في `recipes-render.mjs`؛ خفض الموسيقى سلس (هجوم 60ms/تحرير 350ms).
+| المحرك | الحجم | RAM | السرعة (2 vCPU) | CPU | ترخيص |
+|---|---|---|---|---|---|
+| Kokoro-82M int8 ONNX | 92MB + أصوات 0.5MB | ~320MB | ~1.2–2× زمن الصوت (يشمل تحميل ~3ث) | نعم | كود/أوزان Apache-2.0؛ حقوق الأصوات تحتاج تحقق قانوني |
+| Emirati VITS male | ckpt 998MB | ≥4GB (8 مُفضّل) | بطيء على CPU حسب صفحة النموذج | بطيء | Apache-2.0؛ مصدر البيانات وموافقة المتحدث غير مذكورين — لم يُشغَّل |

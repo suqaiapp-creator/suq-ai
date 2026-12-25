@@ -14,7 +14,7 @@ export const mk = (w, h) => createCanvas(Math.max(1, Math.round(w)), Math.max(1,
 // أسماء كما يعرّفها التاجر؛ السطر الوصفي مأخوذ مما هو مكتوب على المنتج نفسه فقط. لا ميزات ولا أسعار.
 export const PRODUCTS = {
   chanel: { png: "chanel_base.png", src: "/tmp/cutlab/new/chanel.jpg", name: { ar: "شانيل رقم 5", en: "Chanel N°5" }, sub: { ar: "أو دو بارفان", en: "Eau de Parfum" } },
-  daisy: { png: "daisy_base.png", src: "/tmp/cutlab/new/daisy.jpg", name: { ar: "كريم العناية ديزي", en: "Daisy Care Cream" } },
+  daisy: { png: "daisy_base.png", src: "/tmp/cutlab/new/daisy.jpg", name: { ar: "ديزي", en: "Daisy" }, sub: { ar: "مارك جاكوبس", en: "Marc Jacobs" } },
   fruit: { png: "fruit_v4.png", src: "/tmp/cutlab/prep/fruit.jpg", name: { ar: "سلة فواكه", en: "Fruit Basket" } },
   camera: { png: "camera_base.png", src: "/tmp/cutlab/new/camera.jpg", name: { ar: "كاميرا لوميكس", en: "Lumix Camera" } },
   headphones: { png: "headphones_yellow_base.png", src: "/tmp/cutlab/new/headphones_yellow.jpg", name: { ar: "سماعات لاسلكية", en: "Wireless Headphones" } },
@@ -59,7 +59,11 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     let peak = 0; const t1 = Date.now();
     for (let f = 0; f < n; f++) { ad.frame(c, f / FPS); if (!ff.stdin.write(cv.data())) await new Promise((r) => ff.stdin.once("drain", r)); if (f % 30 === 0) peak = Math.max(peak, process.memoryUsage().rss); }
     ff.stdin.end(); await new Promise((r) => ff.on("close", r));
-    { const au = buildAudio({ mood: process.env.ZAHLA_MOOD || ad.plan.rid, total: ad.total, bounds: ad.bounds }); const wav = OUT + ".wav", tmp = OUT + ".mux.mp4"; fs.writeFileSync(wav, toWav(au.L, au.R)); await new Promise((r) => spawn("ffmpeg", ["-y", "-loglevel", "error", "-i", OUT, "-i", wav, "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart", tmp]).on("close", r)); fs.renameSync(tmp, OUT); fs.copyFileSync(wav, OUT.replace(/\.mp4$/, ".wav")); fs.unlinkSync(wav); }
-    console.log(JSON.stringify({ name, fmt, lang, variant: +VAR, audio: "synth", frames: n, buildMs: tb, renderSec: +((Date.now() - t1) / 1000).toFixed(1), msPerFrame: Math.round((Date.now() - t1) / n), peakRssMB: Math.round(peak / 1048576), size: fs.statSync(OUT).size, voiceSlots: ad.voiceSlots }));
+    { const AM = process.env.ZAHLA_AUDIO || "music"; // music | voice (يتطلب ZAHLA_VOICE=manifest.json) | silent
+      if (AM !== "silent") { const vm = AM === "voice" && process.env.ZAHLA_VOICE ? JSON.parse(fs.readFileSync(process.env.ZAHLA_VOICE, "utf8")) : null;
+        const au = buildAudio({ mood: process.env.ZAHLA_MOOD || ad.plan.rid, total: ad.total, bounds: ad.bounds, duck: vm ? vm.duck : [] });
+        if (vm) { const { voiceTrack } = await import("../lib/studio/voice/index.js"); const v = voiceTrack(vm, ad.total); for (let i = 0; i < v.length && i < au.L.length; i++) { au.L[i] = Math.max(-1, Math.min(1, au.L[i] + v[i] * 0.95)); au.R[i] = Math.max(-1, Math.min(1, au.R[i] + v[i] * 0.95)); } }
+        const wav = OUT + ".wav", tmp = OUT + ".mux.mp4"; fs.writeFileSync(wav, toWav(au.L, au.R)); await new Promise((r) => spawn("ffmpeg", ["-y", "-loglevel", "error", "-i", OUT, "-i", wav, "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart", tmp]).on("close", r)); fs.renameSync(tmp, OUT); fs.copyFileSync(wav, OUT.replace(/\.mp4$/, ".wav")); fs.unlinkSync(wav); } }
+    console.log(JSON.stringify({ name, fmt, lang, variant: +VAR, audio: process.env.ZAHLA_AUDIO || "music", frames: n, buildMs: tb, renderSec: +((Date.now() - t1) / 1000).toFixed(1), msPerFrame: Math.round((Date.now() - t1) / n), peakRssMB: Math.round(peak / 1048576), size: fs.statSync(OUT).size, voiceSlots: ad.voiceSlots }));
   }
 }
