@@ -461,7 +461,7 @@ export default function StudioPage() {
         <button style={segBtn(mode === "recipes")} onClick={() => setMode("recipes")}>{lang === "en" ? "Recipes (exp.)" : "الوصفات (تجريبي)"}</button>
         <button style={segBtn(mode === "classic")} onClick={() => setMode("classic")}>{lang === "en" ? "Classic" : "الكلاسيكي"}</button>
       </div>}
-      {isLab && mode === "recipes" && <RecipesStudio productId={productId} product={product} shareOrSave={shareOrSave} uiLang={lang} />}
+      {isLab && mode === "recipes" && <RecipesStudio productId={productId} product={product} shareOrSave={shareOrSave} uiLang={lang} setProductId={setProductId} />}
       {isLab && mode === "studio" && <TemplateStudio productId={productId} product={product} shareOrSave={shareOrSave} uiLang={lang} />}
       {mode === "classic" && <>
       <div style={S.card}>

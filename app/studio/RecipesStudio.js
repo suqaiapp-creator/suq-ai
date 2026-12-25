@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { buildBrowserAd, analyzeFull, FORMATS, releaseBlurPool } from "../../lib/studio/recipes/browser";
 import { CATEGORIES, categoryLabel } from "../../lib/studio/analysis/product";
 import { exportSceneVideo, exportSupport } from "../../lib/studio/scene/export";
+import { saveProject, snapshotBlob, listProjects, deleteProject } from "../../lib/studio/projects/client";
 import { reasonText } from "../../lib/studio/voice/engines/device";
 
 const FMT = [["1:1", "1:1"], ["4:5", "4:5"], ["9:16", "9:16"], ["16:9", "16:9"]];
@@ -14,11 +15,11 @@ const T = {
   ar: { title: "استوديو الوصفات (تجريبي للسوبر أدمن)", sub: "محرك خلفيات وإضاءة وظلال وانعكاسات يعمل على جهازك. التصميم الحالي يبقى احتياطاً.", name: "اسم المنتج", sub2: "سطر وصف (اختياري)",
     lang: "لغة الإعلان", size: "المقاس", dur: "المدة", opt: "التصميم", prepare: "جهّز المنتج", preparing: "جاري قص المنتج…", play: "▶ معاينة", stop: "⏹ إيقاف", music: "موسيقى ومؤثرات",
     img: "تصدير صورة", vid: "تصدير فيديو", busyV: "جاري تصدير الفيديو", save: "حفظ / مشاركة", res: "الدقة الفعلية", mb: "الحجم", noProduct: "اختر منتجاً أولاً.", needResp: "هذا المنتج يحتاج تأكيد مسؤولية في الوضع الكلاسيكي أولاً.",
-    unsup: "هذا الجهاز لا يستطيع تصدير هذا المقاس كفيديو كامل:", expBad: "تعذر التصدير:", okSup: "التصدير مدعوم لهذا المقاس على جهازك", checking: "جاري فحص دعم الجهاز…", sec: "ث", an: "تحليل المنتج", anCat: "الفئة", anConfirm: "تأكيد الفئة", anColors: "الألوان", anQ: "جودة الصورة", anFeat: "ميزات من وصفك (اضغط لإضافتها)", desc: "وصف المنتج (اختياري، لاقتراح الميزات)", anLong: "عبارات أطول من الشارة (قصّرها يدوياً):", advisory: "تحتاج أن تكون صحيحة وقابلة للإثبات", good: "لا ملاحظات على الصورة", silent: "تصدير فيديو صامت", silentWarn: "ترميز الصوت AAC غير مدعوم في هذا المتصفح. يمكنك تصدير الفيديو بدون صوت (لن تُضاف موسيقى). الصورة والمقاس والدقة بلا تغيير.", silentOk: "أوافق على تصدير فيديو بدون صوت", steps: ["قص المنتج على السيرفر", "تحميل الصورة", "بناء التصميم"], feat: "ميزة", price: "السعر", oldPrice: "السعر القديم", dropped: "لم تتسع كل الميزات في الشريط فظهر بعضها فقط.", exporting: "لا تغلق الصفحة أثناء التصدير", critical: "تنبيه: القص يلامس حافة الصورة؛ قد يظهر المنتج مقطوعاً. صورة أوضح أفضل." },
+    unsup: "هذا الجهاز لا يستطيع تصدير هذا المقاس كفيديو كامل:", expBad: "تعذر التصدير:", okSup: "التصدير مدعوم لهذا المقاس على جهازك", checking: "جاري فحص دعم الجهاز…", sec: "ث", mine: "مشاريعي المحفوظة", saveAcc: "حفظ في حسابي", saving: "جاري الحفظ", saved: "تم الحفظ في حسابك", dup: "هذا الفيديو محفوظ مسبقاً (لم يُكرَّر)", open: "فتح للتعديل", dl: "تنزيل / مشاركة", del: "حذف", delSure: "حذف هذا المشروع نهائياً؟", none: "لا مشاريع محفوظة بعد", usage: "المساحة", of: "من", video_too_large: "حجم الفيديو أكبر من الحد المسموح", invalid_file_type: "الملف المرفوع ليس بالصيغة المتوقعة؛ لم يُحفظ", src_too_large: "صورة المنتج كبيرة جداً للحفظ", upload_failed: "انقطع رفع الملفات؛ مشروعك السابق سالم، أعد المحاولة", files_missing: "لم تكتمل الملفات المرفوعة؛ أعد المحاولة", too_many_projects: "وصلت للحد الأقصى من المشاريع؛ احذف مشروعاً قديماً", storage_full: "مساحة التخزين ممتلئة؛ احذف مشروعاً قديماً", product_not_yours: "هذا المنتج ليس لمحلك", an: "تحليل المنتج", anCat: "الفئة", anConfirm: "تأكيد الفئة", anColors: "الألوان", anQ: "جودة الصورة", anFeat: "ميزات من وصفك (اضغط لإضافتها)", desc: "وصف المنتج (اختياري، لاقتراح الميزات)", anLong: "عبارات أطول من الشارة (قصّرها يدوياً):", advisory: "تحتاج أن تكون صحيحة وقابلة للإثبات", good: "لا ملاحظات على الصورة", silent: "تصدير فيديو صامت", silentWarn: "ترميز الصوت AAC غير مدعوم في هذا المتصفح. يمكنك تصدير الفيديو بدون صوت (لن تُضاف موسيقى). الصورة والمقاس والدقة بلا تغيير.", silentOk: "أوافق على تصدير فيديو بدون صوت", steps: ["قص المنتج على السيرفر", "تحميل الصورة", "بناء التصميم"], feat: "ميزة", price: "السعر", oldPrice: "السعر القديم", dropped: "لم تتسع كل الميزات في الشريط فظهر بعضها فقط.", exporting: "لا تغلق الصفحة أثناء التصدير", critical: "تنبيه: القص يلامس حافة الصورة؛ قد يظهر المنتج مقطوعاً. صورة أوضح أفضل." },
   en: { title: "Recipes studio (experimental, super admin)", sub: "Backgrounds, lighting, shadows and reflections engine running on your device. The current design stays as fallback.", name: "Product name", sub2: "Tagline (optional)",
     lang: "Ad language", size: "Size", dur: "Duration", opt: "Design", prepare: "Prepare product", preparing: "Cutting out the product…", play: "▶ Preview", stop: "⏹ Stop", music: "Music & effects",
     img: "Export image", vid: "Export video", busyV: "Exporting video", save: "Save / Share", res: "Actual resolution", mb: "Size", noProduct: "Choose a product first.", needResp: "This product needs a responsibility confirmation in classic mode first.",
-    unsup: "This device cannot export this size as a full video:", expBad: "Export failed:", okSup: "Export is supported for this size on your device", checking: "Checking device support…", sec: "s", an: "Product analysis", anCat: "Category", anConfirm: "Confirm category", anColors: "Colors", anQ: "Photo quality", anFeat: "Features from your description (tap to add)", desc: "Product description (optional, to suggest features)", anLong: "Phrases too long for a badge (shorten manually):", advisory: "must be true and provable", good: "No photo issues", silent: "Export silent video", silentWarn: "AAC audio encoding is not supported in this browser. You can export the video without sound (no music). Image, size and resolution are unchanged.", silentOk: "I agree to export a video without sound", steps: ["Cutting out the product", "Loading image", "Building design"], feat: "Feature", price: "Price", oldPrice: "Old price", dropped: "Not all features fit the strip; only some are shown.", exporting: "Keep this page open while exporting", critical: "Warning: the cutout touches the image edge and may look cropped. A clearer photo is better." },
+    unsup: "This device cannot export this size as a full video:", expBad: "Export failed:", okSup: "Export is supported for this size on your device", checking: "Checking device support…", sec: "s", mine: "My saved projects", saveAcc: "Save to my account", saving: "Saving", saved: "Saved to your account", dup: "This video is already saved (not duplicated)", open: "Open to edit", dl: "Download / Share", del: "Delete", delSure: "Delete this project permanently?", none: "No saved projects yet", usage: "Storage", of: "of", video_too_large: "Video exceeds the allowed size", invalid_file_type: "Uploaded file is not the expected format; not saved", src_too_large: "Product image is too large to save", upload_failed: "Upload was interrupted; your previous project is safe, please retry", files_missing: "Uploaded files were incomplete; please retry", too_many_projects: "Project limit reached; delete an old one", storage_full: "Storage is full; delete an old project", product_not_yours: "This product is not in your shop", an: "Product analysis", anCat: "Category", anConfirm: "Confirm category", anColors: "Colors", anQ: "Photo quality", anFeat: "Features from your description (tap to add)", desc: "Product description (optional, to suggest features)", anLong: "Phrases too long for a badge (shorten manually):", advisory: "must be true and provable", good: "No photo issues", silent: "Export silent video", silentWarn: "AAC audio encoding is not supported in this browser. You can export the video without sound (no music). Image, size and resolution are unchanged.", silentOk: "I agree to export a video without sound", steps: ["Cutting out the product", "Loading image", "Building design"], feat: "Feature", price: "Price", oldPrice: "Old price", dropped: "Not all features fit the strip; only some are shown.", exporting: "Keep this page open while exporting", critical: "Warning: the cutout touches the image edge and may look cropped. A clearer photo is better." },
 };
 const card = { background: "#fff", border: "1px solid #D3E2D6", borderRadius: 16, padding: 14, marginTop: 12 };
 const h2 = { fontSize: 15, margin: "0 0 8px", fontWeight: 700 };
@@ -34,13 +35,18 @@ const ERR = { ar: { export_size_mismatch: "الملف الناتج بمقاس م
 const friendly = (m, lang) => { const L = ERR[lang]; const k = Object.keys(L).find((x) => String(m).includes(x)); return k ? L[k] : (lang === "en" ? "Something went wrong: " : "حدث خطأ: ") + String(m).slice(0, 90); };
 const canvasToBlob = (c, type = "image/png") => new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error("blob_failed"))), type));
 
-export default function RecipesStudio({ productId, product, shareOrSave, uiLang = "ar" }) {
+export default function RecipesStudio({ productId, product, shareOrSave, uiLang = "ar", setProductId }) {
   const t = T[uiLang === "en" ? "en" : "ar"];
   const [lang, setLang] = useState(uiLang === "en" ? "en" : "ar");
   const [format, setFormat] = useState("1:1");
   const [dur, setDur] = useState(10);
   const [optIdx, setOptIdx] = useState(0);
   const [f, setF] = useState({ title: "", sub: "", f1: "", f2: "", f3: "", price: "", oldPrice: "" });
+  const [projects, setProjects] = useState(null);
+  const [savedId, setSavedId] = useState(null);
+  const [saveStep, setSaveStep] = useState(-1);
+  const [pending, setPending] = useState(null);
+  const [snapOf, setSnapOf] = useState(null); // مشروع مفتوح من لقطته المحفوظة: معرّف منتجه الأصلي
   const [desc, setDesc] = useState("");
   const [forceCat, setForceCat] = useState(null);
   const [analysis, setAnalysis] = useState(null);
@@ -59,17 +65,42 @@ export default function RecipesStudio({ productId, product, shareOrSave, uiLang 
   const [supSilent, setSupSilent] = useState(null);
   const [out, setOut] = useState({ image: null, video: null });
   const canvasRef = useRef(null), rafRef = useRef(0);
-  const reset = () => setOut({ image: null, video: null });
+  const reset = () => setOut({ image: null, video: null, saved: null });
 
-  useEffect(() => { setCut(null); setBuilt(null); reset(); setErr(""); setF({ title: product?.name || "", sub: "", f1: "", f2: "", f3: "", price: product?.price != null ? String(+Number(product.price).toFixed(2)) : "", oldPrice: "" }); setSilentOk(false); setAudioFail(false); setDesc(""); setForceCat(null); setAnalysis(null); }, [productId]); // eslint-disable-line
+  useEffect(() => { setSavedId(null); setSnapOf(null); setCut(null); setBuilt(null); reset(); setErr(""); setF({ title: product?.name || "", sub: "", f1: "", f2: "", f3: "", price: product?.price != null ? String(+Number(product.price).toFixed(2)) : "", oldPrice: "" }); setSilentOk(false); setAudioFail(false); setDesc(""); setForceCat(null); setAnalysis(null); }, [productId]); // eslint-disable-line
 
   // فحص دعم التصدير لكل مقاس فعلياً على هذا الجهاز (بدون تخفيض صامت للدقة)
   useEffect(() => { let off = false; setSup(null); setSupSilent(null); const [W, H] = FORMATS[format]; exportSupport(W, H, { needAudio: music && !audioFail }).then(async (r) => { if (off) return; setSup(r); setSupSilent(r.ok ? null : r.reason === "no_audio_encoder" ? await exportSupport(W, H, { needAudio: false }) : null); }); return () => { off = true; }; }, [format, music, audioFail]);
 
+  const [autoPrep, setAutoPrep] = useState(0);
+  const loadProjects = () => listProjects().then((r) => setProjects(r)).catch(() => setProjects({ items: [], usage: { projects: 0, bytes: 0 }, limits: { maxProjects: 30, maxTotalBytes: 629145600 }, error: true }));
+  useEffect(() => { loadProjects(); }, []);
+  const applyProject = (it, prep = true) => { const p = it.project; setLang(p.lang); setFormat(p.format); setDur(p.dur); setOptIdx(p.optIdx || 0); setMusic(!!p.music); setForceCat(p.forceCat || null); setDesc(p.desc || ""); setF({ title: p.title || "", sub: p.sub || "", f1: p.features?.[0] || "", f2: p.features?.[1] || "", f3: p.features?.[2] || "", price: p.price || "", oldPrice: p.oldPrice || "" }); setSavedId(it.id); reset(); setSilentOk(false); setAudioFail(false); if (prep) { setSnapOf(null); setAutoPrep((n) => n + 1); } window.scrollTo?.({ top: 0, behavior: "smooth" }); };
+  async function openProject(it) {
+    if (it.src_url) { // نفس صورة المنتج وقت الإنشاء: لقطة محفوظة، بلا إعادة قص ولا اعتماد على صورة المنتج الحالية
+      try { setErr(""); setBusy("prep"); const bmp = await createImageBitmap(await (await fetch(it.src_url)).blob()); applyProject(it, false); setCut(bmp); setSnapOf({ id: it.project.product?.id || null, image_url: it.project.product?.image_url || null }); return; }
+      catch { setErr(""); } finally { setBusy(""); }
+    }
+    const pid = it.project.product?.id; if (pid && pid !== productId && setProductId) { setPending(it); setProductId(pid); } else applyProject(it);
+  }
+  useEffect(() => { if (pending && productId === pending.project.product?.id) { applyProject(pending); setPending(null); } }, [productId, pending]); // eslint-disable-line
+  useEffect(() => { if (autoPrep > 0) prepare(); }, [autoPrep]); // eslint-disable-line
+  const thumbBlob = async () => { const { ad, W, H } = built, sc = 480 / W, c = document.createElement("canvas"); c.width = 480; c.height = Math.round(H * sc); const full = document.createElement("canvas"); full.width = W; full.height = H; ad.poster(full.getContext("2d")); c.getContext("2d").drawImage(full, 0, 0, c.width, c.height); full.width = 0; return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error("blob_failed"))), "image/jpeg", 0.82)); };
+  async function saveToAccount() {
+    if (guard.current || !out.video || !built) return; guard.current = true; setErr(""); setSaveStep(0);
+    try {
+      const thumb = await thumbBlob(), src = await snapshotBlob(cut), pid = snapOf ? snapOf.id : productId;
+      const project = { product: { id: pid, image_url: (snapOf ? snapOf.image_url : product?.image_url) || null }, title: f.title, sub: f.sub, desc, lang, format, dur, optIdx, forceCat, features: [f.f1, f.f2, f.f3], price: f.price, oldPrice: f.oldPrice, music: music && !out.video.silent, silent: !!out.video.silent, W: built.W, H: built.H, seconds: built.ad.total };
+      const r = await saveProject({ video: out.video.blob, thumb, src, project, replaceId: savedId, onStep: setSaveStep });
+      setSavedId(r.id); setOut((o) => ({ ...o, saved: r.duplicate ? "dup" : "ok" })); loadProjects();
+    } catch (e) { setErr(t[e.code] || friendly(e.message || e, uiLang === "en" ? "en" : "ar")); } finally { setSaveStep(-1); guard.current = false; }
+  }
+  async function shareProject(it) { try { const b = await (await fetch(it.video_url)).blob(); await shareOrSave(b, "zahla-" + it.id.slice(0, 8) + ".mp4", "video/mp4"); } catch (e) { setErr(friendly(e.message || e, uiLang === "en" ? "en" : "ar")); } }
+  async function removeProject(it) { if (!window.confirm(t.delSure)) return; try { await deleteProject(it.id); if (savedId === it.id) setSavedId(null); loadProjects(); } catch (e) { setErr(t[e.code] || friendly(e.message || e, uiLang === "en" ? "en" : "ar")); } }
   async function prepare() {
     if (!productId) { setErr(t.noProduct); return; }
     if (guard.current) return; guard.current = true;
-    setErr(""); setBusy("prep"); setPrepStep(0); reset(); setBuilt(null); setCut(null);
+    setErr(""); setBusy("prep"); setPrepStep(0); reset(); setBuilt(null); setCut(null); setSnapOf(null);
     try {
       const res = await fetch("/api/studio/render", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ product_id: productId, format: "1:1", language: lang, title: f.title, show_discount: false }) });
       const data = await res.json();
@@ -112,7 +143,7 @@ export default function RecipesStudio({ productId, product, shareOrSave, uiLang 
     try {
       const { ad, W, H, audio } = built;
       const r = await exportSceneVideo({ plan: { W, H }, renderer: { frame: ad.frame, dispose() {} }, seconds: ad.total, fps: 30, onProgress: setProg, music: false, sfx: false, customAudio: withAudio ? (D) => audio(D) : null });
-      setOut((o) => ({ ...o, video: { blob: r.blob, url: URL.createObjectURL(r.blob), res: r.diag.file, secs: r.diag.check?.movieDuration ? Math.round(r.diag.check.movieDuration * 10) / 10 : ad.total, mb: r.diag.fileMB ?? +(r.blob.size / 1048576).toFixed(1), audio: withAudio ? r.diag.audio : (uiLang === "en" ? "no sound (silent, user-approved)" : "بدون صوت (بموافقتك)"), ms: r.diag.renderMs, heap: r.diag.heapMB } }));
+      setOut((o) => ({ ...o, video: { blob: r.blob, url: URL.createObjectURL(r.blob), res: r.diag.file, secs: r.diag.check?.movieDuration ? Math.round(r.diag.check.movieDuration * 10) / 10 : ad.total, mb: r.diag.fileMB ?? +(r.blob.size / 1048576).toFixed(1), silent: !withAudio, audio: withAudio ? r.diag.audio : (uiLang === "en" ? "no sound (silent, user-approved)" : "بدون صوت (بموافقتك)"), ms: r.diag.renderMs, heap: r.diag.heapMB } }));
     } catch (e) {
       const m = String(e.message || e);
       if (withAudio && /no_audio_encoder|AacConfigError|AudioEncoder|audio/i.test(m)) { setAudioFail(true); setSilentOk(false); setErr(t.silentWarn); }
@@ -170,8 +201,19 @@ export default function RecipesStudio({ productId, product, shareOrSave, uiLang 
         {out.video && <>
           <video src={out.video.url} controls playsInline style={{ width: "100%", borderRadius: 14, marginTop: 10, background: "#000" }} />
           <div style={{ fontSize: 12.5, color: "#2E4D3D", marginTop: 4 }}>{t.res}: <b dir="ltr">{out.video.res}</b> · {out.video.secs}{t.sec} · {t.mb}: <b dir="ltr">{out.video.mb} MB</b> · <span dir="ltr">{out.video.audio}</span></div>
-          <button style={btn} onClick={() => shareOrSave(out.video.blob, "zahla-recipe.mp4", "video/mp4")}>{t.save} (MP4)</button></>}
+          <button style={btn} onClick={() => shareOrSave(out.video.blob, "zahla-recipe.mp4", "video/mp4")}>{t.save} (MP4)</button>
+          <button style={{ ...btn, ...alt, opacity: saveStep >= 0 ? 0.6 : 1 }} disabled={saveStep >= 0 || !!busy} onClick={saveToAccount}>{saveStep >= 0 ? `${t.saving} (${saveStep + 1}/3)` : t.saveAcc}</button>
+          {out.saved && <div style={{ fontSize: 12.5, color: "#2E6B4A", marginTop: 4 }}>✓ {out.saved === "dup" ? t.dup : t.saved}</div>}</>}
       </div>}
+      <div style={card} data-testid="projects">
+        <h2 style={h2}>{t.mine}</h2>
+        {projects && <div style={{ fontSize: 12, color: "#56705F" }}>{projects.usage.projects}/{projects.limits.maxProjects} · {t.usage}: {(projects.usage.bytes / 1048576).toFixed(1)} MB {t.of} {Math.round(projects.limits.maxTotalBytes / 1048576)} MB</div>}
+        {projects && projects.items.length === 0 && <div style={{ fontSize: 13, marginTop: 6 }}>{t.none}</div>}
+        {(projects?.items || []).map((it) => <div key={it.id} style={{ display: "flex", gap: 10, marginTop: 10, alignItems: "center", borderTop: "1px solid #E6F0E8", paddingTop: 10 }}>
+          {it.thumbnail_url && <img src={it.thumbnail_url} alt="" style={{ width: 64, height: 64, objectFit: "cover", borderRadius: 10, background: "#1b1410" }} />}
+          <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontWeight: 700, fontSize: 14, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{it.title}</div><div style={{ fontSize: 12, color: "#56705F" }} dir="ltr">{it.project.format} · {it.project.seconds}s · {((it.project.bytes?.video || 0) / 1048576).toFixed(1)} MB</div>
+            <div style={{ display: "flex", gap: 6, marginTop: 6, flexWrap: "wrap" }}><button style={{ ...sb(false), flex: "0 0 auto", background: "#E6F0E8", padding: "8px 10px" }} onClick={() => openProject(it)}>{t.open}</button><button style={{ ...sb(false), flex: "0 0 auto", background: "#E6F0E8", padding: "8px 10px" }} onClick={() => shareProject(it)}>{t.dl}</button><button style={{ ...sb(false), flex: "0 0 auto", background: "#FBE9E7", color: "#b3261e", padding: "8px 10px" }} onClick={() => removeProject(it)}>{t.del}</button></div></div></div>)}
+      </div>
     </div>
   );
 }
