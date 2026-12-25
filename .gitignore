@@ -11,3 +11,4 @@ lib/templates/models/
 
 # مولَّد عند البناء (scripts/prepare-voice-assets.mjs)
 public/tts/vendor/
+public/studio-lib/
