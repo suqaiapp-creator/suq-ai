@@ -20,7 +20,7 @@ const T = {
     title: "إنشاء إعلان", steps: ["المنتج", "النوع", "القالب", "التخصيص", "المعاينة", "الحفظ"],
     s1: "اختر المنتج أو صوّره", s1sub: "اضغط على منتج موجود، أو أضف منتجاً جديداً بصورته.",
     newProduct: "منتج جديد", loading: "جاري التحميل...", loadErr: "تعذر تحميل المنتجات. حاول مرة أخرى.",
-    shot: "تصوير", gallery: "من الصور", name: "اسم المنتج", price: "السعر بالدرهم (اختياري)", activity: "نشاط المنتج",
+    descL: "وصف المنتج (اختياري)", descH: "مثال: بن عربي محمص طازج، نكهة الهيل، عبوة 250 جم. يُستخدم لتحليل المنتج واقتراح المميزات.", shot: "تصوير", gallery: "من الصور", name: "اسم المنتج", price: "السعر بالدرهم (اختياري)", activity: "نشاط المنتج",
     photoReq: "أضف صورة للمنتج.", nameReq: "اكتب اسم المنتج.", priceBad: "السعر غير صحيح.", imgType: "الملف يجب أن يكون صورة.", imgBig: "حجم الصورة يجب ألا يتجاوز 10MB.",
     save: "حفظ ومتابعة", saving: "جاري الحفظ...", cancel: "إلغاء", saveErr: "تعذر حفظ المنتج. حاول مرة أخرى.",
     s2: "ماذا تريد أن تنشئ؟", img: "صورة إعلانية", imgD: "تصميم جاهز للنشر على إنستقرام وواتساب", vid: "فيديو إعلاني", vidD: "فيديو قصير يُنشأ على جهازك",
@@ -34,7 +34,7 @@ const T = {
     title: "Create an ad", steps: ["Product", "Type", "Template", "Customize", "Preview", "Save"],
     s1: "Choose or photograph a product", s1sub: "Tap an existing product, or add a new one with its photo.",
     newProduct: "New product", loading: "Loading...", loadErr: "Could not load products. Please try again.",
-    shot: "Camera", gallery: "Photos", name: "Product name", price: "Price in AED (optional)", activity: "Product activity",
+    descL: "Product description (optional)", descH: "e.g. Freshly roasted Arabic coffee, cardamom flavor, 250 g pack. Used to analyze the product and suggest features.", shot: "Camera", gallery: "Photos", name: "Product name", price: "Price in AED (optional)", activity: "Product activity",
     photoReq: "Add a product photo.", nameReq: "Enter the product name.", priceBad: "Invalid price.", imgType: "The file must be an image.", imgBig: "Image must be 10MB or less.",
     save: "Save & continue", saving: "Saving...", cancel: "Cancel", saveErr: "Could not save the product. Please try again.",
     s2: "What do you want to create?", img: "Ad image", imgD: "Ready to post on Instagram and WhatsApp", vid: "Ad video", vidD: "A short video made on your device",
@@ -89,7 +89,7 @@ export default function CreatePage() {
   const [preview, setPreview] = useState("");
   const [nName, setNName] = useState("");
   const [nPrice, setNPrice] = useState("");
-  const [nBar, setNBar] = useState("");
+  const [nBar, setNBar] = useState(""), [nDesc, setNDesc] = useState("");
   const [nAct, setNAct] = useState("general");
   const [saving, setSaving] = useState(false);
   const upRef = useRef(null);    // الصورة المرفوعة (لإعادة استعمالها)
@@ -151,15 +151,15 @@ export default function CreatePage() {
         });
       } catch (e) { setFormErr(messageFor(uploadErrorKind(e), lang)); return; }
       op.rememberUpload(file, imageUrl);
-      const fields = { name: nName.trim(), category: activityById(nAct).category, price: priceNum, currency: shop.currency || "AED", product_type: "local", ...(nBar.trim() ? { barcode: nBar.trim() } : {}) };
+      const fields = { name: nName.trim(), category: activityById(nAct).category, price: priceNum, currency: shop.currency || "AED", product_type: "local", ...(nBar.trim() ? { barcode: nBar.trim() } : {}), ...(nDesc.trim() ? { description: nDesc.trim().slice(0, 400) } : {}) };
       const r = await runCreate(op.getOp(), { fields, imageUrl, source: "create_flow" }, { onState: (o) => op.persist(o) });
       op.settle(r);
       if (r.status !== "done") { setFormErr(messageFor(r.phase === "update" ? "updateFail" : r.kind, lang)); return; }
-      const row = { name: fields.name, price: fields.price, category: fields.category, image_url: imageUrl, ...r.product };
+      const row = { name: fields.name, price: fields.price, description: fields.description || null, category: fields.category, image_url: imageUrl, ...r.product };
       if (r.imageKept) setError(messageFor("imageKept", lang));
       upRef.current = null;
       setProducts((p) => [row, ...p]); setProductId(row.id);
-      setAdding(false); setFile(null); setPreview(""); setNName(""); setNPrice(""); setNBar(""); setNAct("general");
+      setAdding(false); setFile(null); setPreview(""); setNName(""); setNPrice(""); setNBar(""); setNDesc(""); setNAct("general");
       proceed(row.id);
     } catch { setFormErr(t.saveErr); } finally { busy.current = false; setSaving(false); }
   }
@@ -224,6 +224,9 @@ export default function CreatePage() {
           <label className="z-label" htmlFor="np-price">{t.price}</label>
           <input id="np-price" className="z-input" inputMode="decimal" value={nPrice} onChange={(e) => setNPrice(e.target.value)} maxLength={10} />
           <BarcodeField id="np-bar" value={nBar} onChange={setNBar} />
+          <label className="z-label" htmlFor="np-desc">{t.descL}</label>
+          <textarea id="np-desc" className="z-input" rows={3} value={nDesc} onChange={(e) => setNDesc(e.target.value)} maxLength={400} placeholder={t.descH} style={{ minHeight: 84, paddingTop: 10, resize: "vertical" }} />
+          <div style={{ fontSize: 12, color: "var(--z-muted)", textAlign: "end" }} dir="ltr">{nDesc.length}/400</div>
           <div className="z-label">{t.activity}</div>
           <div className="z-scroll-x">
             {ACTIVITIES.map((a) => <button key={a.id} type="button" className="z-chip" aria-pressed={nAct === a.id} onClick={() => setNAct(a.id)}><Icon name={a.icon} size={16} />{isEn ? a.en : a.ar}</button>)}
