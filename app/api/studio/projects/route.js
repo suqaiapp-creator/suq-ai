@@ -17,7 +17,7 @@ async function auth() {
   const { data: { user }, error } = await client.auth.getUser();
   if (error || !user) return null;
   const { data: p } = await admin.from("profiles").select("account_status").eq("id", user.id).maybeSingle();
-  return p && p.account_status !== "active" ? null : user;
+  return p && p.account_status === "active" ? user : null; // لا حساب نشط → لا وصول (الملف الشخصي يجب أن يوجد)
 }
 const reply = (r) => (r.ok ? NextResponse.json({ success: true, ...r, ok: undefined }, { headers: { "Cache-Control": "no-store" } }) : NextResponse.json({ success: false, code: r.code, max: r.max, used: r.used }, { status: r.status || 400 }));
 async function guard() {
