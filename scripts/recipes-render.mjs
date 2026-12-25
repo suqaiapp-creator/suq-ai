@@ -40,7 +40,7 @@ export async function buildAuto(name, fmt, lang, optIdx = 0, duration = 15) {
   const { cutQuality } = await import("../lib/studio/recipes/engine.js"); const cq = cutQuality(P), orig = p.src && fs.existsSync(p.src) ? await loadImage(p.src) : null;
   const traits = productTraits(P, an), plan = planOptions({ name: `${p.name.en} ${p.name.ar}`, traits, cutQ: cq, hasOriginal: !!orig, forceCategory: process.env.ZAHLA_CAT || undefined }), opt = plan.options[optIdx], [W, H] = core.FORMATS[fmt];
   const tp = textPlan({ name: p.name[lang], sub: p.sub?.[lang] || "", kit: plan.kit, lang });
-  const ad = createAd(mk, P, an, { W, H, lang, recipe: opt.recipe, kit: plan.kit, lib: LIB, original: orig, name, duration, title: tp.title, sub: tp.sub, cta: tp.cta, detailLabel: tp.detail });
+  const ad = createAd(mk, P, an, { W, H, lang, recipe: opt.recipe, kit: plan.kit, lib: LIB, original: orig, name, duration, title: tp.title, sub: tp.sub, cta: tp.cta, detailLabel: tp.detail, ...(process.env.ZAHLA_PRICE ? { price: process.env.ZAHLA_PRICE, oldPrice: process.env.ZAHLA_OLD || "", features: (process.env.ZAHLA_FEATS || "").split(",").filter(Boolean) } : {}) });
   return { ad, W, H, plan };
 }
 export async function build(name, fmt, lang, variant = 0) {

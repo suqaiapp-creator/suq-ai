@@ -1,0 +1,160 @@
+"use client";
+/*
+ * استوديو الوصفات الإبداعية (تجريبي، للسوبر أدمن فقط): نفس خط الاستوديو المتكامل لكن بمحرك الوصفات (خلفيات/إضاءة/ظلال/انعكاسات/لقطات).
+ * كل الرسم والتصدير على جهاز المستخدم (Canvas + WebCodecs). V3 والاستوديو المتكامل يبقيان كما هما كاحتياطي.
+ */
+import { useEffect, useMemo, useRef, useState } from "react";
+import { buildBrowserAd, FORMATS, releaseBlurPool } from "../../lib/studio/recipes/browser";
+import { exportSceneVideo, exportSupport } from "../../lib/studio/scene/export";
+import { reasonText } from "../../lib/studio/voice/engines/device";
+
+const FMT = [["1:1", "1:1"], ["4:5", "4:5"], ["9:16", "9:16"], ["16:9", "16:9"]];
+const T = {
+  ar: { title: "استوديو الوصفات (تجريبي للسوبر أدمن)", sub: "محرك خلفيات وإضاءة وظلال وانعكاسات يعمل على جهازك. التصميم الحالي يبقى احتياطاً.", name: "اسم المنتج", sub2: "سطر وصف (اختياري)",
+    lang: "لغة الإعلان", size: "المقاس", dur: "المدة", opt: "التصميم", prepare: "جهّز المنتج", preparing: "جاري قص المنتج…", play: "▶ معاينة", stop: "⏹ إيقاف", music: "موسيقى ومؤثرات",
+    img: "تصدير صورة", vid: "تصدير فيديو", busyV: "جاري تصدير الفيديو", save: "حفظ / مشاركة", res: "الدقة الفعلية", mb: "الحجم", noProduct: "اختر منتجاً أولاً.", needResp: "هذا المنتج يحتاج تأكيد مسؤولية في الوضع الكلاسيكي أولاً.",
+    unsup: "هذا الجهاز لا يستطيع تصدير هذا المقاس كفيديو كامل:", expBad: "تعذر التصدير:", okSup: "التصدير مدعوم لهذا المقاس على جهازك", checking: "جاري فحص دعم الجهاز…", sec: "ث", silent: "تصدير فيديو صامت", silentWarn: "ترميز الصوت AAC غير مدعوم في هذا المتصفح. يمكنك تصدير الفيديو بدون صوت (لن تُضاف موسيقى). الصورة والمقاس والدقة بلا تغيير.", silentOk: "أوافق على تصدير فيديو بدون صوت", steps: ["قص المنتج على السيرفر", "تحميل الصورة", "بناء التصميم"], feat: "ميزة", price: "السعر", oldPrice: "السعر القديم", dropped: "لم تتسع كل الميزات في الشريط فظهر بعضها فقط.", exporting: "لا تغلق الصفحة أثناء التصدير", critical: "تنبيه: القص يلامس حافة الصورة؛ قد يظهر المنتج مقطوعاً. صورة أوضح أفضل." },
+  en: { title: "Recipes studio (experimental, super admin)", sub: "Backgrounds, lighting, shadows and reflections engine running on your device. The current design stays as fallback.", name: "Product name", sub2: "Tagline (optional)",
+    lang: "Ad language", size: "Size", dur: "Duration", opt: "Design", prepare: "Prepare product", preparing: "Cutting out the product…", play: "▶ Preview", stop: "⏹ Stop", music: "Music & effects",
+    img: "Export image", vid: "Export video", busyV: "Exporting video", save: "Save / Share", res: "Actual resolution", mb: "Size", noProduct: "Choose a product first.", needResp: "This product needs a responsibility confirmation in classic mode first.",
+    unsup: "This device cannot export this size as a full video:", expBad: "Export failed:", okSup: "Export is supported for this size on your device", checking: "Checking device support…", sec: "s", silent: "Export silent video", silentWarn: "AAC audio encoding is not supported in this browser. You can export the video without sound (no music). Image, size and resolution are unchanged.", silentOk: "I agree to export a video without sound", steps: ["Cutting out the product", "Loading image", "Building design"], feat: "Feature", price: "Price", oldPrice: "Old price", dropped: "Not all features fit the strip; only some are shown.", exporting: "Keep this page open while exporting", critical: "Warning: the cutout touches the image edge and may look cropped. A clearer photo is better." },
+};
+const card = { background: "#fff", border: "1px solid #D3E2D6", borderRadius: 16, padding: 14, marginTop: 12 };
+const h2 = { fontSize: 15, margin: "0 0 8px", fontWeight: 700 };
+const inp = { width: "100%", padding: 12, borderRadius: 12, border: "1px solid #C6D8CA", fontSize: 16, marginTop: 6, boxSizing: "border-box", background: "#fff", color: "#0C2A1E" };
+const btn = { boxShadow: "0 2px 0 #D9AE45", display: "block", width: "100%", minHeight: 48, padding: 13, borderRadius: 14, border: 0, background: "#0E5A3F", color: "#fff", fontWeight: 700, fontSize: 16, marginTop: 10, cursor: "pointer" };
+const alt = { background: "#E6F0E8", color: "#0E5A3F", boxShadow: "none" };
+const seg = { display: "flex", gap: 6, background: "#E6F0E8", padding: 4, borderRadius: 12, marginTop: 6, flexWrap: "wrap" };
+const sb = (on) => ({ flex: 1, minHeight: 40, padding: "8px 6px", border: 0, borderRadius: 9, fontWeight: 700, fontSize: 13.5, cursor: "pointer", background: on ? "#fff" : "transparent", color: on ? "#0E5A3F" : "#56705F" });
+const REASONS = { ar: { no_webcodecs: "المتصفح لا يدعم WebCodecs", no_h264_encoder: "لا يوجد مرمّز H.264 لهذا المقاس", no_audio_encoder: "لا يوجد مرمّز صوت AAC (أوقف الموسيقى لفيديو صامت أو جرّب Safari/Chrome حديث)", support_check_failed: "تعذر فحص الدعم" },
+  en: { no_webcodecs: "Browser lacks WebCodecs", no_h264_encoder: "No H.264 encoder for this size", no_audio_encoder: "No AAC audio encoder (turn music off for a silent video, or try a recent Safari/Chrome)", support_check_failed: "Support check failed" } };
+const ERR = { ar: { export_size_mismatch: "الملف الناتج بمقاس مختلف عن المطلوب، لم يُسلَّم. جرّب مقاساً آخر.", export_invalid: "فشل فحص ملف الفيديو بعد التصدير. أعد المحاولة.", aborted: "أُلغي التصدير.", image_load_failed: "تعذر تحميل صورة المنتج.", render_failed: "تعذر تجهيز المنتج على السيرفر. أعد المحاولة.", QuotaExceededError: "ذاكرة الجهاز لا تكفي لهذا المقاس. جرّب مدة أقصر أو مقاساً أصغر.", EncodingError: "تعذر ترميز الفيديو على هذا الجهاز.", NotSupportedError: "الجهاز لا يدعم هذا الإعداد." },
+  en: { export_size_mismatch: "The output size differs from the requested one; it was not delivered. Try another size.", export_invalid: "The exported video failed validation. Please retry.", aborted: "Export cancelled.", image_load_failed: "Could not load the product image.", render_failed: "Could not prepare the product on the server. Please retry.", QuotaExceededError: "Not enough device memory for this size. Try a shorter duration or smaller size.", EncodingError: "Video encoding failed on this device.", NotSupportedError: "This device does not support that setting." } };
+const friendly = (m, lang) => { const L = ERR[lang]; const k = Object.keys(L).find((x) => String(m).includes(x)); return k ? L[k] : (lang === "en" ? "Something went wrong: " : "حدث خطأ: ") + String(m).slice(0, 90); };
+const canvasToBlob = (c, type = "image/png") => new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error("blob_failed"))), type));
+
+export default function RecipesStudio({ productId, product, shareOrSave, uiLang = "ar" }) {
+  const t = T[uiLang === "en" ? "en" : "ar"];
+  const [lang, setLang] = useState(uiLang === "en" ? "en" : "ar");
+  const [format, setFormat] = useState("1:1");
+  const [dur, setDur] = useState(10);
+  const [optIdx, setOptIdx] = useState(0);
+  const [f, setF] = useState({ title: "", sub: "", f1: "", f2: "", f3: "", price: "", oldPrice: "" });
+  const [prepStep, setPrepStep] = useState(-1);
+  const [silentOk, setSilentOk] = useState(false);
+  const [audioFail, setAudioFail] = useState(false);
+  const guard = useRef(false);
+  const [cut, setCut] = useState(null);
+  const [built, setBuilt] = useState(null);
+  const [busy, setBusy] = useState("");
+  const [prog, setProg] = useState(0);
+  const [err, setErr] = useState("");
+  const [music, setMusic] = useState(true);
+  const [previewing, setPreviewing] = useState(false);
+  const [sup, setSup] = useState(null);
+  const [supSilent, setSupSilent] = useState(null);
+  const [out, setOut] = useState({ image: null, video: null });
+  const canvasRef = useRef(null), rafRef = useRef(0);
+  const reset = () => setOut({ image: null, video: null });
+
+  useEffect(() => { setCut(null); setBuilt(null); reset(); setErr(""); setF({ title: product?.name || "", sub: "", f1: "", f2: "", f3: "", price: product?.price != null ? String(+Number(product.price).toFixed(2)) : "", oldPrice: "" }); setSilentOk(false); setAudioFail(false); }, [productId]); // eslint-disable-line
+
+  // فحص دعم التصدير لكل مقاس فعلياً على هذا الجهاز (بدون تخفيض صامت للدقة)
+  useEffect(() => { let off = false; setSup(null); setSupSilent(null); const [W, H] = FORMATS[format]; exportSupport(W, H, { needAudio: music && !audioFail }).then(async (r) => { if (off) return; setSup(r); setSupSilent(r.ok ? null : r.reason === "no_audio_encoder" ? await exportSupport(W, H, { needAudio: false }) : null); }); return () => { off = true; }; }, [format, music, audioFail]);
+
+  async function prepare() {
+    if (!productId) { setErr(t.noProduct); return; }
+    if (guard.current) return; guard.current = true;
+    setErr(""); setBusy("prep"); setPrepStep(0); reset(); setBuilt(null); setCut(null);
+    try {
+      const res = await fetch("/api/studio/render", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ product_id: productId, format: "1:1", language: lang, title: f.title, show_discount: false }) });
+      const data = await res.json();
+      if (res.status === 409 && data.code === "RESPONSIBILITY_ACCEPTANCE_REQUIRED") { setErr(t.needResp); return; }
+      if (!res.ok || !data.success || !data.cutout_url) throw new Error(data.error || "render_failed");
+      setPrepStep(1); setCut(await createImageBitmap(await (await fetch(data.cutout_url, { mode: "cors" })).blob())); setPrepStep(2);
+    } catch (e) { setErr(friendly(e.message || e, uiLang === "en" ? "en" : "ar")); } finally { setBusy(""); setPrepStep(-1); guard.current = false; }
+  }
+
+  // إعادة البناء عند تغيّر الخيار/المقاس/اللغة/المدة (الطبقات الثابتة تُبنى مرة داخل createAd)
+  useEffect(() => {
+    if (!cut) return; let off = false; setBusy((b) => b || "build");
+    buildBrowserAd({ cut, name: f.title || product?.name || "", sub: f.sub, lang, format, optIdx, duration: dur, price: f.price.replace(/[^\d.]/g, ""), oldPrice: f.oldPrice.replace(/[^\d.]/g, ""), features: [f.f1, f.f2, f.f3].map((x) => x.trim()).filter(Boolean), currency: lang === "ar" ? "د.إ" : "AED" }).then((b) => { if (!off) { setBuilt(b); setErr(""); } }).catch((e) => !off && setErr("build_failed:" + String(e.message || e).slice(0, 100))).finally(() => !off && setBusy((b) => (b === "build" ? "" : b)));
+    return () => { off = true; };
+  }, [cut, lang, format, optIdx, dur, f.title, f.sub, f.f1, f.f2, f.f3, f.price, f.oldPrice]); // eslint-disable-line
+
+  useEffect(() => {
+    cancelAnimationFrame(rafRef.current);
+    const cv = canvasRef.current; if (!cv || !built || busy === "video") return;
+    const { ad, W, H } = built, sc = Math.min(1, 720 / Math.max(W, H)); cv.width = Math.round(W * sc); cv.height = Math.round(H * sc);
+    const full = document.createElement("canvas"); full.width = W; full.height = H; const fc = full.getContext("2d"), ctx = cv.getContext("2d"); let t0 = performance.now(), off = false;
+    const draw = (s) => { fc.setTransform(1, 0, 0, 1, 0, 0); ad.frame(fc, s); ctx.drawImage(full, 0, 0, cv.width, cv.height); };
+    draw(previewing ? 0 : ad.total * 0.3);
+    if (previewing) { const tick = () => { if (off) return; draw(((performance.now() - t0) / 1000) % ad.total); rafRef.current = requestAnimationFrame(tick); }; rafRef.current = requestAnimationFrame(tick); }
+    return () => { off = true; cancelAnimationFrame(rafRef.current); };
+  }, [built, previewing, busy]);
+
+  const critical = built && built.cq && built.cq.ok === false;
+  async function exportImage() {
+    setErr(""); setBusy("image");
+    try { const { ad, W, H } = built, c = document.createElement("canvas"); c.width = W; c.height = H; ad.poster(c.getContext("2d")); const blob = await canvasToBlob(c); setOut((o) => ({ ...o, image: { blob, res: `${W}×${H}`, mb: +(blob.size / 1048576).toFixed(1) } })); }
+    catch (e) { setErr(t.expBad + " " + friendly(e.message || e, uiLang === "en" ? "en" : "ar")); } finally { setBusy(""); releaseBlurPool(); }
+  }
+  async function exportVideo() {
+    if (guard.current) return; guard.current = true;
+    setErr(""); setBusy("video"); setProg(0); setPreviewing(false);
+    const withAudio = music && !silentMode;
+    try {
+      const { ad, W, H, audio } = built;
+      const r = await exportSceneVideo({ plan: { W, H }, renderer: { frame: ad.frame, dispose() {} }, seconds: ad.total, fps: 30, onProgress: setProg, music: false, sfx: false, customAudio: withAudio ? (D) => audio(D) : null });
+      setOut((o) => ({ ...o, video: { blob: r.blob, url: URL.createObjectURL(r.blob), res: r.diag.file, secs: r.diag.check?.movieDuration ? Math.round(r.diag.check.movieDuration * 10) / 10 : ad.total, mb: r.diag.fileMB ?? +(r.blob.size / 1048576).toFixed(1), audio: withAudio ? r.diag.audio : (uiLang === "en" ? "no sound (silent, user-approved)" : "بدون صوت (بموافقتك)"), ms: r.diag.renderMs, heap: r.diag.heapMB } }));
+    } catch (e) {
+      const m = String(e.message || e);
+      if (withAudio && /no_audio_encoder|AacConfigError|AudioEncoder|audio/i.test(m)) { setAudioFail(true); setSilentOk(false); setErr(t.silentWarn); }
+      else { const rt = reasonText(m, uiLang); setErr(rt !== m ? rt : m.startsWith("export_unsupported") ? t.unsup + " " + (REASONS[uiLang === "en" ? "en" : "ar"][m.slice(19)] || m.slice(19)) : t.expBad + " " + friendly(m, uiLang === "en" ? "en" : "ar")); }
+    } finally { setBusy(""); guard.current = false; releaseBlurPool(); }
+  }
+  useEffect(() => () => { if (out.video?.url) URL.revokeObjectURL(out.video.url); }, [out.video]);
+  useEffect(() => () => { cancelAnimationFrame(rafRef.current); releaseBlurPool(); }, []);
+
+  const opts = built?.plan?.options || [];
+  const silentMode = music && ((sup && !sup.ok && sup.reason === "no_audio_encoder" && supSilent?.ok) || audioFail);
+  const canExport = sup && (sup.ok || (silentMode && (supSilent?.ok || audioFail))) && (!silentMode || silentOk);
+  const ready = !!built;
+  return (
+    <div dir={uiLang === "en" ? "ltr" : "rtl"} data-testid="recipes-studio">
+      <div style={{ ...card, background: "#FFF9E6", borderColor: "#D9AE45" }}><b style={{ fontSize: 15 }}>{t.title}</b><p style={{ margin: "4px 0 0", fontSize: 12.5, color: "#56705F" }}>{t.sub}</p></div>
+      {err && <div style={{ ...card, borderColor: "#f5b5b5", color: "#b3261e" }} role="alert">{err}</div>}
+      <div style={card}>
+        <h2 style={h2}>{t.lang}</h2>
+        <div style={seg}>{[["ar", "العربية"], ["en", "English"]].map(([k, l]) => <button key={k} style={sb(lang === k)} onClick={() => { setLang(k); reset(); }}>{l}</button>)}</div>
+        <input style={inp} placeholder={t.name} value={f.title} onChange={(e) => { setF((p) => ({ ...p, title: e.target.value })); reset(); }} maxLength={70} />
+        <input style={inp} placeholder={t.sub2} value={f.sub} onChange={(e) => { setF((p) => ({ ...p, sub: e.target.value })); reset(); }} maxLength={90} />
+        {["f1", "f2", "f3"].map((k, i) => <input key={k} style={inp} placeholder={`${t.feat} ${i + 1}`} value={f[k]} onChange={(e) => { setF((p) => ({ ...p, [k]: e.target.value })); reset(); }} maxLength={24} />)}
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}><input style={inp} inputMode="decimal" placeholder={t.price} value={f.price} onChange={(e) => { setF((p) => ({ ...p, price: e.target.value })); reset(); }} maxLength={9} /><input style={inp} inputMode="decimal" placeholder={t.oldPrice} value={f.oldPrice} onChange={(e) => { setF((p) => ({ ...p, oldPrice: e.target.value })); reset(); }} maxLength={9} /></div>
+        <div style={{ fontSize: 13, color: "#2E4D3D", marginTop: 10 }}>{t.size}</div>
+        <div style={seg}>{FMT.map(([k, l]) => <button key={k} style={sb(format === k)} onClick={() => { setFormat(k); reset(); }}>{l}</button>)}</div>
+        <div style={{ fontSize: 12.5, marginTop: 6, color: sup == null ? "#56705F" : sup.ok ? "#2E6B4A" : silentMode ? "#8a6d1d" : "#b3261e" }}>{sup == null ? t.checking : sup.ok ? "✓ " + t.okSup : silentMode ? "⚠ " + (REASONS[uiLang === "en" ? "en" : "ar"].no_audio_encoder) : "⛔ " + t.unsup + " " + (REASONS[uiLang === "en" ? "en" : "ar"][sup.reason] || sup.reason)}</div>
+        <div style={{ fontSize: 13, color: "#2E4D3D", marginTop: 10 }}>{t.dur}</div>
+        <div style={seg}>{[5, 10, 15].map((d) => <button key={d} style={sb(dur === d)} onClick={() => { setDur(d); reset(); }}>{d} {t.sec}</button>)}</div>
+        <button style={{ ...btn, opacity: busy === "prep" ? 0.6 : 1 }} disabled={!!busy || !productId} onClick={prepare}>{busy === "prep" ? `${t.steps[Math.max(0, prepStep)]} (${Math.max(0, prepStep) + 1}/3)` : cut ? t.prepare + " ↻" : t.prepare}</button>
+        {busy === "build" && <div style={{ fontSize: 12.5, color: "#56705F", marginTop: 6 }}>{t.steps[2]}…</div>}
+      </div>
+      {ready && <div style={card}>
+        {opts.length > 1 && <><div style={{ fontSize: 13, color: "#2E4D3D" }}>{t.opt}</div><div style={seg}>{opts.map((o, i) => <button key={i} style={sb(optIdx === i)} onClick={() => { setOptIdx(i); reset(); }}>{i + 1}</button>)}</div></>}
+        <canvas ref={canvasRef} data-testid="recipes-canvas" style={{ width: "100%", borderRadius: 14, marginTop: 10, background: "#1b1410", display: "block" }} />
+        <button style={{ ...btn, ...alt }} disabled={busy === "video"} onClick={() => setPreviewing((v) => !v)}>{previewing ? t.stop : t.play}</button>
+        <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8, fontSize: 13.5 }}><input type="checkbox" checked={music} onChange={(e) => { setMusic(e.target.checked); reset(); }} /> {t.music}</label>
+        {critical && <div style={{ marginTop: 8, fontSize: 13, color: "#b3261e" }}>⚠ {t.critical}</div>}
+        <button style={{ ...btn, ...alt, opacity: busy ? 0.6 : 1 }} disabled={!!busy} onClick={exportImage}>{busy === "image" ? "…" : t.img}</button>
+        {out.image && <><div style={{ fontSize: 12.5, color: "#2E4D3D", marginTop: 4 }}>{t.res}: <b dir="ltr">{out.image.res}</b> · {t.mb}: <b dir="ltr">{out.image.mb} MB</b></div><button style={btn} onClick={() => shareOrSave(out.image.blob, "zahla-recipe.png", "image/png")}>{t.save} (PNG)</button></>}
+        {silentMode && <div style={{ marginTop: 8, border: "1px solid #D9AE45", borderRadius: 12, padding: 10, fontSize: 13 }}>⚠ {t.silentWarn}<label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8, fontWeight: 700 }}><input type="checkbox" checked={silentOk} onChange={(e) => setSilentOk(e.target.checked)} /> {t.silentOk}</label></div>}
+        <button style={{ ...btn, opacity: busy || !canExport ? 0.6 : 1 }} disabled={!!busy || !canExport} onClick={exportVideo}>{busy === "video" ? `${t.busyV} ${Math.round(prog * 100)}%` : silentMode ? t.silent : t.vid}</button>
+        {busy === "video" && <div style={{ fontSize: 12.5, color: "#56705F", marginTop: 4 }}>{t.exporting}</div>}
+        {out.video && <>
+          <video src={out.video.url} controls playsInline style={{ width: "100%", borderRadius: 14, marginTop: 10, background: "#000" }} />
+          <div style={{ fontSize: 12.5, color: "#2E4D3D", marginTop: 4 }}>{t.res}: <b dir="ltr">{out.video.res}</b> · {out.video.secs}{t.sec} · {t.mb}: <b dir="ltr">{out.video.mb} MB</b> · <span dir="ltr">{out.video.audio}</span></div>
+          <button style={btn} onClick={() => shareOrSave(out.video.blob, "zahla-recipe.mp4", "video/mp4")}>{t.save} (MP4)</button></>}
+      </div>}
+    </div>
+  );
+}

@@ -14,6 +14,7 @@ import Icon from "../../components/Icon";
 import Stepper from "../../components/Stepper";
 import TemplateStudio from "./TemplateStudio";
 import { exportSceneVideo } from "../../lib/studio/scene/export";
+import RecipesStudio from "./RecipesStudio";
 import { runQualityGate } from "../../lib/studio/qa/gate";
 import { MESSAGES, LIMIT_NOTES } from "../../lib/studio/qa/severity";
 import { createCampaignRenderer, sceneCountFor } from "../../lib/studio/scene/campaign";
@@ -457,8 +458,10 @@ export default function StudioPage() {
 
       {isLab && <div style={{ ...S.seg, marginTop: 12 }}>
         <button style={segBtn(mode === "studio")} onClick={() => setMode("studio")}>{lang === "en" ? "Integrated studio" : "الاستوديو المتكامل"}</button>
+        <button style={segBtn(mode === "recipes")} onClick={() => setMode("recipes")}>{lang === "en" ? "Recipes (exp.)" : "الوصفات (تجريبي)"}</button>
         <button style={segBtn(mode === "classic")} onClick={() => setMode("classic")}>{lang === "en" ? "Classic" : "الكلاسيكي"}</button>
       </div>}
+      {isLab && mode === "recipes" && <RecipesStudio productId={productId} product={product} shareOrSave={shareOrSave} uiLang={lang} />}
       {isLab && mode === "studio" && <TemplateStudio productId={productId} product={product} shareOrSave={shareOrSave} uiLang={lang} />}
       {mode === "classic" && <>
       <div style={S.card}>
