@@ -71,6 +71,14 @@ export default function CreatePage() {
   const [products, setProducts] = useState([]);
   const [caps, setCaps] = useState({ paid_ai: false });
   const [step, setStep] = useState(0);
+  const capsRef = useRef(null);
+  // IM-4: مع تفعيل المفتاح يذهب التاجر مباشرةً من اختيار/إضافة المنتج إلى محرك الوصفات (تجهيز + تحليل مجاني + تصاميم مقترحة)؛ وإلا يبقى المسار الحالي
+  async function proceed(id) {
+    let c = capsRef.current;
+    if (!c) { try { const r = await fetch("/api/capabilities", { cache: "no-store" }); c = r.ok ? await r.json() : {}; } catch { c = {}; } capsRef.current = c; setCaps((p) => ({ ...p, ...c })); }
+    if (c.merchant_recipes) { router.push(`/studio?product=${encodeURIComponent(id)}`); return; }
+    setStep(1);
+  }
   const [productId, setProductId] = useState("");
   const [type, setType] = useState("image");
   const [scene, setScene] = useState("auto");
@@ -103,9 +111,9 @@ export default function CreatePage() {
       if (e) throw e;
       setProducts((data || []).filter((p) => productStatus(p, false) !== "locked"));
       try { if (new URLSearchParams(window.location.search).get("new") === "1") setAdding(true); } catch {}
-      try { const wanted = new URLSearchParams(window.location.search).get("product"); if (wanted && (data || []).some((p) => p.id === wanted)) { setProductId(wanted); setStep(1); } } catch {}
+      try { const wanted = new URLSearchParams(window.location.search).get("product"); if (wanted && (data || []).some((p) => p.id === wanted)) { setProductId(wanted); proceed(wanted); } } catch {}
     } catch { setError(t.loadErr); } finally { setLoading(false); }
-    try { const r = await fetch("/api/capabilities", { cache: "no-store" }); if (r.ok) setCaps(await r.json()); } catch {}
+    try { const r = await fetch("/api/capabilities", { cache: "no-store" }); if (r.ok) { const c = await r.json(); capsRef.current = c; setCaps(c); } } catch {}
   })(); }, []);
 
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
@@ -152,7 +160,7 @@ export default function CreatePage() {
       upRef.current = null;
       setProducts((p) => [row, ...p]); setProductId(row.id);
       setAdding(false); setFile(null); setPreview(""); setNName(""); setNPrice(""); setNBar(""); setNAct("general");
-      setStep(1);
+      proceed(row.id);
     } catch { setFormErr(t.saveErr); } finally { busy.current = false; setSaving(false); }
   }
 
@@ -175,7 +183,7 @@ export default function CreatePage() {
     <main dir={dir} lang={lang} style={{ minHeight: "100dvh", padding: "calc(16px + env(safe-area-inset-top)) 16px 16px", maxWidth: 560, margin: "0 auto" }}>
       <h1 className="z-title">{t.title}</h1>
       <div style={{ height: 12 }} />
-      <Stepper steps={t.steps} current={step} />
+      <Stepper steps={caps.merchant_recipes ? (lang === "en" ? ["Product", "Analyze & design", "Save"] : ["المنتج", "التحليل والتصميم", "الحفظ"]) : t.steps} current={step} />
       {error && <div className="z-notice" role="alert" style={{ background: "#fef2f2", color: "#991b1b", marginBottom: 12 }}>{error}</div>}
 
       {step === 0 && !adding && (
@@ -187,7 +195,7 @@ export default function CreatePage() {
               <Icon name="camera" size={34} /> {t.newProduct}
             </button>
             {products.map((p) => (
-              <button key={p.id} type="button" onClick={() => { setProductId(p.id); setStep(1); }} aria-pressed={p.id === productId} className="z-card" style={{ padding: 0, overflow: "hidden", cursor: "pointer", textAlign: "start", borderColor: p.id === productId ? "var(--z-primary)" : "var(--z-line)", borderWidth: p.id === productId ? 2 : 1 }}>
+              <button key={p.id} type="button" onClick={() => { setProductId(p.id); proceed(p.id); }} aria-pressed={p.id === productId} className="z-card" style={{ padding: 0, overflow: "hidden", cursor: "pointer", textAlign: "start", borderColor: p.id === productId ? "var(--z-primary)" : "var(--z-line)", borderWidth: p.id === productId ? 2 : 1 }}>
                 <div style={{ aspectRatio: "1/1", background: "var(--z-soft)", display: "flex", alignItems: "center", justifyContent: "center" }}>
                   {p.image_url ? <img src={p.image_url} alt="" loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <Icon name="image" size={30} style={{ color: "var(--z-muted)" }} />}
                 </div>

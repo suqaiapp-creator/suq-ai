@@ -153,6 +153,9 @@ export default function StudioPage() {
   const [video, setVideo] = useState(null); // {blob, mime, url}
   const [mode, setMode] = useState("classic"); // classic = الاستوديو الحالي (للتجار) | studio = المتكامل التجريبي (سوبر أدمن فقط)
   const [isLab, setIsLab] = useState(false);
+  const [caps, setCaps] = useState({ merchant_recipes: false }), [capsReady, setCapsReady] = useState(false);
+  useEffect(() => { fetch("/api/capabilities", { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})).then((c) => { setCaps((p) => ({ ...p, ...c })); if (c.merchant_recipes) setMode("recipes"); }).catch(() => {}).finally(() => setCapsReady(true)); }, []);
+  const effMode = !capsReady ? "wait" : !isLab && caps.merchant_recipes ? "recipes" : mode; // التاجر: الوصفات فقط حين يُفعَّل المفتاح؛ السوبر أدمن: يختار (الكلاسيكي احتياطي)
   const t = T[lang];
   const [flow, setFlow] = useState({ type: "image", autogen: false, fromCreate: false });
   const [showVideo, setShowVideo] = useState(false);
@@ -180,7 +183,7 @@ export default function StudioPage() {
     const { data: shop } = await supabase.from("shops").select("id").eq("owner_id", user.id).maybeSingle();
     if (!shop) return router.replace("/setup-shop");
     setShopId(shop.id);
-    const { data, error: e } = await supabase.from("products").select("id, name, price, image_url").eq("shop_id", shop.id).order("created_at", { ascending: false });
+    const { data, error: e } = await supabase.from("products").select("*").eq("shop_id", shop.id).order("created_at", { ascending: false });
     if (e) setError("load"); else {
       setProducts(data || []);
       let wanted = "";
@@ -439,8 +442,8 @@ export default function StudioPage() {
         <Link href={flow.fromCreate ? "/create" : "/dashboard"} style={{ color: "var(--z-primary)", fontWeight: 700, textDecoration: "none", padding: "8px 0", display: "inline-flex", alignItems: "center", gap: 6 }}><Icon name={lang === "en" ? "arrowL" : "arrowR"} size={20} />{lang === "en" ? "Back" : "رجوع"}</Link>
         <button onClick={toggleLang} style={{ border: "1px solid var(--z-line)", background: "#fff", color: "var(--z-primary)", borderRadius: 10, padding: "8px 14px", fontWeight: 700, minHeight: 40, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 6 }}><Icon name="globe" size={18} />{t.other}</button>
       </div>
-      <h1 style={{ fontSize: 22, margin: "4px 0 10px", fontWeight: 800 }}>{lang === "en" ? "Customize & preview" : "التخصيص والمعاينة"}</h1>
-      <Stepper steps={lang === "en" ? ["Product", "Type", "Template", "Customize", "Preview", "Save"] : ["المنتج", "النوع", "القالب", "التخصيص", "المعاينة", "الحفظ"]} current={saved ? 5 : result ? 4 : 3} />
+      <h1 style={{ fontSize: 22, margin: "4px 0 10px", fontWeight: 800 }}>{effMode === "recipes" ? (lang === "en" ? "Create your ad" : "إنشاء إعلانك") : lang === "en" ? "Customize & preview" : "التخصيص والمعاينة"}</h1>
+      {effMode !== "recipes" && <Stepper steps={lang === "en" ? ["Product", "Type", "Template", "Customize", "Preview", "Save"] : ["المنتج", "النوع", "القالب", "التخصيص", "المعاينة", "الحفظ"]} current={saved ? 5 : result ? 4 : 3} />}
 
       {errText && <div style={{ ...S.card, borderColor: "#f5b5b5", color: "#b3261e" }} role="alert">{errText}</div>}
 
@@ -458,12 +461,12 @@ export default function StudioPage() {
 
       {isLab && <div style={{ ...S.seg, marginTop: 12 }}>
         <button style={segBtn(mode === "studio")} onClick={() => setMode("studio")}>{lang === "en" ? "Integrated studio" : "الاستوديو المتكامل"}</button>
-        <button style={segBtn(mode === "recipes")} onClick={() => setMode("recipes")}>{lang === "en" ? "Recipes (exp.)" : "الوصفات (تجريبي)"}</button>
+        <button style={segBtn(mode === "recipes")} onClick={() => setMode("recipes")}>{caps.merchant_recipes ? (lang === "en" ? "Recipes" : "الوصفات") : lang === "en" ? "Recipes (exp.)" : "الوصفات (تجريبي)"}</button>
         <button style={segBtn(mode === "classic")} onClick={() => setMode("classic")}>{lang === "en" ? "Classic" : "الكلاسيكي"}</button>
       </div>}
-      {isLab && mode === "recipes" && <RecipesStudio productId={productId} product={product} shareOrSave={shareOrSave} uiLang={lang} setProductId={setProductId} />}
-      {isLab && mode === "studio" && <TemplateStudio productId={productId} product={product} shareOrSave={shareOrSave} uiLang={lang} />}
-      {mode === "classic" && <>
+      {effMode === "recipes" && <RecipesStudio productId={productId} product={product} shareOrSave={shareOrSave} uiLang={lang} setProductId={setProductId} merchant={!isLab} userId={userId} shopId={shopId} />}
+      {isLab && effMode === "studio" && <TemplateStudio productId={productId} product={product} shareOrSave={shareOrSave} uiLang={lang} />}
+      {effMode === "classic" && <>
       <div style={S.card}>
         <h2 style={S.h2}>{lang === "en" ? "Size" : "المقاس"}</h2>
         <div style={S.seg}>{Object.keys(FORMATS).map((k) => <button key={k} onClick={() => setFormat(k)} style={segBtn(format === k)}>{k === "1:1" ? t.f11 : k === "4:5" ? t.f45 : k === "16:9" ? (lang === "en" ? "Wide 16:9" : "عريض 16:9") : t.f916}</button>)}</div>

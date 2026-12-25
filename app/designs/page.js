@@ -7,6 +7,7 @@ import { createClient } from "../../lib/supabase/client";
 import Icon from "../../components/Icon";
 import Sheet from "../../components/Sheet";
 import useLang from "../../components/useLang";
+import StudioProjectsList from "../../components/StudioProjectsList";
 
 const T = {
   ar: { title: "مشاريعي", loading: "جاري التحميل...", err: "تعذر تحميل المشاريع.", retry: "إعادة المحاولة", all: "الكل", img: "صور", vid: "فيديوهات", mkt: "تسويق", search: "ابحث باسم المنتج", date: "التاريخ", clear: "مسح", empty: "ما عندك مشاريع بعد", emptyD: "سوِّ أول إعلان وراح يطلع هنا.", create: "إنشاء إعلان", none: "لا نتائج مطابقة", open: "فتح", share: "مشاركة", save: "حفظ", del: "حذف", cancel: "إلغاء", confirm: "نعم، احذف", delT: "حذف هذا المشروع؟", delD: "سيُحذف نهائياً ولا يمكن التراجع.", delErr: "تعذر الحذف.", mktItem: "محتوى تسويقي", imgItem: "صورة", vidItem: "فيديو", filterP: "منتج محدد", showAll: "عرض كل المشاريع", wip: "قيد التجهيز", failed: "فشل", adv: "مركز التصاميم المتقدم", more: "خيارات", noMedia: "لا توجد وسائط", copied: "تم نسخ الرابط" },
@@ -113,6 +114,7 @@ function Library() {
       </div>
       {productParam && <div className="z-notice" style={{ marginTop: 10, display: "flex", justifyContent: "space-between", alignItems: "center" }}><span>{t.filterP}</span><Link href="/designs" style={{ color: "var(--z-primary)", fontWeight: 700 }}>{t.showAll}</Link></div>}
       {note && <div className="z-notice" role="status" style={{ marginTop: 10 }}>{note}</div>}
+      <StudioProjectsList lang={lang} />
 
       {st.loading && <p className="z-sub" style={{ marginTop: 16 }}>{t.loading}</p>}
       {st.error && <div style={{ marginTop: 14 }}><div className="z-notice" role="alert" style={{ background: "#fef2f2", color: "#991b1b" }}>{t.err}</div><button className="z-btn" style={{ marginTop: 10 }} onClick={load}>{t.retry}</button></div>}

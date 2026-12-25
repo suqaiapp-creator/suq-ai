@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import { merchantRecipesEnabled as f } from "../lib/studio/flags.js";
+let n = 0; const t = (name, fn) => { fn(); n++; console.log("ok -", name); };
+t("Production unset → off", () => assert.equal(f({ VERCEL_ENV: "production", NODE_ENV: "production" }), false));
+t("Preview unset → on", () => assert.equal(f({ VERCEL_ENV: "preview", NODE_ENV: "production" }), true));
+t("dev unset → on", () => assert.equal(f({ NODE_ENV: "development" }), true));
+t("explicit 1 in production → on", () => assert.equal(f({ VERCEL_ENV: "production", ZAHLA_MERCHANT_RECIPES: "1" }), true));
+t("explicit 0 in preview → off", () => assert.equal(f({ VERCEL_ENV: "preview", ZAHLA_MERCHANT_RECIPES: "0" }), false));
+t("garbage value falls back to env default (production off)", () => assert.equal(f({ VERCEL_ENV: "production", ZAHLA_MERCHANT_RECIPES: "yes" }), false));
+t("no env at all → off", () => assert.equal(f({}), false));
+console.log(n + "/7");
