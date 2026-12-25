@@ -4,7 +4,8 @@
  * كل الرسم والتصدير على جهاز المستخدم (Canvas + WebCodecs). V3 والاستوديو المتكامل يبقيان كما هما كاحتياطي.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { buildBrowserAd, FORMATS, releaseBlurPool } from "../../lib/studio/recipes/browser";
+import { buildBrowserAd, analyzeFull, FORMATS, releaseBlurPool } from "../../lib/studio/recipes/browser";
+import { CATEGORIES, categoryLabel } from "../../lib/studio/analysis/product";
 import { exportSceneVideo, exportSupport } from "../../lib/studio/scene/export";
 import { reasonText } from "../../lib/studio/voice/engines/device";
 
@@ -13,11 +14,11 @@ const T = {
   ar: { title: "استوديو الوصفات (تجريبي للسوبر أدمن)", sub: "محرك خلفيات وإضاءة وظلال وانعكاسات يعمل على جهازك. التصميم الحالي يبقى احتياطاً.", name: "اسم المنتج", sub2: "سطر وصف (اختياري)",
     lang: "لغة الإعلان", size: "المقاس", dur: "المدة", opt: "التصميم", prepare: "جهّز المنتج", preparing: "جاري قص المنتج…", play: "▶ معاينة", stop: "⏹ إيقاف", music: "موسيقى ومؤثرات",
     img: "تصدير صورة", vid: "تصدير فيديو", busyV: "جاري تصدير الفيديو", save: "حفظ / مشاركة", res: "الدقة الفعلية", mb: "الحجم", noProduct: "اختر منتجاً أولاً.", needResp: "هذا المنتج يحتاج تأكيد مسؤولية في الوضع الكلاسيكي أولاً.",
-    unsup: "هذا الجهاز لا يستطيع تصدير هذا المقاس كفيديو كامل:", expBad: "تعذر التصدير:", okSup: "التصدير مدعوم لهذا المقاس على جهازك", checking: "جاري فحص دعم الجهاز…", sec: "ث", silent: "تصدير فيديو صامت", silentWarn: "ترميز الصوت AAC غير مدعوم في هذا المتصفح. يمكنك تصدير الفيديو بدون صوت (لن تُضاف موسيقى). الصورة والمقاس والدقة بلا تغيير.", silentOk: "أوافق على تصدير فيديو بدون صوت", steps: ["قص المنتج على السيرفر", "تحميل الصورة", "بناء التصميم"], feat: "ميزة", price: "السعر", oldPrice: "السعر القديم", dropped: "لم تتسع كل الميزات في الشريط فظهر بعضها فقط.", exporting: "لا تغلق الصفحة أثناء التصدير", critical: "تنبيه: القص يلامس حافة الصورة؛ قد يظهر المنتج مقطوعاً. صورة أوضح أفضل." },
+    unsup: "هذا الجهاز لا يستطيع تصدير هذا المقاس كفيديو كامل:", expBad: "تعذر التصدير:", okSup: "التصدير مدعوم لهذا المقاس على جهازك", checking: "جاري فحص دعم الجهاز…", sec: "ث", an: "تحليل المنتج", anCat: "الفئة", anConfirm: "تأكيد الفئة", anColors: "الألوان", anQ: "جودة الصورة", anFeat: "ميزات من وصفك (اضغط لإضافتها)", desc: "وصف المنتج (اختياري، لاقتراح الميزات)", anLong: "عبارات أطول من الشارة (قصّرها يدوياً):", advisory: "تحتاج أن تكون صحيحة وقابلة للإثبات", good: "لا ملاحظات على الصورة", silent: "تصدير فيديو صامت", silentWarn: "ترميز الصوت AAC غير مدعوم في هذا المتصفح. يمكنك تصدير الفيديو بدون صوت (لن تُضاف موسيقى). الصورة والمقاس والدقة بلا تغيير.", silentOk: "أوافق على تصدير فيديو بدون صوت", steps: ["قص المنتج على السيرفر", "تحميل الصورة", "بناء التصميم"], feat: "ميزة", price: "السعر", oldPrice: "السعر القديم", dropped: "لم تتسع كل الميزات في الشريط فظهر بعضها فقط.", exporting: "لا تغلق الصفحة أثناء التصدير", critical: "تنبيه: القص يلامس حافة الصورة؛ قد يظهر المنتج مقطوعاً. صورة أوضح أفضل." },
   en: { title: "Recipes studio (experimental, super admin)", sub: "Backgrounds, lighting, shadows and reflections engine running on your device. The current design stays as fallback.", name: "Product name", sub2: "Tagline (optional)",
     lang: "Ad language", size: "Size", dur: "Duration", opt: "Design", prepare: "Prepare product", preparing: "Cutting out the product…", play: "▶ Preview", stop: "⏹ Stop", music: "Music & effects",
     img: "Export image", vid: "Export video", busyV: "Exporting video", save: "Save / Share", res: "Actual resolution", mb: "Size", noProduct: "Choose a product first.", needResp: "This product needs a responsibility confirmation in classic mode first.",
-    unsup: "This device cannot export this size as a full video:", expBad: "Export failed:", okSup: "Export is supported for this size on your device", checking: "Checking device support…", sec: "s", silent: "Export silent video", silentWarn: "AAC audio encoding is not supported in this browser. You can export the video without sound (no music). Image, size and resolution are unchanged.", silentOk: "I agree to export a video without sound", steps: ["Cutting out the product", "Loading image", "Building design"], feat: "Feature", price: "Price", oldPrice: "Old price", dropped: "Not all features fit the strip; only some are shown.", exporting: "Keep this page open while exporting", critical: "Warning: the cutout touches the image edge and may look cropped. A clearer photo is better." },
+    unsup: "This device cannot export this size as a full video:", expBad: "Export failed:", okSup: "Export is supported for this size on your device", checking: "Checking device support…", sec: "s", an: "Product analysis", anCat: "Category", anConfirm: "Confirm category", anColors: "Colors", anQ: "Photo quality", anFeat: "Features from your description (tap to add)", desc: "Product description (optional, to suggest features)", anLong: "Phrases too long for a badge (shorten manually):", advisory: "must be true and provable", good: "No photo issues", silent: "Export silent video", silentWarn: "AAC audio encoding is not supported in this browser. You can export the video without sound (no music). Image, size and resolution are unchanged.", silentOk: "I agree to export a video without sound", steps: ["Cutting out the product", "Loading image", "Building design"], feat: "Feature", price: "Price", oldPrice: "Old price", dropped: "Not all features fit the strip; only some are shown.", exporting: "Keep this page open while exporting", critical: "Warning: the cutout touches the image edge and may look cropped. A clearer photo is better." },
 };
 const card = { background: "#fff", border: "1px solid #D3E2D6", borderRadius: 16, padding: 14, marginTop: 12 };
 const h2 = { fontSize: 15, margin: "0 0 8px", fontWeight: 700 };
@@ -40,6 +41,9 @@ export default function RecipesStudio({ productId, product, shareOrSave, uiLang 
   const [dur, setDur] = useState(10);
   const [optIdx, setOptIdx] = useState(0);
   const [f, setF] = useState({ title: "", sub: "", f1: "", f2: "", f3: "", price: "", oldPrice: "" });
+  const [desc, setDesc] = useState("");
+  const [forceCat, setForceCat] = useState(null);
+  const [analysis, setAnalysis] = useState(null);
   const [prepStep, setPrepStep] = useState(-1);
   const [silentOk, setSilentOk] = useState(false);
   const [audioFail, setAudioFail] = useState(false);
@@ -57,7 +61,7 @@ export default function RecipesStudio({ productId, product, shareOrSave, uiLang 
   const canvasRef = useRef(null), rafRef = useRef(0);
   const reset = () => setOut({ image: null, video: null });
 
-  useEffect(() => { setCut(null); setBuilt(null); reset(); setErr(""); setF({ title: product?.name || "", sub: "", f1: "", f2: "", f3: "", price: product?.price != null ? String(+Number(product.price).toFixed(2)) : "", oldPrice: "" }); setSilentOk(false); setAudioFail(false); }, [productId]); // eslint-disable-line
+  useEffect(() => { setCut(null); setBuilt(null); reset(); setErr(""); setF({ title: product?.name || "", sub: "", f1: "", f2: "", f3: "", price: product?.price != null ? String(+Number(product.price).toFixed(2)) : "", oldPrice: "" }); setSilentOk(false); setAudioFail(false); setDesc(""); setForceCat(null); setAnalysis(null); }, [productId]); // eslint-disable-line
 
   // فحص دعم التصدير لكل مقاس فعلياً على هذا الجهاز (بدون تخفيض صامت للدقة)
   useEffect(() => { let off = false; setSup(null); setSupSilent(null); const [W, H] = FORMATS[format]; exportSupport(W, H, { needAudio: music && !audioFail }).then(async (r) => { if (off) return; setSup(r); setSupSilent(r.ok ? null : r.reason === "no_audio_encoder" ? await exportSupport(W, H, { needAudio: false }) : null); }); return () => { off = true; }; }, [format, music, audioFail]);
@@ -75,12 +79,14 @@ export default function RecipesStudio({ productId, product, shareOrSave, uiLang 
     } catch (e) { setErr(friendly(e.message || e, uiLang === "en" ? "en" : "ar")); } finally { setBusy(""); setPrepStep(-1); guard.current = false; }
   }
 
+  useEffect(() => { if (!cut) { setAnalysis(null); return; } try { setAnalysis(analyzeFull(cut, { name: f.title || product?.name || "", description: desc, lang, forceCategory: forceCat })); } catch { setAnalysis(null); } }, [cut, f.title, desc, lang, forceCat]); // eslint-disable-line
+  const addFeature = (txt) => { const k = ["f1", "f2", "f3"].find((x) => !f[x].trim() && f[x] !== txt); if (k && ![f.f1, f.f2, f.f3].includes(txt)) { setF((p) => ({ ...p, [k]: txt })); reset(); } };
   // إعادة البناء عند تغيّر الخيار/المقاس/اللغة/المدة (الطبقات الثابتة تُبنى مرة داخل createAd)
   useEffect(() => {
     if (!cut) return; let off = false; setBusy((b) => b || "build");
-    buildBrowserAd({ cut, name: f.title || product?.name || "", sub: f.sub, lang, format, optIdx, duration: dur, price: f.price.replace(/[^\d.]/g, ""), oldPrice: f.oldPrice.replace(/[^\d.]/g, ""), features: [f.f1, f.f2, f.f3].map((x) => x.trim()).filter(Boolean), currency: lang === "ar" ? "د.إ" : "AED" }).then((b) => { if (!off) { setBuilt(b); setErr(""); } }).catch((e) => !off && setErr("build_failed:" + String(e.message || e).slice(0, 100))).finally(() => !off && setBusy((b) => (b === "build" ? "" : b)));
+    buildBrowserAd({ cut, name: f.title || product?.name || "", sub: f.sub, lang, format, optIdx, duration: dur, price: f.price.replace(/[^\d.]/g, ""), oldPrice: f.oldPrice.replace(/[^\d.]/g, ""), features: [f.f1, f.f2, f.f3].map((x) => x.trim()).filter(Boolean), currency: lang === "ar" ? "د.إ" : "AED", forceCategory: forceCat, description: desc }).then((b) => { if (!off) { setBuilt(b); setErr(""); } }).catch((e) => !off && setErr("build_failed:" + String(e.message || e).slice(0, 100))).finally(() => !off && setBusy((b) => (b === "build" ? "" : b)));
     return () => { off = true; };
-  }, [cut, lang, format, optIdx, dur, f.title, f.sub, f.f1, f.f2, f.f3, f.price, f.oldPrice]); // eslint-disable-line
+  }, [cut, lang, format, optIdx, dur, f.title, f.sub, f.f1, f.f2, f.f3, f.price, f.oldPrice, forceCat, desc]); // eslint-disable-line
 
   useEffect(() => {
     cancelAnimationFrame(rafRef.current);
@@ -129,6 +135,7 @@ export default function RecipesStudio({ productId, product, shareOrSave, uiLang 
         <div style={seg}>{[["ar", "العربية"], ["en", "English"]].map(([k, l]) => <button key={k} style={sb(lang === k)} onClick={() => { setLang(k); reset(); }}>{l}</button>)}</div>
         <input style={inp} placeholder={t.name} value={f.title} onChange={(e) => { setF((p) => ({ ...p, title: e.target.value })); reset(); }} maxLength={70} />
         <input style={inp} placeholder={t.sub2} value={f.sub} onChange={(e) => { setF((p) => ({ ...p, sub: e.target.value })); reset(); }} maxLength={90} />
+        <textarea style={{ ...inp, minHeight: 64, resize: "vertical" }} placeholder={t.desc} value={desc} onChange={(e) => setDesc(e.target.value)} maxLength={400} />
         {["f1", "f2", "f3"].map((k, i) => <input key={k} style={inp} placeholder={`${t.feat} ${i + 1}`} value={f[k]} onChange={(e) => { setF((p) => ({ ...p, [k]: e.target.value })); reset(); }} maxLength={24} />)}
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}><input style={inp} inputMode="decimal" placeholder={t.price} value={f.price} onChange={(e) => { setF((p) => ({ ...p, price: e.target.value })); reset(); }} maxLength={9} /><input style={inp} inputMode="decimal" placeholder={t.oldPrice} value={f.oldPrice} onChange={(e) => { setF((p) => ({ ...p, oldPrice: e.target.value })); reset(); }} maxLength={9} /></div>
         <div style={{ fontSize: 13, color: "#2E4D3D", marginTop: 10 }}>{t.size}</div>
@@ -139,6 +146,16 @@ export default function RecipesStudio({ productId, product, shareOrSave, uiLang 
         <button style={{ ...btn, opacity: busy === "prep" ? 0.6 : 1 }} disabled={!!busy || !productId} onClick={prepare}>{busy === "prep" ? `${t.steps[Math.max(0, prepStep)]} (${Math.max(0, prepStep) + 1}/3)` : cut ? t.prepare + " ↻" : t.prepare}</button>
         {busy === "build" && <div style={{ fontSize: 12.5, color: "#56705F", marginTop: 6 }}>{t.steps[2]}…</div>}
       </div>
+      {analysis && <div style={card} data-testid="analysis-card">
+        <h2 style={h2}>{t.an}</h2>
+        <div style={{ fontSize: 13.5 }}>{t.anCat}: <b>{analysis.category.label}</b>{analysis.category.needsConfirm ? " ⚠" : ""}</div>
+        {(analysis.category.needsConfirm || !analysis.category.confirmed) && <div style={seg}>{[...analysis.category.alternatives.map((a) => a.id), ...(analysis.category.needsConfirm ? CATEGORIES : [])].filter((x, i, a) => a.indexOf(x) === i).slice(0, 12).map((id) => <button key={id} style={sb(forceCat === id)} onClick={() => { setForceCat(id); reset(); }}>{categoryLabel(id, uiLang === "en" ? "en" : "ar")}</button>)}</div>}
+        <div style={{ fontSize: 13.5, marginTop: 8, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>{t.anColors}: {analysis.colors.map((c) => <span key={c.hex} style={{ display: "inline-flex", gap: 4, alignItems: "center" }}><i style={{ width: 14, height: 14, borderRadius: 7, background: c.hex, display: "inline-block", border: "1px solid #0003" }} />{uiLang === "en" ? c.en : c.ar} {Math.round(c.share * 100)}%</span>)}</div>
+        <div style={{ fontSize: 13.5, marginTop: 8 }}>{t.anQ}: <b>{analysis.quality.score}/100</b></div>
+        {analysis.quality.issues.length === 0 ? <div style={{ fontSize: 12.5, color: "#2E6B4A" }}>✓ {t.good}</div> : analysis.quality.issues.map((i, k) => <div key={k} style={{ fontSize: 12.5, marginTop: 4, color: i.severity === "warn" ? "#8a6d1d" : "#2E4D3D" }}>{i.severity === "warn" ? "⚠ " : "• "}{i.text}</div>)}
+        {analysis.features.suggested.length > 0 && <><div style={{ fontSize: 13, marginTop: 8 }}>{t.anFeat}</div><div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4 }}>{analysis.features.suggested.map((x) => <button key={x.text} style={{ ...sb(false), flex: "0 0 auto", background: "#E6F0E8", padding: "8px 12px" }} onClick={() => addFeature(x.text)}>{x.text}{x.advisory ? " ⚠" : ""}</button>)}</div></>}
+        {analysis.features.tooLong.length > 0 && <div style={{ fontSize: 12, color: "#56705F", marginTop: 6 }}>{t.anLong} {analysis.features.tooLong.join(" · ")}</div>}
+      </div>}
       {ready && <div style={card}>
         {opts.length > 1 && <><div style={{ fontSize: 13, color: "#2E4D3D" }}>{t.opt}</div><div style={seg}>{opts.map((o, i) => <button key={i} style={sb(optIdx === i)} onClick={() => { setOptIdx(i); reset(); }}>{i + 1}</button>)}</div></>}
         <canvas ref={canvasRef} data-testid="recipes-canvas" style={{ width: "100%", borderRadius: 14, marginTop: 10, background: "#1b1410", display: "block" }} />
