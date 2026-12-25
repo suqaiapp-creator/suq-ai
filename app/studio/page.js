@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "../../lib/supabase/client";
 import { PALETTES, FORMATS } from "../../lib/studio/themes";
 import { SCENES, SCENE_IDS } from "../../lib/studio/scene/scenes";
+import { TEMPLATES } from "../../lib/studio/scene/templates";
 import { drawAdFrame, recordAdVideo, VIDEO_SECONDS } from "../../lib/studio/video-draw";
 import { drawScene } from "../../lib/studio/scene/draw";
 import { createAudioContext } from "../../lib/studio/scene/audio";
@@ -118,7 +119,9 @@ export default function StudioPage() {
   const [format, setFormat] = useState("1:1");
   const [layout, setLayout] = useState("auto");
   const [scene, setScene] = useState("auto");
+  const [tpl, setTpl] = useState("auto"); // قالب زهلة: auto = اختيار ذكي، none = المسار القديم
   const [keepOrig, setKeepOrig] = useState(false);
+  const [preciseCut, setPreciseCut] = useState(false);
   const [seconds, setSeconds] = useState(5);
   const [progress, setProgress] = useState(0);
   const assetsRef = useRef(null);
@@ -129,6 +132,8 @@ export default function StudioPage() {
   const [shopId, setShopId] = useState(null);
   const [f, setF] = useState({ title: "", subtitle: "", f1: "", f2: "", f3: "", discount: "", oldPrice: "", price: "", cta: "", location: "" });
   const [showDiscount, setShowDiscount] = useState(true);
+  const [showPrice, setShowPrice] = useState(true);
+  const [showCta, setShowCta] = useState(true);
   const [stale, setStale] = useState(false);
   const [discHint, setDiscHint] = useState("");
   const [busy, setBusy] = useState("");
@@ -248,11 +253,13 @@ export default function StudioPage() {
     const forceOrig = override && typeof override === "object" && "original" in override ? !!override.original : null;
     const useOrig = forceOrig === null ? keepOrig : forceOrig;
     if (forceOrig !== null) setKeepOrig(forceOrig);
+    const usePrecise = override && typeof override === "object" && "precise" in override ? !!override.precise : preciseCut;
+    if (override && typeof override === "object" && "precise" in override) { setPreciseCut(usePrecise); if (usePrecise) setKeepOrig(false); }
     setStale(false); setQa(null); setBusy("image"); setError(""); setNeedResp(false); setResult(null); setCutImage(null); setVideo(null);
     try {
       const res = await fetch("/api/studio/render", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ product_id: productId, format, ...(layout !== "auto" ? { composition: layout } : {}), ...(scene !== "auto" ? { scene } : {}), language: lang, contact, title: f.title, subtitle: f.subtitle, features: [f.f1, f.f2, f.f3], discount: showDiscount ? (/^\d{1,3}\s*$/.test(toWest(f.discount).trim()) ? `${toWest(f.discount).trim()}%` : toWest(f.discount)) : "", old_price: showDiscount ? toWest(f.oldPrice) : "", show_discount: showDiscount, ...(numOf(f.price) ? { price: numOf(f.price) } : {}), ...(useOrig ? { cut_mode: "original" } : {}), ...(f.cta.trim() ? { cta: f.cta } : {}), location: f.location }),
+        body: JSON.stringify({ product_id: productId, format, ...(layout !== "auto" ? { composition: layout } : {}), ...(scene !== "auto" ? { scene } : {}), ...(tpl !== "none" ? { template: tpl } : {}), language: lang, contact, title: f.title, subtitle: f.subtitle, features: [f.f1, f.f2, f.f3], discount: showDiscount ? (/^\d{1,3}\s*$/.test(toWest(f.discount).trim()) ? `${toWest(f.discount).trim()}%` : toWest(f.discount)) : "", old_price: showDiscount ? toWest(f.oldPrice) : "", show_discount: showDiscount, show_price: showPrice, show_cta: showCta, ...(numOf(f.price) ? { price: numOf(f.price) } : {}), ...(useOrig ? { cut_mode: "original" } : usePrecise ? { cut_mode: "precise" } : {}), ...(f.cta.trim() ? { cta: f.cta } : {}), location: f.location }),
       });
       const data = await res.json();
       if (res.status === 409 && data.code === "RESPONSIBILITY_ACCEPTANCE_REQUIRED") { setNeedResp(true); setRespDone(false); return; }
@@ -459,6 +466,11 @@ export default function StudioPage() {
         <div style={S.seg}>{Object.keys(FORMATS).map((k) => <button key={k} onClick={() => setFormat(k)} style={segBtn(format === k)}>{k === "1:1" ? t.f11 : k === "4:5" ? t.f45 : k === "16:9" ? (lang === "en" ? "Wide 16:9" : "عريض 16:9") : t.f916}</button>)}</div>
         <details style={{ marginTop: 10 }}><summary style={{ cursor: "pointer", fontWeight: 700, color: "var(--z-primary)", minHeight: 40, display: "flex", alignItems: "center", gap: 6 }}><Icon name="sliders" size={18} />{lang === "en" ? "Advanced options" : "خيارات متقدمة"}</summary>
         <div style={{ ...S.seg, marginTop: 8, flexWrap: "wrap" }}>{["auto", "hero", "behind", "split"].map((k) => <button key={k} onClick={() => setLayout(k)} style={{ ...segBtn(layout === k), minWidth: 72 }}>{t[k]}</button>)}</div>
+        <div style={{ fontSize: 13, color: "#56705F", margin: "10px 0 4px" }}>{lang === "en" ? "Template" : "القالب"}</div>
+        <div style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 4 }}>{[{ id: "auto", name: { ar: "تلقائي ذكي", en: "Smart auto" } }, ...TEMPLATES, { id: "none", name: { ar: "بدون قالب", en: "No template" } }].map((x) => <button key={x.id} onClick={() => setTpl(x.id)} style={{ flex: "0 0 auto", minHeight: 40, padding: "8px 12px", borderRadius: 10, border: tpl === x.id ? "2px solid #D9AE45" : "1px solid #C6D8CA", background: tpl === x.id ? "#0E5A3F" : "#fff", color: tpl === x.id ? "#FBF3D9" : "#0E5A3F", fontWeight: 700, fontSize: 13, whiteSpace: "nowrap" }}>{x.name[lang === "en" ? "en" : "ar"]}</button>)}</div>
+        {result?.dropped?.length ? <div style={{ fontSize: 12.5, color: "#8A4B00", marginTop: 6 }}>{lang === "en" ? "Some details didn't fit this template: " : "بعض التفاصيل لم تتسع في هذا القالب: "}{result.dropped.map((d) => (d === "features" ? (lang === "en" ? "features" : "المزايا") : d === "subtitle" ? (lang === "en" ? "description" : "الوصف") : d)).join("، ")} — {lang === "en" ? "pick another template or size to show them." : "جرّب قالباً أو مقاساً آخر لإظهارها."}</div> : null}
+        {result?.copy_warnings?.some((w) => w.code === "claim_unverified") ? <div style={{ fontSize: 12.5, color: "#8A4B00", marginTop: 6 }}>{lang === "en" ? "Your text contains claims (guarantee/best/original…). Make sure they are true and provable." : "نصك فيه ادعاءات (ضمان/الأفضل/أصلي…). تأكد أنها صحيحة وقابلة للإثبات."}</div> : null}
+        {result?.copy_warnings?.some((w) => w.code !== "claim_unverified") ? <div style={{ fontSize: 12.5, color: "#8A4B00", marginTop: 6 }}>{lang === "en" ? "Some of your text was shortened or ignored: " : "بعض نصوصك قُصّت أو أُهملت: "}{result.copy_warnings.filter((w) => w.code !== "claim_unverified").map((w) => (w.code === "feature_truncated" ? `«${w.text}»` : w.code === "features_ignored" ? (lang === "en" ? `${w.count} extra feature(s)` : `${w.count} ميزة زائدة`) : w.code === "claim_unverified" ? "" : w.code === "emoji_removed" ? (lang === "en" ? "emoji (not supported in the image)" : "إيموجي (غير مدعومة في الصورة)") : w.code === "title_truncated" ? (lang === "en" ? "title" : "العنوان") : (lang === "en" ? "description" : "الوصف"))).join("، ")}</div> : null}
         <div style={{ fontSize: 13, color: "#56705F", margin: "10px 0 4px" }}>{lang === "en" ? "Scene" : "المشهد"}</div>
         <div style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 4 }}>{["auto", ...SCENE_IDS].map((k) => <button key={k} onClick={() => setScene(k)} style={{ flex: "0 0 auto", minHeight: 40, padding: "8px 12px", borderRadius: 10, border: scene === k ? "2px solid #D9AE45" : "1px solid #C6D8CA", background: scene === k ? "#0E5A3F" : "#fff", color: scene === k ? "#FBF3D9" : "#0E5A3F", fontWeight: 700, fontSize: 13, cursor: "pointer", whiteSpace: "nowrap" }}>{k === "auto" ? (lang === "en" ? "Auto" : "تلقائي") : (lang === "en" ? SCENES[k].en : SCENES[k].ar)}</button>)}</div>
         <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 10, fontSize: 13.5, color: "#2E4D3D" }}><input type="checkbox" checked={keepOrig} onChange={(e) => setKeepOrig(e.target.checked)} /> {lang === "en" ? "Keep the original photo (no cutout)" : "إبقاء الصورة الأصلية كاملة (بدون قص)"}</label>
@@ -480,6 +492,8 @@ export default function StudioPage() {
         </details>
         <div style={{ marginTop: 12, padding: 10, borderRadius: 12, border: "1px solid #D3E2D6", background: "#F8FBF6" }}>
           <div style={{ fontWeight: 800, fontSize: 14, marginBottom: 6 }}>{lang === "en" ? "Price and discount" : "السعر والخصم"}</div>
+          <label style={{ display: "flex", gap: 8, alignItems: "center", margin: "4px 0 8px", fontSize: 14, fontWeight: 700 }}><input type="checkbox" checked={showPrice} onChange={(e) => setShowPrice(e.target.checked)} /> {lang === "en" ? "Show price in the ad" : "إظهار السعر في الإعلان"}</label>
+          <label style={{ display: "flex", gap: 8, alignItems: "center", margin: "0 0 8px", fontSize: 14, fontWeight: 700 }}><input type="checkbox" checked={showCta} onChange={(e) => setShowCta(e.target.checked)} /> {lang === "en" ? "Show the order button" : "إظهار زر الطلب"}</label>
           <div style={S.lab}>{lang === "en" ? "Current price (AED)" : "السعر الحالي (د.إ)"}</div>
           <input style={S.input} inputMode="decimal" placeholder={lang === "en" ? "e.g. 399" : "مثال: 399"} value={f.price} onChange={onPrice("price")} maxLength={10} />
           <label style={{ display: "flex", gap: 8, alignItems: "center", margin: "10px 0 6px", fontSize: 14, fontWeight: 700 }}><input type="checkbox" checked={showDiscount} onChange={(e) => toggleDiscount(e.target.checked)} /> {lang === "en" ? "Show discount in the ad" : "إظهار الخصم في الإعلان"}</label>
@@ -523,11 +537,20 @@ export default function StudioPage() {
             <button style={{ ...S.btn, marginTop: 8 }} disabled={!!busy} onClick={() => generateImage()}>{lang === "en" ? "Regenerate with new values" : "إعادة الإنشاء بالقيم الجديدة"}</button>
           </div>}
           {result.discount_note && ["old_price_not_higher", "discount_implausible", "old_price_invalid", "price_invalid"].includes(result.discount_note) && <p style={{ fontSize: 13, color: "#8a5a00", background: "#fff4d6", padding: 8, borderRadius: 10 }}>{lang === "en" ? "The discount was not shown because the old price is missing, invalid or not higher than the current price." : "ما ظهر الخصم لأن السعر القديم غير صالح أو غير أعلى من السعر الحالي."}</p>}
+          {result.original_url && result.cutout_url && (
+            <div style={{ display: "flex", gap: 8, margin: "8px 0", alignItems: "stretch" }}>
+              {[[lang === "en" ? "Before" : "قبل", result.original_url, "#fff"], [lang === "en" ? "After (cutout)" : "بعد القص", result.cutout_url, "repeating-conic-gradient(#d9d9d9 0% 25%, #f4f4f4 0% 50%) 50% / 16px 16px"]].map(([lab, src, bg]) => (
+                <div key={lab} style={{ flex: 1, textAlign: "center", fontSize: 12, color: "#56705F" }}>
+                  <div style={{ background: bg, borderRadius: 10, height: 150, display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}><img alt={lab} src={src} style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain" }} /></div>{lab}
+                </div>))}
+            </div>)}
+          {result.cutout_reason && <p style={{ fontSize: 12, color: "#56705F", margin: "0 0 6px" }} dir="ltr">{`cutout: ${result.cutout_engine === "precise" ? "precise (BiRefNet-lite)" : result.cutout_reason}${result.cutout_precise_fallback ? ` · precise unavailable: ${result.cutout_precise_fallback}` : ""}`}</p>}
           {!result.cutout_processed && <p style={{ fontSize: 13, color: "#8a5a00", background: "#fff4d6", padding: 8, borderRadius: 10 }}>{t.noCut}</p>}
           <img alt={t.alt} src={still3d?.url || result.image_url} style={{ width: "100%", borderRadius: 12 }} />
           <p style={{ fontSize: 11, margin: "4px 0 0", textAlign: "center", color: still3d?.url ? "#56705F" : "#b3261e", wordBreak: "break-word" }} dir="ltr">{still3d?.url ? `3D · WebGL2 · GPU: ${still3d.gpu || "?"} · ${still3d.width}×${still3d.height}` : still3d?.fallback ? `${lang === "en" ? "fallback server image" : "صورة السيرفر الاحتياطية"} · ${still3d.reason}` : (lang === "en" ? "rendering 3D…" : "جاري التصيير ثلاثي الأبعاد…")} · {result.engine || ""}</p>
           <button style={S.btn} onClick={saveImage}><span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8 }}><Icon name="share" size={20} />{t.saveImg}</span></button>
           <button style={{ ...S.btn, ...S.alt, opacity: busy ? 0.6 : 1 }} disabled={!!busy} onClick={() => generateImage()}>{busy === "image" ? t.genBusy : t.reroll}</button>
+          {!keepOrig && <button style={{ ...S.btn, ...S.alt, opacity: busy ? 0.6 : 1 }} disabled={!!busy} onClick={() => generateImage({ precise: true })}>{lang === "en" ? "Precise cutout (fruit, plants, glass)" : "قصّ دقيق (فواكه، نباتات، زجاج)"}</button>}
           {keepOrig
             ? <button style={{ ...S.btn, ...S.alt, opacity: busy ? 0.6 : 1 }} disabled={!!busy} onClick={() => generateImage({ original: false })}>{lang === "en" ? "Try background removal again" : "جرّب إزالة الخلفية مرة أخرى"}</button>
             : <button style={{ ...S.btn, ...S.alt, opacity: busy ? 0.6 : 1 }} disabled={!!busy} onClick={() => generateImage({ original: true })}>{lang === "en" ? "↩ Undo cutout — keep the original photo" : "↩ تراجع عن إزالة الخلفية — أبقِ الصورة الأصلية"}</button>}

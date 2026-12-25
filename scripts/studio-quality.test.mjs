@@ -21,11 +21,11 @@ test("regression: stale/typed % contradicting prices is replaced by the computed
 test("discount: <1% hides old price", () => { assert.equal(computeDiscount("1000", "999.9").oldPrice, ""); });
 
 /* ---- مكتبة المشاهد ---- */
-test("scenes: 8 distinct scenes covering the 7 families", () => {
-  assert.equal(SCENE_IDS.length, 8);
+test("scenes: 15 distinct scenes covering all families", () => {
+  assert.equal(SCENE_IDS.length, 15);
   assert.deepEqual([...new Set(SCENE_IDS.map((i) => SCENES[i].family))].sort(), [...SCENE_FAMILIES].sort());
   const sig = SCENE_IDS.map((i) => [SCENES[i].kind, SCENES[i].material, SCENES[i].wall, SCENES[i].gobo, SCENES[i].pedMat, SCENES[i].ped].join("|"));
-  assert.equal(new Set(sig).size, 8, "scenes differ in composition/material/lighting, not only colour");
+  assert.equal(new Set(sig).size, 15, "scenes differ in composition/material/lighting, not only colour");
 });
 test("scenes: auto choice by product group", () => {
   assert.equal(rankScenes({ group: "fragrance" })[0], "luxe-noir");
@@ -192,4 +192,60 @@ test("mp4check: truncated/corrupt esds is reported as audio_config_invalid and n
   // 3) ASC سليم → لا مشكلة
   const r3 = validateExport(good.buffer.slice(good.byteOffset, good.byteOffset + good.length), { width: 0, height: 0, seconds: 1, wantAudio: true });
   assert.ok(!r3.issues.some((x) => x.startsWith("audio_config")), JSON.stringify(r3.issues));
+});
+
+/* ---- قوالب M2 ---- */
+import { TEMPLATES as _T, TEMPLATE_IDS as _TI, rankTemplates as _rank } from "../lib/studio/scene/templates.js";
+test("templates: 27 templates, 3 per each of the 9 groups, unique ids", () => {
+  assert.equal(_T.length, 27); assert.equal(new Set(_TI).size, 27);
+  const by = {}; for (const t of _T) by[t.group] = (by[t.group] || 0) + 1;
+  assert.equal(Object.keys(by).length, 9); assert.ok(Object.values(by).every((n) => n === 3));
+});
+test("templates: auto-ranking puts the product's own category first", () => {
+  for (const g of ["fragrance", "jewelry", "electronics", "food", "fashion", "beauty", "home", "sports", "kids"]) {
+    assert.equal(_rank({ group: g, format: "1:1" })[0].group, g);
+  }
+});
+
+test("templates audit: 27 templates × 4 sizes × 3 product shapes × (full|clean) — no collisions, no silently dropped info", () => {
+  const r = spawnSync(process.execPath, ["scripts/lib/template-audit-run.mjs"], { encoding: "utf8", cwd: process.cwd(), maxBuffer: 1 << 26 });
+  assert.equal(r.status, 0, String(r.stderr).slice(-500));
+  const lines = r.stdout.trim().split("\n"); const bad = JSON.parse(lines[lines.length - 1]);
+  assert.deepEqual(bad.slice(0, 5), [], `${bad.length} failing combos`);
+});
+import { claimAdvisories as _claims, tidyText as _tidy } from "../lib/studio/scene/copyrules.js";
+test("copy rules: advisories only, never rewrite merchant claims", () => {
+  assert.equal(_claims({ title: "عطر", features: ["ضمان سنتين"] }).length, 1);
+  assert.equal(_claims({ title: "Perfume", subtitle: "Best price in town" }).length, 1);
+  assert.equal(_claims({ title: "عطر عود", features: ["عبوة 100 مل"] }).length, 0);
+  assert.equal(_tidy("  عطر   فاخر!!  "), "عطر فاخر!");
+});
+
+/* ---- M3/M4: خطوط موحدة + هويات حركة الفيديو ---- */
+import { TPL_FONT_FILES as _TFF, FACE_STACKS as _FS } from "../lib/studio/scene/fontstack.js";
+import { applyMotion as _am, motionFor as _mf, MOTION as _MO } from "../lib/studio/scene/motion.js";
+import { readFileSync as _rf, existsSync as _ex } from "node:fs";
+test("fonts: every identity font file exists, is static (no variable axes), and each family in the stacks is registered", () => {
+  for (const [file] of _TFF) {
+    const p = path.join(process.cwd(), "public/fonts/templates", file);
+    assert.ok(_ex(p), file);
+    assert.equal(_rf(p).includes(Buffer.from("fvar")), false, `${file} is variable: server and browser would render different weights`);
+  }
+  const fams = new Set(_TFF.map(([, f]) => f).concat(["ZahlaArabicBold", "ZahlaEnglishBold"]));
+  for (const stack of Object.values(_FS)) for (const f of stack.match(/"(Zahla\w+)"/g).map((x) => x.slice(1, -1))) assert.ok(fams.has(f), f);
+});
+test("motion: no motion = untouched shots; every template has a motion identity; categories differ", () => {
+  const shots = [{ id: "a", start: 0, len: 1, end: 1, trans: null, cam: { z: [1.2, 1], x: [0.1, 0], y: [0, 0], r: [1, 0], f: 0.5 } }, { id: "b", start: 1, len: 1, end: 2, trans: "flash", cam: { z: [1, "max"], x: [0, 0], y: [0, 0], r: [0, 0], f: 0.5 } }];
+  assert.equal(_am(shots, null), shots);
+  const ids = new Set(_T.map((t) => _mf(t).id)); assert.ok(ids.size >= 4);
+  const el = _am(shots, _MO.elegant), en = _am(shots, _MO.energetic);
+  assert.ok(Math.abs(el[0].cam.x[0]) < Math.abs(en[0].cam.x[0]));
+  assert.notEqual(el[1].trans, en[1].trans);
+  assert.equal(shots[0].cam.x[0], 0.1); // الأصل لا يتغير
+});
+import { tidyCopy as _tc } from "../lib/studio/scene/copyrules.js";
+test("copy rules: emoji and tatweel removed with a warning, text otherwise untouched", () => {
+  const r = _tc({ title: "عطـــر 🔥 فاخر", subtitle: "Soft   scent!!", features: ["✨ ثبات", "ثبات 12 ساعة"] });
+  assert.equal(r.copy.title, "عطر فاخر"); assert.equal(r.copy.subtitle, "Soft scent!"); assert.deepEqual(r.copy.features, ["ثبات", "ثبات 12 ساعة"]);
+  assert.ok(r.warnings.some((w) => w.code === "emoji_removed"));
 });

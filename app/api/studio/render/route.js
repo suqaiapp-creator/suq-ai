@@ -16,8 +16,10 @@ import sharp from "sharp";
 import { analyzeProduct } from "../../../../lib/studio/scene/analysis";
 import { createPlan, COMPOSITIONS } from "../../../../lib/studio/scene/director";
 import { SCENES, rankScenes } from "../../../../lib/studio/scene/scenes";
+import { getTemplate } from "../../../../lib/studio/scene/templates";
 import { COMPOSITION_CYCLE } from "../../../../lib/studio/scene/campaign";
 import { computeDiscount } from "../../../../lib/studio/scene/discount";
+import { claimAdvisories, tidyCopy } from "../../../../lib/studio/scene/copyrules";
 import { makeSceneAssets, renderSceneImage } from "../../../../lib/studio/scene/server";
 
 /*
@@ -142,27 +144,32 @@ export async function POST(request) {
     // ---------- النصوص (منظفة ومحدودة الطول) ----------
     const priceNumber = cleanNumber(body?.price ?? product.price);
     const currency = cleanText(product.currency || "AED", 6).toUpperCase();
-    const features = (Array.isArray(body?.features) ? body.features : [])
-      .map((f) => cleanText(f, 24)).filter(Boolean).slice(0, 3);
+    // لا نقصّ نص التاجر بصمت: أي قصّ أو تجاهل يُسجَّل في copyWarnings ويصل للواجهة
+    const copyWarnings = [];
+    const rawFeatures = (Array.isArray(body?.features) ? body.features : []).map((f) => String(f ?? "").trim()).filter(Boolean);
+    const features = rawFeatures.slice(0, 3).map((f) => { const c = cleanText(f, 24); if (c.length < f.length) copyWarnings.push({ code: "feature_truncated", text: f }); return c; }).filter(Boolean);
+    if (rawFeatures.length > 3) copyWarnings.push({ code: "features_ignored", count: rawFeatures.length - 3 });
+    for (const [k, lim] of [["title", 70], ["subtitle", 90]]) { const v = String(body?.[k] ?? "").trim(); if (v.length > lim) copyWarnings.push({ code: `${k}_truncated`, text: v }); }
 
     // إظهار/إخفاء بيانات التواصل: contact = { whatsapp, instagram, location, website } (الافتراضي كلها ظاهرة)
     const legacyHide = body?.show_contact === false;
     const showC = (k) => !legacyHide && body?.contact?.[k] !== false;
 
-    const copy = {
+    const copyRaw = {
       title: cleanText(body?.title, 70) || cleanText(product.name, 70) || (language === "en" ? "Product" : "منتج"),
       subtitle: cleanText(body?.subtitle, 90),
       features,
-      price: priceNumber ? `${priceNumber} ${currency === "AED" ? (language === "en" ? "AED" : "د.إ") : currency}` : "",
+      price: body?.show_price === false ? "" : priceNumber ? `${priceNumber} ${currency === "AED" ? (language === "en" ? "AED" : "د.إ") : currency}` : "",
       discount: cleanText(body?.discount, 24),
       oldPrice: cleanText(body?.old_price, 14),
-      cta: cleanText(body?.cta ?? (language === "en" ? "Order now" : "اطلبه الحين"), 24),
+      cta: body?.show_cta === false ? "" : cleanText(body?.cta ?? (language === "en" ? "Order now" : "اطلبه الحين"), 24),
       shopName: cleanText(shop.name, 40),
       whatsapp: showC("whatsapp") ? cleanText(shop.whatsapp || shop.phone, 24) : "",
       instagram: showC("instagram") ? cleanText(shop.instagram, 30) : "",
       location: showC("location") ? cleanText(body?.location || shop.address, 40) : "",
       website: showC("website") ? cleanText(shop.website, 40) : "",
     };
+    const tidy = tidyCopy(copyRaw), copy = tidy.copy; copyWarnings.push(...tidy.warnings); // تنظيف شكلي (مسافات/تطويل/إيموجي) مع تنبيه التاجر
 
     // ---------- سجل التصميم ----------
     const { data: design, error: insertError } = await admin
@@ -177,7 +184,7 @@ export async function POST(request) {
 
     // ---------- المعالجة ----------
     const { buffer: original } = await fetchImageSafely(product.image_url);
-    const cut = await cutoutProduct(original, { keepOriginal: body?.cut_mode === "original" });
+    const cut = await cutoutProduct(original, { keepOriginal: body?.cut_mode === "original", engine: body?.cut_mode === "precise" ? "precise" : "fast" });
     // صورة صغيرة: تكبير Lanczos مع شحذ خفيف (بلا ذكاء اصطناعي ولا تغيير للشكل) لتبقى اللقطات المقرّبة واضحة
     try {
       const longest = Math.max(cut.width || 0, cut.height || 0);
@@ -194,6 +201,8 @@ export async function POST(request) {
     let discountNote = null;
     if (body?.show_discount === false) { copy.discount = ""; copy.oldPrice = ""; discountNote = "hidden_by_user"; } else { const dc = computeDiscount(copy.oldPrice, priceNumber, copy.discount); copy.discount = dc.discount; copy.oldPrice = dc.oldPrice; discountNote = dc.note; }
     const reqScene = typeof body?.scene === "string" && Object.prototype.hasOwnProperty.call(SCENES, body.scene) ? body.scene : null;
+    // قالب زهلة (M2): "auto" أو معرّف قالب؛ غيابه = المسار القديم كما هو (توافق التصاميم المحفوظة)
+    const reqTemplate = typeof body?.template === "string" && (body.template === "auto" || getTemplate(body.template)) ? body.template : null;
     const hasContact = !!(copy.whatsapp || copy.instagram || copy.location || copy.website);
     const reqComposition = COMPOSITIONS.includes(body?.composition) ? body.composition : null;
     const seed = Number.isInteger(body?.seed) ? (body.seed >>> 0) : Math.floor(Math.random() * 2 ** 31); // كل ضغطة = تصميم مختلف
@@ -207,7 +216,7 @@ export async function POST(request) {
         analysis, copy, format, language, seed, variant, hasContact,
         productSize: { width: cut.width, height: cut.height },
         mode: cut.processed ? "cut" : "framed",
-        request: { composition: reqComposition, scene: reqScene },
+        request: { composition: reqComposition, scene: reqScene, ...(reqTemplate ? { template: reqTemplate } : {}) },
       });
       // مشاهد الحملة (حتى 4): فئة المنتج تحدد ترتيب المشاهد، والتكوين يتنوع؛ التكوين اليدوي يُطبَّق على الجميع
       const order = rankScenes({ group: plan.group, name: product.name, category: product.category, requested: reqScene, analysis, hasDiscount: !!copy.discount });
@@ -219,7 +228,7 @@ export async function POST(request) {
             product: { id: product.id, name: product.name, category: product.category, description: product.description },
             analysis, copy, format, language, seed: (seed + i * 7919) >>> 0, variant: i, hasContact,
             productSize: { width: cut.width, height: cut.height }, mode: cut.processed ? "cut" : "framed",
-            request: { composition: reqComposition || (format === "9:16" && COMPOSITION_CYCLE[i % COMPOSITION_CYCLE.length] === "split" ? "hero" : format === "16:9" ? ["split", "hero", "split", "split"][i] : COMPOSITION_CYCLE[i % COMPOSITION_CYCLE.length]), scene: [null, top[1] || top[0], top[2] || top[0], copy.discount ? "commercial-burst" : top[0]][i] },
+            request: reqTemplate ? { template: reqTemplate, scene: reqScene } : { composition: reqComposition || (format === "9:16" && COMPOSITION_CYCLE[i % COMPOSITION_CYCLE.length] === "split" ? "hero" : format === "16:9" ? ["split", "hero", "split", "split"][i] : COMPOSITION_CYCLE[i % COMPOSITION_CYCLE.length]), scene: [null, top[1] || top[0], top[2] || top[0], copy.discount ? "commercial-burst" : top[0]][i] },
           }));
         } catch { plans.push(plan); }
       }
@@ -296,10 +305,17 @@ export async function POST(request) {
       cutout_url: cutoutUrl,
       cutout_processed: cut.processed,
       cutout_reason: cut.reason,
+      cutout_engine: cut.engine || "fast",
+      cutout_precise_fallback: cut.precise_fallback || null,
+      original_url: product.image_url || null,
       copy,
       palette: paletteId,
       layout: layoutId,
       engine,
+      template: plan?.tpl?.id || null,
+      copy_warnings: [...copyWarnings, ...claimAdvisories(copy)],
+      audit: plan?.audit || [],
+      dropped: plan?.dropped || [], // معلومات لم تتسع في التصميم: تُعرض للتاجر بدل حذفها بصمت
       plan,
       plans,
       seed,
