@@ -81,6 +81,8 @@ async function loadLogo(shop) {
 
 export async function POST(request) {
   let designId = null;
+  // تشخيص آمن: مدد المراحل بالمللي ثانية وسبب الفشل فقط (بلا مفاتيح أو روابط أو بيانات مستخدم)
+  const T0 = Date.now(), tm = {}, mark = (k) => { tm[k] = Date.now() - T0; }, diag = (extra) => { try { console.log("STUDIO_RENDER_TIMING " + JSON.stringify({ ...tm, total: Date.now() - T0, ...extra })); } catch {} };
   try {
     const user = await getUser();
     if (!user) return fail("يجب تسجيل الدخول أولاً", 401);
@@ -183,8 +185,11 @@ export async function POST(request) {
     designId = design.id;
 
     // ---------- المعالجة ----------
+    mark("prep");
     const { buffer: original } = await fetchImageSafely(product.image_url);
+    mark("fetch_src"); const srcBytes = original.length;
     const cut = await cutoutProduct(original, { keepOriginal: body?.cut_mode === "original", engine: body?.cut_mode === "precise" ? "precise" : "fast" });
+    mark("cutout");
     // صورة صغيرة: تكبير Lanczos مع شحذ خفيف (بلا ذكاء اصطناعي ولا تغيير للشكل) لتبقى اللقطات المقرّبة واضحة
     try {
       const longest = Math.max(cut.width || 0, cut.height || 0);
@@ -252,6 +257,7 @@ export async function POST(request) {
       rendered = await renderTemplateImage({ ...options, outputFormat: "png", maxLayers: 40 });
     }
 
+    mark("scenes");
     // شعار صغير (data URL) ليستخدمه الفيديو في المتصفح بنفس شكل الصورة
     let logoDataUrl = null;
     if (logo) {
@@ -264,6 +270,7 @@ export async function POST(request) {
     const up = await admin.storage.from("ad-images").upload(imagePath, rendered.buffer, { contentType: "image/png", upsert: true });
     if (up.error) throw new Error(up.error.message);
 
+    mark("upload_main");
     let cutoutUrl = null;
     const cutPath = `${base}/cutout-${design.id}.png`;
     const upCut = await admin.storage.from("ad-images").upload(cutPath, cut.buffer, { contentType: "image/png", upsert: true });
@@ -298,6 +305,7 @@ export async function POST(request) {
       });
     } catch {}
 
+    mark("upload_cut"); diag({ ok: true, src_bytes: srcBytes, cut_processed: !!cut.processed, cut_reason: cut.reason || null, scene_engine: engine });
     return NextResponse.json({
       success: true,
       design: done,
@@ -332,7 +340,7 @@ export async function POST(request) {
       points_charged: 0,
     });
   } catch (error) {
-    console.error("STUDIO RENDER ERROR:", error?.message || error);
+    console.error("STUDIO RENDER ERROR:", error?.message || error); diag({ ok: false, error: String(error?.message || error).slice(0, 120) });
     await markFailed(designId, String(error?.message || "خطأ غير معروف").slice(0, 300), "STUDIO_RENDER_FAILED");
     return fail("تعذر إنشاء التصميم، حاول مرة أخرى", 500);
   }

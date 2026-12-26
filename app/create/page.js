@@ -127,6 +127,17 @@ export default function CreatePage() {
     if (!f.type.startsWith("image/")) return setFormErr(t.imgType);
     if (f.size > 10 * 1024 * 1024) return setFormErr(t.imgBig);
     upRef.current = null; setFile(f); setPreview(URL.createObjectURL(f));
+    shrink(f).then((g) => { if (g && g !== f) { upRef.current = null; setFile(g); } }).catch(() => {});
+  }
+  // تصغير صور الكاميرا الكبيرة قبل الرفع (أقصى ضلع 1600px) لتخفيف معالجة القص على الخادم؛ عند أي فشل تبقى الصورة الأصلية
+  async function shrink(f) {
+    if (f.size < 900 * 1024) return f;
+    const bmp = await createImageBitmap(f, { imageOrientation: "from-image" });
+    const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height)); if (k === 1 && f.size < 2.5 * 1024 * 1024) { bmp.close?.(); return f; }
+    const c = document.createElement("canvas"); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(bmp, 0, 0, c.width, c.height); bmp.close?.();
+    const b = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.9));
+    return b && b.size < f.size ? new File([b], (f.name || "photo").replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" }) : f;
   }
 
   async function saveProduct() {
