@@ -133,12 +133,12 @@ export default function RecipesStudio({ productId, product, shareOrSave, uiLang 
     } catch (e) { const code = String(e?.message || e); const known = Object.keys(ERR[uiLang === "en" ? "en" : "ar"]).some((x) => code.includes(x)); console.info("[prepare] failed", JSON.stringify({ ...tm, stage, err: code.slice(0, 80) })); setErr(known ? friendly(code, uiLang === "en" ? "en" : "ar") : stage === "dl" ? t.stageDl : stage === "dec" ? t.stageDec : t.stageSrv); setCanRetry(true); } finally { setBusy(""); setPrepStep(-1); guard.current = false; }
   }
 
-  useEffect(() => { if (!cut) { setAnalysis(null); return; } try { setAnalysis(analyzeFull(cut, { name: f.title || product?.name || "", description: desc, lang, forceCategory: forceCat })); } catch { setAnalysis(null); } }, [cut, f.title, desc, lang, forceCat]); // eslint-disable-line
+  useEffect(() => { if (!cut) { setAnalysis(null); return; } try { setAnalysis(analyzeFull(cut, { name: f.title || product?.name || "", category: product?.category || "", description: desc, lang, forceCategory: forceCat })); } catch { setAnalysis(null); } }, [cut, f.title, desc, lang, forceCat]); // eslint-disable-line
   const addFeature = (txt) => { const k = ["f1", "f2", "f3"].find((x) => !f[x].trim() && f[x] !== txt); if (k && ![f.f1, f.f2, f.f3].includes(txt)) { setF((p) => ({ ...p, [k]: txt })); reset(); } };
   // إعادة البناء عند تغيّر الخيار/المقاس/اللغة/المدة (الطبقات الثابتة تُبنى مرة داخل createAd)
   useEffect(() => {
     if (!cut) return; let off = false; setBusy((b) => b || "build");
-    buildBrowserAd({ cut, name: f.title || product?.name || "", sub: f.sub, lang, format, optIdx, duration: dur, price: f.price.replace(/[^\d.]/g, ""), oldPrice: f.oldPrice.replace(/[^\d.]/g, ""), features: [f.f1, f.f2, f.f3].map((x) => x.trim()).filter(Boolean), currency: lang === "ar" ? "د.إ" : "AED", forceCategory: forceCat, description: desc }).then((b) => { if (!off) { setBuilt(b); setErr(""); } }).catch((e) => !off && setErr("build_failed:" + String(e.message || e).slice(0, 100))).finally(() => !off && setBusy((b) => (b === "build" ? "" : b)));
+    buildBrowserAd({ cut, name: f.title || product?.name || "", sub: f.sub, lang, format, optIdx, duration: dur, price: f.price.replace(/[^\d.]/g, ""), oldPrice: f.oldPrice.replace(/[^\d.]/g, ""), features: [f.f1, f.f2, f.f3].map((x) => x.trim()).filter(Boolean), currency: lang === "ar" ? "د.إ" : "AED", forceCategory: forceCat, description: desc, category: product?.category || "" }).then((b) => { if (!off) { setBuilt(b); setErr(""); } }).catch((e) => !off && setErr("build_failed:" + String(e.message || e).slice(0, 100))).finally(() => !off && setBusy((b) => (b === "build" ? "" : b)));
     return () => { off = true; };
   }, [cut, lang, format, optIdx, dur, f.title, f.sub, f.f1, f.f2, f.f3, f.price, f.oldPrice, forceCat, desc]); // eslint-disable-line
 
@@ -197,14 +197,14 @@ export default function RecipesStudio({ productId, product, shareOrSave, uiLang 
         <div style={seg}>{FMT.map(([k, l]) => <button key={k} style={sb(format === k)} onClick={() => { setFormat(k); reset(); }}>{l}</button>)}</div>
         <div style={{ fontSize: 12.5, marginTop: 6, color: sup == null ? "#56705F" : sup.ok ? "#2E6B4A" : silentMode ? "#8a6d1d" : "#b3261e" }}>{sup == null ? t.checking : sup.ok ? "✓ " + t.okSup : silentMode ? "⚠ " + (REASONS[uiLang === "en" ? "en" : "ar"].no_audio_encoder) : "⛔ " + t.unsup + " " + (REASONS[uiLang === "en" ? "en" : "ar"][sup.reason] || sup.reason)}</div>
         <div style={{ fontSize: 13, color: "#2E4D3D", marginTop: 10 }}>{t.dur}</div>
-        <div style={seg}>{[5, 10, 15].map((d) => <button key={d} style={sb(dur === d)} onClick={() => { setDur(d); reset(); }}>{d} {t.sec}</button>)}</div>
+        <div style={seg}>{[5, 10, 15, 30].map((d) => <button key={d} style={sb(dur === d)} onClick={() => { setDur(d); reset(); }}>{d} {t.sec}</button>)}</div>
         <button style={{ ...btn, opacity: busy === "prep" ? 0.6 : 1 }} disabled={!!busy || !productId} onClick={prepare}>{busy === "prep" ? `${t.steps[Math.max(0, prepStep)]} (${Math.max(0, prepStep) + 1}/3)` : cut ? t.prepare + " ↻" : t.prepare}</button>
         {busy === "build" && <div style={{ fontSize: 12.5, color: "#56705F", marginTop: 6 }}>{t.steps[2]}…</div>}
       </div>
       {analysis && <div style={card} data-testid="analysis-card">
         <h2 style={h2}>{t.an}</h2>
         <div style={{ fontSize: 13.5 }}>{t.anCat}: <b>{analysis.category.label}</b>{analysis.category.needsConfirm ? " ⚠" : ""}</div>
-        {(analysis.category.needsConfirm || !analysis.category.confirmed) && <div style={seg}>{[...analysis.category.alternatives.map((a) => a.id), ...(analysis.category.needsConfirm ? CATEGORIES : [])].filter((x, i, a) => a.indexOf(x) === i).slice(0, 12).map((id) => <button key={id} style={sb(forceCat === id)} onClick={() => { setForceCat(id); reset(); }}>{categoryLabel(id, uiLang === "en" ? "en" : "ar")}</button>)}</div>}
+        {<div style={seg}>{[analysis.category.id, ...analysis.category.alternatives.map((a) => a.id), ...CATEGORIES].filter((x, i, a) => a.indexOf(x) === i).slice(0, 12).map((id) => <button key={id} style={sb((forceCat || analysis.category.id) === id)} onClick={() => { setForceCat(id); reset(); }}>{categoryLabel(id, uiLang === "en" ? "en" : "ar")}</button>)}</div>}
         <div style={{ fontSize: 13.5, marginTop: 8, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>{t.anColors}: {analysis.colors.map((c) => <span key={c.hex} style={{ display: "inline-flex", gap: 4, alignItems: "center" }}><i style={{ width: 14, height: 14, borderRadius: 7, background: c.hex, display: "inline-block", border: "1px solid #0003" }} />{uiLang === "en" ? c.en : c.ar} {Math.round(c.share * 100)}%</span>)}</div>
         <div style={{ fontSize: 13.5, marginTop: 8 }}>{t.anQ}: <b>{analysis.quality.score}/100</b></div>
         {analysis.quality.issues.length === 0 ? <div style={{ fontSize: 12.5, color: "#2E6B4A" }}>✓ {t.good}</div> : analysis.quality.issues.map((i, k) => <div key={k} style={{ fontSize: 12.5, marginTop: 4, color: i.severity === "warn" ? "#8a6d1d" : "#2E4D3D" }}>{i.severity === "warn" ? "⚠ " : "• "}{i.text}</div>)}
