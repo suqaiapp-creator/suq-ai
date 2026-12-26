@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { detectCategory as d } from "../lib/studio/recipes/intel.js";
+import { kitFor } from "../lib/studio/recipes/intel.js";
 import { rankCategories } from "../lib/studio/analysis/product.js";
 let n = 0, bad = 0; const t = (name, inp, want) => { const r = d(inp); const ok = r.category === want; if (!ok) bad++; n++; console.log(ok ? "ok" : "FAIL", "-", name, "→", r.category, r.needsConfirm ? "(confirm)" : "", ok ? "" : "want " + want); };
 t("nescafe cream (reported, food activity)", { name: "نسكافيه بالكريم", category: "مأكولات ومشروبات", description: "نسكافيه مع حليب اللوز وسكر" }, "beverages");
@@ -21,4 +22,6 @@ t("watch", { name: "ساعة رولكس", category: "مجوهرات وساعات
 t("chocolate", { name: "شوكولاتة بلجيكية" }, "sweets_dates");
 t("unknown → general + confirm", { name: "منتج XYZ" }, "general");
 const r = rankCategories({ name: "نسكافيه بالكريم", description: "نسكافيه مع حليب اللوز وسكر" }); assert.equal(r[0].id, "beverages"); n++;
+const kt = (name, nm, want) => { n++; const k = kitFor("beverages", { name: nm }); const ok = want === "warm" ? k.floor !== "tiles-stone" : k.floor === "tiles-stone"; if (!ok) bad++; console.log(ok ? "ok" : "FAIL", "- kit", name, k.floor); };
+kt("coffee warm", "بن عربي فاخر", "warm"); kt("nescafe warm", "نسكافيه بالكريم", "warm"); kt("tea warm", "Karak Chai", "warm"); kt("juice cool", "عصير برتقال", "cool"); kt("water cool", "مياه معدنية", "cool");
 console.log(`${n - bad}/${n}`); process.exit(bad ? 1 : 0);
