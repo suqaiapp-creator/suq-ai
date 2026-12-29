@@ -90,7 +90,7 @@ test("quota pre-check: size, count, total, src", async () => {
   const c = fake({ ad_videos: [0, 1, 2].map((i) => mkRow(i, 200e6)) }); assert.equal((await initSave(c, "u1", { ...body, video_bytes: 39e6 })).code, "storage_full");
 });
 test("magic bytes, 30s limit, sanitize, no shop, missing files", async () => {
-  assert.ok(sniff("video", MP4) && !sniff("video", JPG) && sniff("thumb", JPG) && !sniff("thumb", PNG) && sniff("src", PNG) && !sniff("src", MP4)); assert.equal(videoLimit(15), 40 * 1048576); assert.equal(videoLimit(30), 60 * 1048576);
+  assert.ok(sniff("video", MP4) && !sniff("video", JPG) && sniff("thumb", JPG) && !sniff("thumb", PNG) && sniff("src", PNG) && !sniff("src", MP4)); assert.equal(videoLimit(15), 40 * 1048576); assert.equal(videoLimit(30), 40 * 1048576); /* حد الـ bucket الحالي؛ يصبح 60MB عند ضبط ZAHLA_PROJECTS_BUCKET_BYTES */
   assert.equal(sanitizeProject({ format: "3:2", dur: 10 }), null); assert.equal(sanitizeProject({ format: "1:1", dur: 10, title: "x".repeat(200) }).title.length, 70);
   const a = fake(); assert.equal((await listProjects(a, "ghost")).code, "no_shop"); assert.equal((await finalizeSave(a, "u1", { id: crypto.randomUUID(), project: P, sha256: sha("2"), src_sha256: SRC }, { head: heads(a) })).code, "files_missing");
 });
@@ -115,4 +115,15 @@ test("idempotent finalize: replaying the same request after a lost response crea
 });
 test("owner identity is enforced down to the DB function (wrong owner id → forbidden, nothing created)", async () => {
   const a = fake(); const r = await a.rpc("zahla_studio_commit", { p_shop: S1, p_owner: "u2", p_row: { product_id: PR1, prompt: JSON.stringify({ files: { video: "x" } }) }, p_replace: null, p_max_projects: 30, p_max_bytes: 1e9 }); assert.equal(r.data.code, "forbidden"); assert.equal(a.db.ad_videos.length, 0);
+});
+
+test("art-direction fields: styles/seen/brandShow survive sanitize, garbage dropped, fits prompt limit", () => {
+  const base = { format: "1:1", dur: 15, product: { id: null }, title: "x" };
+  const ok = sanitizeProject({ ...base, styles: ["marble", "cafe", "street"], seen: ["sunlit", "billboard", "bad id!"], brandShow: { logo: 1, phone: true, evil: true } });
+  assert.deepEqual(ok.styles, ["marble", "cafe", "street"]); assert.deepEqual(ok.seen, ["sunlit", "billboard"]);
+  assert.equal(ok.brandShow.logo, true); assert.equal(ok.brandShow.phone, true); assert.equal(ok.brandShow.whatsapp, false); assert.equal("evil" in ok.brandShow, false);
+  assert.equal(sanitizeProject({ ...base, styles: ["marble", "cafe"] }).styles, null);
+  assert.equal(sanitizeProject({ ...base, styles: "x", seen: "y", brandShow: 5 }).brandShow, null);
+  const big = sanitizeProject({ ...base, desc: "د".repeat(400), sub: "د".repeat(90), features: ["ا".repeat(24), "ا".repeat(24), "ا".repeat(24)], styles: ["a".repeat(20), "b".repeat(20), "c".repeat(20)], seen: Array(40).fill("z".repeat(20)), brandShow: { logo: 1, name: 1, price: 1, order: 1, phone: 1, whatsapp: 1, social: 1, website: 1 } });
+  assert.ok(big.seen.length <= 24); assert.ok(JSON.stringify(big).length < 3500);
 });

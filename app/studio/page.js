@@ -131,6 +131,7 @@ export default function StudioPage() {
   const [respDone, setRespDone] = useState(false);
   const [userId, setUserId] = useState(null);
   const [shopId, setShopId] = useState(null);
+  const [shopInfo, setShopInfo] = useState(null);
   const [f, setF] = useState({ title: "", subtitle: "", f1: "", f2: "", f3: "", discount: "", oldPrice: "", price: "", cta: "", location: "" });
   const [showDiscount, setShowDiscount] = useState(true);
   const [showPrice, setShowPrice] = useState(true);
@@ -180,9 +181,9 @@ export default function StudioPage() {
     if (!user) return router.replace("/login");
     setUserId(user.id);
     try { const { data: prof } = await supabase.from("profiles").select("is_super_admin, account_status").eq("id", user.id).maybeSingle(); if (prof?.is_super_admin === true && prof.account_status === "active") setIsLab(true); } catch {}
-    const { data: shop } = await supabase.from("shops").select("id").eq("owner_id", user.id).maybeSingle();
+    const { data: shop } = await supabase.from("shops").select("id, name, phone, whatsapp, instagram, website, currency").eq("owner_id", user.id).maybeSingle();
     if (!shop) return router.replace("/setup-shop");
-    setShopId(shop.id);
+    setShopId(shop.id); setShopInfo(shop);
     const { data, error: e } = await supabase.from("products").select("*").eq("shop_id", shop.id).order("created_at", { ascending: false });
     if (e) setError("load"); else {
       setProducts(data || []);
@@ -464,7 +465,7 @@ export default function StudioPage() {
         <button style={segBtn(mode === "recipes")} onClick={() => setMode("recipes")}>{caps.merchant_recipes ? (lang === "en" ? "Recipes" : "الوصفات") : lang === "en" ? "Recipes (exp.)" : "الوصفات (تجريبي)"}</button>
         <button style={segBtn(mode === "classic")} onClick={() => setMode("classic")}>{lang === "en" ? "Classic" : "الكلاسيكي"}</button>
       </div>}
-      {effMode === "recipes" && <RecipesStudio productId={productId} product={product} shareOrSave={shareOrSave} uiLang={lang} setProductId={setProductId} merchant={!isLab} userId={userId} shopId={shopId} />}
+      {effMode === "recipes" && <RecipesStudio productId={productId} product={product} shareOrSave={shareOrSave} uiLang={lang} setProductId={setProductId} merchant={!isLab} userId={userId} shopId={shopId} shop={shopInfo} />}
       {isLab && effMode === "studio" && <TemplateStudio productId={productId} product={product} shareOrSave={shareOrSave} uiLang={lang} />}
       {effMode === "classic" && <>
       <div style={S.card}>

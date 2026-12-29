@@ -21,6 +21,8 @@ t("gold ring", { name: "خاتم ذهب", category: "مجوهرات وساعات
 t("watch", { name: "ساعة رولكس", category: "مجوهرات وساعات" }, "watches");
 t("chocolate", { name: "شوكولاتة بلجيكية" }, "sweets_dates");
 t("unknown → general + confirm", { name: "منتج XYZ" }, "general");
+t("cap in fashion activity", { name: "كاب نيويورك", category: "أزياء وإكسسوارات" }, "fashion");
+t("sneaker in fashion activity", { name: "حذاء رياضي", category: "أزياء وإكسسوارات" }, "shoes_sport");
 const r = rankCategories({ name: "نسكافيه بالكريم", description: "نسكافيه مع حليب اللوز وسكر" }); assert.equal(r[0].id, "beverages"); n++;
 const kt = (name, nm, want) => { n++; const k = kitFor("beverages", { name: nm }); const ok = want === "warm" ? k.floor !== "tiles-stone" : k.floor === "tiles-stone"; if (!ok) bad++; console.log(ok ? "ok" : "FAIL", "- kit", name, k.floor); };
 kt("coffee warm", "بن عربي فاخر", "warm"); kt("nescafe warm", "نسكافيه بالكريم", "warm"); kt("tea warm", "Karak Chai", "warm"); kt("juice cool", "عصير برتقال", "cool"); kt("water cool", "مياه معدنية", "cool");

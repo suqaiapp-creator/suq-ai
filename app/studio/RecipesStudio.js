@@ -4,7 +4,7 @@
  * كل الرسم والتصدير على جهاز المستخدم (Canvas + WebCodecs). V3 والاستوديو المتكامل يبقيان كما هما كاحتياطي.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { buildBrowserAd, analyzeFull, FORMATS, releaseBlurPool } from "../../lib/studio/recipes/browser";
+import { buildBrowserAd, preflight, analyzeFull, FORMATS, releaseBlurPool } from "../../lib/studio/recipes/browser";
 import { CATEGORIES, categoryLabel } from "../../lib/studio/analysis/product";
 import { exportSceneVideo, exportSupport } from "../../lib/studio/scene/export";
 import { saveProject, snapshotBlob, listProjects, deleteProject } from "../../lib/studio/projects/client";
@@ -22,6 +22,10 @@ const T = {
     img: "Export image", vid: "Export video", busyV: "Exporting video", save: "Save / Share", res: "Actual resolution", mb: "Size", noProduct: "Choose a product first.", needResp: "This product needs a responsibility confirmation in classic mode first.",
     unsup: "This device cannot export this size as a full video:", expBad: "Export failed:", okSup: "Export is supported for this size on your device", checking: "Checking device support…", sec: "s", mine: "My saved projects", saveAcc: "Save to my account", saving: "Saving", saved: "Saved to your account", dup: "This video is already saved (not duplicated)", open: "Open to edit", dl: "Download / Share", del: "Delete", delSure: "Delete this project permanently?", none: "No saved projects yet", usage: "Storage", of: "of", video_too_large: "Video exceeds the allowed size", invalid_file_type: "Uploaded file is not the expected format; not saved", src_too_large: "Product image is too large to save", upload_failed: "Upload was interrupted; your previous project is safe, please retry", files_missing: "Uploaded files were incomplete; please retry", upload_busy: "A previous upload is still pending; wait a few minutes and retry", snapFail: "Could not load the product image saved with this project; check your connection and retry", snapMissing: "The original product image for this project is unavailable. If you continue, the current product image will be used and the ad may look different from the saved version. Continue?", too_many_projects: "Project limit reached; delete an old one", storage_full: "Storage is full; delete an old project", product_not_yours: "This product is not in your shop", an: "Product analysis", anCat: "Category", anConfirm: "Confirm category", anColors: "Colors", anQ: "Photo quality", anFeat: "Features from your description (tap to add)", desc: "Product description (optional, to suggest features)", anLong: "Phrases too long for a badge (shorten manually):", advisory: "must be true and provable", good: "No photo issues", silent: "Export silent video", silentWarn: "AAC audio encoding is not supported in this browser. You can export the video without sound (no music). Image, size and resolution are unchanged.", silentOk: "I agree to export a video without sound", steps: ["Cutting out the product", "Loading image", "Building design"], feat: "Feature", price: "Price", oldPrice: "Old price", dropped: "Not all features fit the strip; only some are shown.", exporting: "Keep this page open while exporting", critical: "Warning: the cutout touches the image edge and may look cropped. A clearer photo is better." },
 };
+const T2 = { ar: { more: "اقترح تصاميم أخرى", moreHint: "٣ تصاميم جديدة تختلف بالتكوين والإضاءة والحركة", round: "المجموعة", brandT: "هوية متجرك داخل الإعلان", bLogo: "الشعار", bName: "اسم المتجر", bPrice: "السعر والخصم", bOrder: "زر اطلب الآن", bPhone: "رقم الهاتف", bWa: "واتساب", bSocial: "إنستغرام", bWeb: "الموقع", exhaust: "انتهت التصاميم الجديدة لهذا المنتج — هذه أقدم تصاميم عُرضت لك، والضغط التالي يبدأ جولة جديدة.", bNote: "بيانات التواصل لا تظهر إلا إذا فعّلتها. الفيديوهات المصدَّرة سابقاً لا تتغير." },
+  en: { more: "Suggest other designs", moreHint: "3 new designs that differ in composition, lighting and motion", round: "Set", brandT: "Your shop identity in the ad", bLogo: "Logo", bName: "Shop name", bPrice: "Price & discount", bOrder: "Order button", bPhone: "Phone", bWa: "WhatsApp", bSocial: "Instagram", bWeb: "Website", exhaust: "No new designs left for this product — these are the oldest ones you saw; the next press starts a new round.", bNote: "Contact details only show if you enable them. Previously exported videos do not change." } };
+const BKEYS = [["logo", "bLogo"], ["name", "bName"], ["price", "bPrice"], ["order", "bOrder"], ["phone", "bPhone"], ["whatsapp", "bWa"], ["social", "bSocial"], ["website", "bWeb"]];
+const BDEF = { logo: true, name: true, price: true, order: true, phone: false, whatsapp: false, social: false, website: false };
 const card = { background: "#fff", border: "1px solid #D3E2D6", borderRadius: 16, padding: 14, marginTop: 12 };
 const h2 = { fontSize: 15, margin: "0 0 8px", fontWeight: 700 };
 const inp = { width: "100%", padding: 12, borderRadius: 12, border: "1px solid #C6D8CA", fontSize: 16, marginTop: 6, boxSizing: "border-box", background: "#fff", color: "#0C2A1E" };
@@ -36,14 +40,22 @@ const ERR = { ar: { video_too_large: "حجم الفيديو أكبر من حد �
 const friendly = (m, lang) => { const L = ERR[lang]; const k = Object.keys(L).find((x) => String(m).includes(x)); return k ? L[k] : (lang === "en" ? "Something went wrong: " : "حدث خطأ: ") + String(m).slice(0, 90); };
 const canvasToBlob = (c, type = "image/png") => new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error("blob_failed"))), type));
 
-export default function RecipesStudio({ productId, product, shareOrSave, uiLang = "ar", setProductId, merchant = false, userId = null, shopId = null }) {
-  const t = T[uiLang === "en" ? "en" : "ar"];
+export default function RecipesStudio({ productId, product, shareOrSave, uiLang = "ar", setProductId, merchant = false, userId = null, shopId = null, shop = null }) {
+  const t = { ...T[uiLang === "en" ? "en" : "ar"], ...T2[uiLang === "en" ? "en" : "ar"] };
   const supabase = useMemo(() => createClient(), []);
   const [needResp, setNeedResp] = useState(false), [respBusy, setRespBusy] = useState(false);
   const [lang, setLang] = useState(uiLang === "en" ? "en" : "ar");
   const [format, setFormat] = useState("1:1");
   const [dur, setDur] = useState(10);
   const [optIdx, setOptIdx] = useState(0);
+  const [seen, setSeen] = useState([]), [styles, setStyles] = useState(null), [bShow, setBShow] = useState(BDEF), [logoBmp, setLogoBmp] = useState(null);
+  const stylesRef = useRef(null); // ثلاثية الأنماط الحالية كما بُنيت فعلاً (تُحفظ مع المشروع)
+  useEffect(() => { // شعار المتجر الحالي (رابط موقّع قصير العمر، للمالك فقط) — قراءة فقط بلا أي تغيير في قاعدة البيانات
+    if (!merchant || !shopId) return; let off = false;
+    (async () => { try { const j = await (await fetch("/api/shop/logo", { cache: "no-store" })).json(); if (!j?.logo_url) return; const bmp = await createImageBitmap(await (await fetch(j.logo_url)).blob()); if (!off) setLogoBmp(bmp); } catch {} })();
+    return () => { off = true; };
+  }, [merchant, shopId]);
+  const brand = useMemo(() => (merchant && shop ? { name: shop.name || "", logo: logoBmp, phone: shop.phone || "", whatsapp: shop.whatsapp || "", instagram: shop.instagram || "", website: shop.website || "", show: bShow } : null), [merchant, shop, logoBmp, bShow]);
   const [f, setF] = useState({ title: "", sub: "", f1: "", f2: "", f3: "", price: "", oldPrice: "" });
   const [projects, setProjects] = useState(null);
   const [savedId, setSavedId] = useState(null);
@@ -70,7 +82,7 @@ export default function RecipesStudio({ productId, product, shareOrSave, uiLang 
   const canvasRef = useRef(null), rafRef = useRef(0);
   const reset = () => setOut({ image: null, video: null, saved: null });
 
-  useEffect(() => { setSavedId(null); setSnapOf(null); setCut(null); setBuilt(null); reset(); setErr(""); setF({ title: product?.name || "", sub: "", f1: "", f2: "", f3: "", price: product?.price != null ? String(+Number(product.price).toFixed(2)) : "", oldPrice: "" }); setSilentOk(false); setAudioFail(false); setDesc(String(product?.description || "").slice(0, 400)); setForceCat(null); setAnalysis(null); setNeedResp(false); }, [productId]); // eslint-disable-line
+  useEffect(() => { setSavedId(null); setSnapOf(null); setCut(null); setBuilt(null); reset(); setErr(""); setF({ title: product?.name || "", sub: "", f1: "", f2: "", f3: "", price: product?.price != null ? String(+Number(product.price).toFixed(2)) : "", oldPrice: "" }); setSilentOk(false); setAudioFail(false); setDesc(String(product?.description || "").slice(0, 400)); setForceCat(null); setAnalysis(null); setNeedResp(false); setSeen([]); setStyles(null); setOptIdx(0); }, [productId]); // eslint-disable-line
 
   // فحص دعم التصدير لكل مقاس فعلياً على هذا الجهاز (بدون تخفيض صامت للدقة)
   useEffect(() => { let off = false; setSup(null); setSupSilent(null); const [W, H] = FORMATS[format]; exportSupport(W, H, { needAudio: music && !audioFail }).then(async (r) => { if (off) return; setSup(r); setSupSilent(r.ok ? null : r.reason === "no_audio_encoder" ? await exportSupport(W, H, { needAudio: false }) : null); }); return () => { off = true; }; }, [format, music, audioFail]);
@@ -78,7 +90,7 @@ export default function RecipesStudio({ productId, product, shareOrSave, uiLang 
   const [autoPrep, setAutoPrep] = useState(0);
   const loadProjects = () => listProjects().then((r) => setProjects(r)).catch(() => setProjects({ items: [], usage: { projects: 0, bytes: 0 }, limits: { maxProjects: 30, maxTotalBytes: 629145600 }, error: true }));
   useEffect(() => { loadProjects(); }, []);
-  const applyProject = (it, prep = true) => { const p = it.project; setLang(p.lang); setFormat(p.format); setDur(p.dur); setOptIdx(p.optIdx || 0); setMusic(!!p.music); setForceCat(p.forceCat || null); setDesc(p.desc || ""); setF({ title: p.title || "", sub: p.sub || "", f1: p.features?.[0] || "", f2: p.features?.[1] || "", f3: p.features?.[2] || "", price: p.price || "", oldPrice: p.oldPrice || "" }); setSavedId(it.id); reset(); setSilentOk(false); setAudioFail(false); if (prep) { setSnapOf(null); setAutoPrep((n) => n + 1); } window.scrollTo?.({ top: 0, behavior: "smooth" }); };
+  const applyProject = (it, prep = true) => { const p = it.project; setLang(p.lang); setFormat(p.format); setDur(p.dur); setOptIdx(p.optIdx || 0); setStyles(Array.isArray(p.styles) && p.styles.length >= 3 ? p.styles : null); setSeen(Array.isArray(p.seen) ? p.seen : []); setBShow({ ...BDEF, ...(p.brandShow || {}) }); setMusic(!!p.music); setForceCat(p.forceCat || null); setDesc(p.desc || ""); setF({ title: p.title || "", sub: p.sub || "", f1: p.features?.[0] || "", f2: p.features?.[1] || "", f3: p.features?.[2] || "", price: p.price || "", oldPrice: p.oldPrice || "" }); setSavedId(it.id); reset(); setSilentOk(false); setAudioFail(false); if (prep) { setSnapOf(null); setAutoPrep((n) => n + 1); } window.scrollTo?.({ top: 0, behavior: "smooth" }); };
   async function openProject(it) {
     if (it.src_url) { // نفس صورة المنتج وقت الإنشاء: لقطة محفوظة، بلا إعادة قص ولا اعتماد على صورة المنتج الحالية
       try { setErr(""); setBusy("prep"); const bmp = await createImageBitmap(await (await fetch(it.src_url)).blob()); applyProject(it, false); setCut(bmp); setSnapOf({ id: it.project.product?.id || null, image_url: it.project.product?.image_url || null }); }
@@ -103,7 +115,7 @@ export default function RecipesStudio({ productId, product, shareOrSave, uiLang 
     if (guard.current || !out.video || !built) return; guard.current = true; setErr(""); setSaveStep(0);
     try {
       const thumb = await thumbBlob(), src = await snapshotBlob(cut), pid = snapOf ? snapOf.id : productId;
-      const project = { product: { id: pid, image_url: (snapOf ? snapOf.image_url : product?.image_url) || null }, title: f.title, sub: f.sub, desc, lang, format, dur, optIdx, forceCat, features: [f.f1, f.f2, f.f3], price: f.price, oldPrice: f.oldPrice, music: music && !out.video.silent, silent: !!out.video.silent, W: built.W, H: built.H, seconds: built.ad.total };
+      const project = { product: { id: pid, image_url: (snapOf ? snapOf.image_url : product?.image_url) || null }, title: f.title, sub: f.sub, desc, lang, format, dur, optIdx, forceCat, styles: stylesRef.current, seen, brandShow: brand ? bShow : null, features: [f.f1, f.f2, f.f3], price: f.price, oldPrice: f.oldPrice, music: music && !out.video.silent, silent: !!out.video.silent, W: built.W, H: built.H, seconds: built.ad.total };
       const r = await saveProject({ video: out.video.blob, thumb, src, project, replaceId: savedId, onStep: setSaveStep });
       setSavedId(r.id); setOut((o) => ({ ...o, saved: r.duplicate ? "dup" : "ok" })); loadProjects();
     } catch (e) { setErr(t[e.code] || friendly(e.message || e, uiLang === "en" ? "en" : "ar")); } finally { setSaveStep(-1); guard.current = false; }
@@ -138,9 +150,9 @@ export default function RecipesStudio({ productId, product, shareOrSave, uiLang 
   // إعادة البناء عند تغيّر الخيار/المقاس/اللغة/المدة (الطبقات الثابتة تُبنى مرة داخل createAd)
   useEffect(() => {
     if (!cut) return; let off = false; setBusy((b) => b || "build");
-    buildBrowserAd({ cut, name: f.title || product?.name || "", sub: f.sub, lang, format, optIdx, duration: dur, price: f.price.replace(/[^\d.]/g, ""), oldPrice: f.oldPrice.replace(/[^\d.]/g, ""), features: [f.f1, f.f2, f.f3].map((x) => x.trim()).filter(Boolean), currency: lang === "ar" ? "د.إ" : "AED", forceCategory: forceCat, description: desc, category: product?.category || "" }).then((b) => { if (!off) { setBuilt(b); setErr(""); } }).catch((e) => !off && setErr("build_failed:" + String(e.message || e).slice(0, 100))).finally(() => !off && setBusy((b) => (b === "build" ? "" : b)));
+    buildBrowserAd({ cut, name: f.title || product?.name || "", sub: f.sub, lang, format, optIdx, duration: dur, price: f.price.replace(/[^\d.]/g, ""), oldPrice: f.oldPrice.replace(/[^\d.]/g, ""), features: [f.f1, f.f2, f.f3].map((x) => x.trim()).filter(Boolean), currency: lang === "ar" ? "د.إ" : "AED", forceCategory: forceCat, description: desc, category: product?.category || "", seen, styles, brand: brand ? { ...brand, price: f.price.replace(/[^\d.]/g, ""), oldPrice: f.oldPrice.replace(/[^\d.]/g, ""), currency: lang === "ar" ? "د.إ" : "AED" } : null }).then((b) => { if (!off) { stylesRef.current = b.plan.options.map((o) => o.recipe); setBuilt(b); setErr(""); } }).catch((e) => !off && setErr("build_failed:" + String(e.message || e).slice(0, 100))).finally(() => !off && setBusy((b) => (b === "build" ? "" : b)));
     return () => { off = true; };
-  }, [cut, lang, format, optIdx, dur, f.title, f.sub, f.f1, f.f2, f.f3, f.price, f.oldPrice, forceCat, desc]); // eslint-disable-line
+  }, [cut, lang, format, optIdx, dur, f.title, f.sub, f.f1, f.f2, f.f3, f.price, f.oldPrice, forceCat, desc, seen, styles, brand]); // eslint-disable-line
 
   useEffect(() => {
     cancelAnimationFrame(rafRef.current);
@@ -165,6 +177,7 @@ export default function RecipesStudio({ productId, product, shareOrSave, uiLang 
     const withAudio = music && !silentMode;
     try {
       const { ad, W, H, audio } = built;
+      const pf = await preflight(ad, W, H); if (!pf.ok) throw new Error(uiLang === "en" ? "Assets were not ready (a frame came out blank). Nothing was exported — try again." : "الخامات ما جهزت (لقطة طلعت فاضية). ما صدّرنا شي — جرّب مرة ثانية.");
       const r = await exportSceneVideo({ plan: { W, H }, renderer: { frame: ad.frame, dispose() {} }, seconds: ad.total, fps: 30, onProgress: setProg, music: false, sfx: false, customAudio: withAudio ? (D) => audio(D) : null });
       setOut((o) => ({ ...o, video: { dx: r.diag, bytes: r.blob.size, blob: r.blob, url: URL.createObjectURL(r.blob), res: r.diag.file, secs: r.diag.check?.movieDuration ? Math.round(r.diag.check.movieDuration * 10) / 10 : ad.total, mb: r.diag.fileMB ?? +(r.blob.size / 1048576).toFixed(1), silent: !withAudio, audio: withAudio ? r.diag.audio : (uiLang === "en" ? "no sound (silent, user-approved)" : "بدون صوت (بموافقتك)"), ms: r.diag.renderMs, heap: r.diag.heapMB } }));
     } catch (e) {
@@ -204,7 +217,7 @@ export default function RecipesStudio({ productId, product, shareOrSave, uiLang 
       {analysis && <div style={card} data-testid="analysis-card">
         <h2 style={h2}>{t.an}</h2>
         <div style={{ fontSize: 13.5 }}>{t.anCat}: <b>{analysis.category.label}</b>{analysis.category.needsConfirm ? " ⚠" : ""}</div>
-        {<div style={seg}>{[analysis.category.id, ...analysis.category.alternatives.map((a) => a.id), ...CATEGORIES].filter((x, i, a) => a.indexOf(x) === i).slice(0, 12).map((id) => <button key={id} style={sb((forceCat || analysis.category.id) === id)} onClick={() => { setForceCat(id); reset(); }}>{categoryLabel(id, uiLang === "en" ? "en" : "ar")}</button>)}</div>}
+        {<div style={seg}>{[analysis.category.id, ...analysis.category.alternatives.map((a) => a.id), ...CATEGORIES].filter((x, i, a) => a.indexOf(x) === i).slice(0, 12).map((id) => <button key={id} style={sb((forceCat || analysis.category.id) === id)} onClick={() => { setForceCat(id); setSeen([]); setStyles(null); setOptIdx(0); reset(); }}>{categoryLabel(id, uiLang === "en" ? "en" : "ar")}</button>)}</div>}
         <div style={{ fontSize: 13.5, marginTop: 8, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>{t.anColors}: {analysis.colors.map((c) => <span key={c.hex} style={{ display: "inline-flex", gap: 4, alignItems: "center" }}><i style={{ width: 14, height: 14, borderRadius: 7, background: c.hex, display: "inline-block", border: "1px solid #0003" }} />{uiLang === "en" ? c.en : c.ar} {Math.round(c.share * 100)}%</span>)}</div>
         <div style={{ fontSize: 13.5, marginTop: 8 }}>{t.anQ}: <b>{analysis.quality.score}/100</b></div>
         {analysis.quality.issues.length === 0 ? <div style={{ fontSize: 12.5, color: "#2E6B4A" }}>✓ {t.good}</div> : analysis.quality.issues.map((i, k) => <div key={k} style={{ fontSize: 12.5, marginTop: 4, color: i.severity === "warn" ? "#8a6d1d" : "#2E4D3D" }}>{i.severity === "warn" ? "⚠ " : "• "}{i.text}</div>)}
@@ -213,6 +226,8 @@ export default function RecipesStudio({ productId, product, shareOrSave, uiLang 
       </div>}
       {ready && <div style={card}>
         {opts.length > 1 && <><div style={{ fontSize: 13, color: "#2E4D3D" }}>{merchant ? t.optM : t.opt}</div><div style={seg}>{opts.map((o, i) => <button key={i} style={sb(optIdx === i)} onClick={() => { setOptIdx(i); reset(); }}>{i + 1}</button>)}</div></>}
+        {opts.length > 1 && <><button type="button" data-testid="suggest-more" style={{ ...btn, ...alt, marginTop: 8 }} disabled={!!busy} onClick={() => { setSeen((s0) => (built?.plan?.exhausted ? [...(stylesRef.current || [])] : [...new Set([...s0, ...(stylesRef.current || [])])].slice(-24))); setStyles(null); setOptIdx(0); setPreviewing(false); reset(); }}>↻ {t.more}</button><div style={{ fontSize: 11.5, color: "#56705F", marginTop: 4 }}>{built?.plan?.exhausted ? <b style={{ color: "#9a5b00" }}>{t.exhaust}</b> : t.moreHint}{!built?.plan?.exhausted && seen.length ? ` · ${t.round} ${Math.floor(seen.length / 3) + 1}` : ""}</div></>}
+        {brand && <div style={{ marginTop: 10 }}><div style={{ fontSize: 13, color: "#2E4D3D", fontWeight: 700 }}>{t.brandT}</div><div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>{BKEYS.map(([k, lk]) => <button key={k} type="button" style={{ ...sb(!!bShow[k]), flex: "0 0 auto", border: "1px solid #C6D8CA", padding: "8px 12px" }} onClick={() => { setBShow((b) => ({ ...b, [k]: !b[k] })); reset(); }}>{bShow[k] ? "✓ " : ""}{t[lk]}</button>)}</div><div style={{ fontSize: 11.5, color: "#56705F", marginTop: 4 }}>{t.bNote}</div></div>}
         <canvas ref={canvasRef} data-testid="recipes-canvas" style={{ width: "100%", borderRadius: 14, marginTop: 10, background: "#1b1410", display: "block" }} />
         <button style={{ ...btn, ...alt }} disabled={busy === "video"} onClick={() => setPreviewing((v) => !v)}>{previewing ? t.stop : t.play}</button>
         <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8, fontSize: 13.5 }}><input type="checkbox" checked={music} onChange={(e) => { setMusic(e.target.checked); reset(); }} /> {t.music}</label>

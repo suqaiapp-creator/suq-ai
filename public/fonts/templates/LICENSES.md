@@ -17,3 +17,15 @@ Cinzel-Bold.ttf وMontserrat-Bold.ttf وOrbitron-Bold.ttf نسخ ثابتة (sta
 - Cinzel وMontserrat: ملفا OFL لا يعلنان اسماً محجوزاً؛ ومع ذلك سُمّيت النسختان "Zahla Cinzel" و"Zahla Montserrat" تفادياً للَّبس.
 - لا تُباع الخطوط منفردة؛ تُستخدم مضمَّنة في الصور والفيديو وفي صفحة الاستوديو. حقوق النسخ والترخيص باقية مع كل ملف.
 هذه مراجعة تقنية لا استشارة قانونية.
+
+## خطوط المخرج الفني (المرحلة 2) — كلها SIL OFL 1.1، استخدام تجاري حر ويشمل التضمين في الصور والفيديو
+| الخط | الاستخدام | المصدر | ملف الترخيص |
+|---|---|---|---|
+| Aref Ruqaa (عربي، خط رقعة) | عناوين فخمة/مناسبات | github.com/google/fonts ofl/arefruqaa | OFL-arefruqaa.txt |
+| Rakkas (عربي) | عناوين عروض/حماس | ofl/rakkas | OFL-rakkas.txt |
+| El Messiri (عربي) | أناقة عصرية | ofl/elmessiri | OFL-elmessiri.txt |
+| Reem Kufi (عربي، كوفي هندسي) | تقنية/أزياء | ofl/reemkufi | OFL-reemkufi.txt |
+| Cairo (عربي/لاتيني) | نصوص واضحة على الهاتف | ofl/cairo | OFL-cairo.txt |
+| Bebas Neue، Anton (إنجليزي) | رياضة/عروض | ofl/bebasneue، ofl/anton | OFL-bebasneue.txt، OFL-anton.txt |
+| Playfair Display (إنجليزي) | أناقة تحريرية | ofl/playfairdisplay | OFL-playfairdisplay.txt |
+الملفات غير معدّلة (نسخ مباشرة من المستودع الرسمي). هذه مراجعة تقنية لا استشارة قانونية.
