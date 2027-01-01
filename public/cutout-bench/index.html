@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
+<title>اختبار قص BiRefNet على iPhone</title>
+<style>
+body{font:15px/1.5 -apple-system,system-ui,sans-serif;margin:0;padding:14px;background:#111;color:#eee}
+h1{font-size:18px;margin:0 0 6px}.s{color:#9ab;font-size:13px}
+button,label.b{display:inline-block;background:#2a6df4;color:#fff;border:0;border-radius:10px;padding:11px 14px;margin:4px 2px;font-size:15px}
+button.g{background:#333}button:disabled{opacity:.4}
+#st{background:#1b1b1b;border-radius:10px;padding:10px;margin:10px 0;white-space:pre-wrap;font:13px/1.5 ui-monospace,monospace;direction:ltr;text-align:left;max-height:220px;overflow:auto}
+.crash{background:#5a1a1a;border:1px solid #f55;border-radius:10px;padding:10px;margin:10px 0}
+.card{background:#1b1b1b;border-radius:12px;padding:10px;margin:12px 0}
+.row{display:flex;gap:8px}.row>div{flex:1;min-width:0}.row img{width:100%;border-radius:8px;background:#fff}
+.bgm{background:#e000e0!important}.bgc{background-color:#ccc!important;background-image:linear-gradient(45deg,#999 25%,transparent 25%,transparent 75%,#999 75%),linear-gradient(45deg,#999 25%,transparent 25%,transparent 75%,#999 75%)!important;background-size:16px 16px!important;background-position:0 0,8px 8px!important}
+table{width:100%;border-collapse:collapse;font-size:13px}td{padding:3px 4px;border-bottom:1px solid #2a2a2a}td:last-child{direction:ltr;text-align:left}
+textarea{width:100%;height:170px;background:#1b1b1b;color:#eee;border:1px solid #333;border-radius:8px;direction:ltr;font:12px ui-monospace,monospace}
+</style></head><body>
+<h1>اختبار BiRefNet-lite 512 داخل Safari</h1>
+<div class="s">صفحة قياس مؤقتة (لا علاقة لها بالتطبيق). النموذج نفسه 184MB، يُحمَّل من الموقع نفسه ويعمل على جهازك بالكامل.</div>
+<div id="crash"></div>
+<div>
+<button id="bSample">1) صورة الكوب + الكيك</button>
+<label class="b g" style="background:#333">2) اختر صورة من الجوال<input id="file" type="file" accept="image/*" multiple hidden></label>
+</div>
+<div>
+<button class="g" data-s="sample-glass_bottle.jpg">عطر</button><button class="g" data-s="sample-glass_jar.jpg">مرطبان زجاج</button><button class="g" data-s="sample-burger.jpg">طعام</button><button class="g" data-s="sample-vase_leaves.jpg">أوراق دقيقة</button>
+<button class="g" id="bRel">تحرير النموذج من الذاكرة</button>
+</div>
+<div id="st">جاهز. اضغط زر 1 أولاً.</div>
+<div id="cards"></div>
+<div class="card"><b>التقرير (انسخه وأرسله لي)</b><br><button id="bCopy">نسخ التقرير</button><textarea id="rep" readonly></textarea></div>
+<script type="module">
+import * as ort from "./ort.wasm.min.mjs";
+const $=id=>document.getElementById(id), KEY="cb_state";
+const PARTS=["part.00","part.01","part.02","part.03"].map(p=>"./model/"+p), SIZES=[50331648,50331648,50331648,42273532], TOTAL=SIZES.reduce((a,b)=>a+b,0), S=512, MAXSIDE=1600;
+const st=$("st"), L=[]; const log=m=>{const t=((performance.now()-T0)/1000).toFixed(1); L.push(`[${t}s] ${m}`); st.textContent=L.join("\n"); st.scrollTop=st.scrollHeight};
+const T0=performance.now(); const results=[]; let session=null, meta={};
+const setState=(stage,extra={})=>{try{localStorage.setItem(KEY,JSON.stringify({stage,at:Date.now(),...extra}))}catch{}};
+// كشف الانهيار: إن كانت آخر حالة ليست done/error فمعناها أن Safari أعاد تحميل الصفحة أثناءها
+try{const p=JSON.parse(localStorage.getItem(KEY)||"null"); if(p&&p.stage&&p.stage!=="done"&&p.stage!=="error"&&p.stage!=="idle"){ $("crash").innerHTML=`<div class="crash"><b>⚠️ Safari أعاد تحميل الصفحة (انهيار) أثناء المرحلة:</b> ${p.stage}${p.img?" — الصورة: "+p.img:""}<br>قبل ${Math.round((Date.now()-p.at)/1000)} ثانية تقريباً. هذه نتيجة الاختبار: فشل بسبب الذاكرة/Safari.</div>`; meta.crashed=p; localStorage.setItem(KEY,JSON.stringify({stage:"idle",at:Date.now()})); } }catch{}
+const ua=navigator.userAgent; const devInfo=`UA: ${ua}\nCPU threads: ${navigator.hardwareConcurrency||"?"} | deviceMemory: ${navigator.deviceMemory||"غير متاح في Safari"} | WASM SIMD/threads isolated: ${self.crossOriginIsolated}`;
+log(devInfo);
+ort.env.wasm.wasmPaths="./"; ort.env.wasm.numThreads=1; ort.env.wasm.proxy=false;
+async function loadModel(){
+  if(session) return {dl:0,init:0,cached:true};
+  setState("download_model"); const buf=new Uint8Array(TOTAL); let off=0; const t0=performance.now();
+  for(let i=0;i<PARTS.length;i++){
+    const r=await fetch(PARTS[i]); if(!r.ok) throw new Error("تحميل "+PARTS[i]+" فشل: "+r.status);
+    const rd=r.body.getReader(); for(;;){const {done,value}=await rd.read(); if(done)break; if(off+value.length>TOTAL) throw new Error("حجم زائد"); buf.set(value,off); off+=value.length; if((off&0x1ffffff)<value.length) log(`تحميل النموذج ${Math.round(off/1048576)}/${Math.round(TOTAL/1048576)}MB`)}
+  }
+  if(off!==TOTAL) throw new Error("حجم النموذج غير مكتمل: "+off+" من "+TOTAL);
+  const dl=performance.now()-t0; log(`اكتمل التحميل ${Math.round(dl)}ms`);
+  setState("init_session"); const t1=performance.now();
+  session=await ort.InferenceSession.create(buf,{executionProviders:["wasm"],graphOptimizationLevel:"basic"});
+  const init=performance.now()-t1; log(`اكتملت التهيئة ${Math.round(init)}ms`); return {dl,init,cached:false};
+}
+async function decode(file){const bmp=await createImageBitmap(file,{imageOrientation:"from-image"}); const sc=Math.min(1,MAXSIDE/Math.max(bmp.width,bmp.height)); const w=Math.round(bmp.width*sc),h=Math.round(bmp.height*sc); const c=document.createElement("canvas"); c.width=w;c.height=h; c.getContext("2d").drawImage(bmp,0,0,w,h); bmp.close?.(); return c}
+async function cut(name,blob){
+  const item={name,ok:false}; results.push(item); const tAll=performance.now();
+  try{
+    const m=await loadModel(); item.dl=m.dl; item.init=m.init; item.cached=m.cached;
+    setState("decode_image",{img:name}); const src=await decode(blob); item.size=src.width+"x"+src.height;
+    setState("preprocess",{img:name}); const c=document.createElement("canvas"); c.width=c.height=S; const cx=c.getContext("2d",{willReadFrequently:true}); cx.drawImage(src,0,0,S,S); const d=cx.getImageData(0,0,S,S).data;
+    const px=S*S,t=new Float32Array(px*3),mean=[.485,.456,.406],std=[.229,.224,.225]; for(let i=0;i<px;i++)for(let k=0;k<3;k++)t[k*px+i]=(d[i*4+k]/255-mean[k])/std[k];
+    setState("inference",{img:name}); log(`قص: ${name} (${item.size}) …`); const t2=performance.now();
+    const out=await session.run({[session.inputNames[0]]:new ort.Tensor("float32",t,[1,3,S,S])}); item.run=performance.now()-t2;
+    setState("postprocess",{img:name}); const o=out[session.outputNames[0]].data; const mc=document.createElement("canvas"); mc.width=mc.height=S; const mx=mc.getContext("2d"); const id=mx.createImageData(S,S); let fg=0;
+    for(let i=0;i<px;i++){const a=Math.round(255/(1+Math.exp(-o[i]))); id.data[i*4]=id.data[i*4+1]=id.data[i*4+2]=255; id.data[i*4+3]=a; if(a>128)fg++} mx.putImageData(id,0,0); item.fg=(100*fg/px).toFixed(1)+"%";
+    const oc=document.createElement("canvas"); oc.width=src.width; oc.height=src.height; const ox=oc.getContext("2d"); ox.drawImage(src,0,0); ox.globalCompositeOperation="destination-in"; ox.imageSmoothingQuality="high"; ox.drawImage(mc,0,0,src.width,src.height);
+    const url=await new Promise(r=>oc.toBlob(b=>r(URL.createObjectURL(b)),"image/png")); const ourl=URL.createObjectURL(blob);
+    item.total=performance.now()-tAll; item.ok=true; item.empty=fg/px<0.01; addCard(item,ourl,url);
+    log(`✔ ${name}: قص ${Math.round(item.run)}ms | إجمالي ${Math.round(item.total)}ms | مقدمة ${item.fg}`+(item.empty?" ⚠ قناع فارغ":""));
+    setState("done",{img:name});
+  }catch(e){item.err=String(e&&e.message||e); log("✘ خطأ: "+item.err); setState("error",{img:name}); }
+  report();
+}
+function addCard(it,ourl,rurl){const d=document.createElement("div"); d.className="card"; d.innerHTML=`<b>${it.name}</b> — قص ${Math.round(it.run)}ms، إجمالي ${Math.round(it.total)}ms<div class="row" style="margin-top:8px"><div><div class="s">الأصل</div><img src="${ourl}"></div><div><div class="s">النتيجة <a href="#" data-b="m">وردي</a> | <a href="#" data-b="c">شطرنج</a></div><img class="bgm" src="${rurl}"></div></div>`; d.querySelectorAll("a").forEach(a=>a.onclick=e=>{e.preventDefault(); const im=d.querySelectorAll("img")[1]; im.className=a.dataset.b==="m"?"bgm":"bgc"}); $("cards").prepend(d)}
+function report(){const r=results.map((x,i)=>`#${i+1} ${x.name} [${x.size||"-"}] ${x.ok?"OK":"FAIL"}${x.err?" ("+x.err+")":""} | download ${x.dl?Math.round(x.dl)+"ms":(x.cached?"cached":"-")} | init ${x.init?Math.round(x.init)+"ms":(x.cached?"cached":"-")} | run ${x.run?Math.round(x.run)+"ms":"-"} | total ${x.total?Math.round(x.total)+"ms":"-"} | fg ${x.fg||"-"}${x.empty?" EMPTY":""}`).join("\n"); $("rep").value=`model: BiRefNet-lite 512 fp32 (${Math.round(TOTAL/1048576)}MB), ort-web ${ort.env.versions?.web||"1.23"} wasm 1 thread, opt=basic\n${devInfo}\n${meta.crashed?"CRASH/RELOAD during: "+meta.crashed.stage+" img="+(meta.crashed.img||"")+"\n":""}memory: performance.memory ${performance.memory?Math.round(performance.memory.usedJSHeapSize/1048576)+"MB":"unavailable"}\n\n${r}`}
+let busy=false; const run=async(fn)=>{if(busy)return; busy=true; document.querySelectorAll("button").forEach(b=>b.disabled=true); try{await fn()}finally{busy=false; document.querySelectorAll("button").forEach(b=>b.disabled=false)}};
+$("bSample").onclick=()=>run(async()=>cut("cup+cake",await (await fetch("sample-cupcake.jpg")).blob()));
+document.querySelectorAll("button[data-s]").forEach(b=>b.onclick=()=>run(async()=>cut(b.textContent,await (await fetch(b.dataset.s)).blob())));
+$("file").onchange=e=>run(async()=>{for(const f of e.target.files) await cut(f.name,f)});
+$("bRel").onclick=async()=>{try{await session?.release(); session=null; log("تم تحرير النموذج")}catch(e){log("تحرير: "+e)}};
+$("bCopy").onclick=async()=>{report(); try{await navigator.clipboard.writeText($("rep").value); log("نُسخ التقرير")}catch{ $("rep").select(); log("حدّد النص وانسخه يدوياً")}};
+report();
+</script></body></html>
